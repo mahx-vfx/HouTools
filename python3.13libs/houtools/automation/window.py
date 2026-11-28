@@ -1105,9 +1105,9 @@ class AutomationWindow(QWidget):
 
         实机 Python Panel 里 QSS 的 qlineargradient 在根 QWidget 上不渲染，
         autoFillBackground 的 palette 兜底只会平铺 INK_950——整面板比
-        示意图（.window 同一条渐变，中段 ≈ #11181D）深一档。这里在
-        样式绘制之后用同一对端点直绘，实机/离屏/无头三态一致；子控件
-        在 paintEvent 之后才画，不会被盖住。
+        示意图（同样一条对角渐变）深一档。这里在样式绘制之后用同一对端点
+        直绘，实机/离屏/无头三态一致；子控件在 paintEvent 之后才画，
+        不会被盖住。
         """
         super().paintEvent(event)
         grad = QLinearGradient(0.0, 0.0, float(self.width()), float(self.height()))

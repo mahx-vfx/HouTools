@@ -331,24 +331,28 @@ QSlider#qualitySlider::handle:horizontal:pressed {{
 
 STYLE_SHEET = _ui_qss.window_qss(_EXTRA_QSS)
 
-# QGroupBox 内联样式，确保覆盖 Houdini 全局样式，消除标题下划线
+# QGroupBox 内联样式，确保覆盖 Houdini 全局样式，消除标题下划线。
+# 2026-11 用户定稿：分组不再是圆角卡片——整窗一个表面，分组只用
+# 1px 通栏分隔线切分（border-bottom 落在上一组底部，标题在上、正文在
+# 下）。标题走 margin 区的普通标签，不再做压边框的底片芯片。
 _GROUPBOX_INLINE_STYLE = """
 QGroupBox {{
-  background-color: {INK_900};
-  border: 1px solid {LINE};
-  border-radius: 8px;
-  margin-top: 16px;
-  padding: 2px 8px 6px 8px;
-  font-size: 12px;
+  background: transparent;
+  border: 0px;
+  border-bottom: 1px solid {LINE};
+  border-radius: 0px;
+  margin-top: 30px;
+  padding: 0px;
+  font-size: 11px;
 }}
 QGroupBox::title {{
   subcontrol-origin: margin;
   subcontrol-position: top left;
-  left: 12px;
-  top: -2px;
-  padding: 0 6px;
+  left: 16px;
+  top: 8px;
+  padding: 0px;
   color: {TEXT_2};
-  background: {INK_950};
+  background: transparent;
   text-decoration: none;
 }}
 """.format(**_theme.TOKENS)
@@ -1150,6 +1154,12 @@ class _VideoToSequenceWindow(QDialog):
         self.setWindowTitle("Video to Sequence")
         self.setMinimumSize(500, 560)
         self.resize(540, 600)
+        # 点空白取消焦点：Qt 只在点击「可聚焦」控件时转移焦点，纯 QWidget
+        # 容器是 NoFocus，点它上面什么都不会发生——输入框会一直保持焦点
+        # （2026-11 用户反馈：只有下方空白点了不取消）。窗口与各分组框显式
+        # 声明 ClickFocus，空白/容器区域的点击即把焦点从输入框移走；标签
+        # 忽略鼠标事件会向父级冒泡，同样落在这里
+        self.setFocusPolicy(Qt.ClickFocus)
 
         self._probe_worker = None
         self._extract_worker = None
@@ -1193,9 +1203,10 @@ class _VideoToSequenceWindow(QDialog):
     # ── UI Construction ──────────────────────────────────────────────
 
     def _build_ui(self):
+        # 左右 0 边距：分组的分隔线要通栏（内容内边距由各组自己留 16）
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(10, 8, 10, 8)
-        main_layout.setSpacing(4)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
 
         self._build_source_section(main_layout)
         self._build_info_section(main_layout)
@@ -1207,10 +1218,11 @@ class _VideoToSequenceWindow(QDialog):
     def _build_source_section(self, parent_layout):
         group = _VideoSourceGroup("视频源")
         group.setStyleSheet(_GROUPBOX_INLINE_STYLE)
+        group.setFocusPolicy(Qt.ClickFocus)   # 点分组空白取消输入框焦点
         group.mediaDropped.connect(self._load_media)
         group.folderDropped.connect(self._on_folder_dropped)
         layout = QVBoxLayout(group)
-        layout.setContentsMargins(8, 10, 8, 6)
+        layout.setContentsMargins(16, 0, 16, 14)
         layout.setSpacing(6)
 
         file_row = QHBoxLayout()
@@ -1245,8 +1257,9 @@ class _VideoToSequenceWindow(QDialog):
     def _build_info_section(self, parent_layout):
         group = QGroupBox("视频信息")
         group.setStyleSheet(_GROUPBOX_INLINE_STYLE)
+        group.setFocusPolicy(Qt.ClickFocus)
         form = QFormLayout(group)
-        form.setContentsMargins(8, 10, 8, 6)
+        form.setContentsMargins(16, 2, 16, 14)
         form.setSpacing(4)
         form.setLabelAlignment(Qt.AlignRight)
 
@@ -1293,8 +1306,9 @@ class _VideoToSequenceWindow(QDialog):
     def _build_camera_section(self, parent_layout):
         group = QGroupBox("相机")
         group.setStyleSheet(_GROUPBOX_INLINE_STYLE)
+        group.setFocusPolicy(Qt.ClickFocus)
         layout = QVBoxLayout(group)
-        layout.setContentsMargins(8, 10, 8, 6)
+        layout.setContentsMargins(16, 0, 16, 14)
         layout.setSpacing(6)
 
         # 相机选择行
@@ -1373,8 +1387,9 @@ class _VideoToSequenceWindow(QDialog):
     def _build_output_section(self, parent_layout):
         group = QGroupBox("输出设置")
         group.setStyleSheet(_GROUPBOX_INLINE_STYLE)
+        group.setFocusPolicy(Qt.ClickFocus)
         layout = QVBoxLayout(group)
-        layout.setContentsMargins(8, 10, 8, 6)
+        layout.setContentsMargins(16, 0, 16, 14)
         layout.setSpacing(6)
 
         # 质量
@@ -1462,15 +1477,22 @@ class _VideoToSequenceWindow(QDialog):
         parent_layout.addWidget(group)
 
     def _build_progress_section(self, parent_layout):
+        # 进度区不是分组（无标题），单独容器留 16px 内边距；上方分隔线
+        # 来自「输出设置」分组的 border-bottom
+        box = QWidget()
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(16, 12, 16, 12)
+        lay.setSpacing(0)
+
         self._status_label = QLabel("")
         self._status_label.setStyleSheet("color: {}; font-size: 11px;".format(_theme.color("TEXT_3")))
         self._status_label.setVisible(False)
-        parent_layout.addWidget(self._status_label)
+        lay.addWidget(self._status_label)
 
         self._progress_bar = QProgressBar()
         self._progress_bar.setValue(0)
         self._progress_bar.setFormat("%v / %m 帧  (%p%)")
-        parent_layout.addWidget(self._progress_bar)
+        lay.addWidget(self._progress_bar)
 
         btn_row = QHBoxLayout()
         btn_row.setContentsMargins(0, 8, 0, 0)
@@ -1488,7 +1510,8 @@ class _VideoToSequenceWindow(QDialog):
         self._cancel_btn.hide()
         btn_row.addWidget(self._cancel_btn)
         btn_row.addStretch()
-        parent_layout.addLayout(btn_row)
+        lay.addLayout(btn_row)
+        parent_layout.addWidget(box)
 
     def _tools_tooltip_text(self, ffmpeg_path=None):
         """运行环境详情 tooltip 文案；ffmpeg_path 传探测/转换刚解析的
