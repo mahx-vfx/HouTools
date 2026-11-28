@@ -25,14 +25,16 @@ except Exception as e:
     _log_failure("安装默认键位失败", e)
 
 # Recipe Library 的用户库（settings/recipelib.json 的 lib_dirs）在 UI 启动
-# 时即安装：面板打开前 Tab 菜单里就能出现这些 recipe 的 session tool。
-# 未配置库文件夹时静默跳过；失败只记录不阻塞启动。
+# 时即挂入装库链条：面板打开前 Tab 菜单里就能出现这些 recipe 的 session
+# tool。链条由事件循环驱动、主线程零阻塞——装一个库就把控制权还给主循环，
+# 等 Houdini 帮助系统的资产索引线程跑完再装下一个（GUI 主线程任何阻塞等
+# 待都会让 H21 启动假死，机制见 houtools/core/hdaindex.py）。未配置库文件
+# 夹时静默跳过；失败只记录不阻塞启动。
 try:
     from houtools.recipelib import metadata as _rl_meta
     from houtools.recipelib import store as _rl_store
-    _rl_dirs = _rl_meta.get_lib_dirs()
-    if _rl_dirs:
-        _rl_store.ensure_libraries_installed(_rl_dirs)
+    if _rl_meta.get_lib_dirs():
+        _rl_store.install_libraries_when_idle(_rl_meta.get_lib_dirs)
 except Exception as e:
     _log_failure("安装 recipe 库失败", e)
 

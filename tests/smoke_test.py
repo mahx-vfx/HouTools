@@ -6144,6 +6144,372 @@ def main():
     assert _rl_store.is_higher_version("garbage", "22.0.429") is False
     print("recipe version compare OK")
 
+    # ------------------------------------------------------------------
+    # 帮助索引线程避让（core/hdaindex + store 装库/删配方）：Houdini 帮助系统
+    # 对每个 HDA 事件新起一个索引线程，没有别的持锁者时连续装库/删配方会撞
+    # 上内置 Whoosh 的提交竞态（filestore.save_toc AssertionError + 写锁泄
+    # 漏；H22 隔离 hython 实测旧式连续装卸 60 轮崩 13 轮、H21 40 轮崩 17 轮）。
+    # 断言：GUI 下主线程零阻塞（链条事件循环驱动，v1 纯 sleep、v3 process-
+    # Events 两种等待都让 H21 启动假死——后台线程要等主线程回到主循环）；
+    # 无头下同步路径逐步错开；观察不到帮助系统时零等待；store 源码结构守卫。
+    # ------------------------------------------------------------------
+    import threading as _threading
+    import houtools.core.hdaindex as _hdidx
+
+    class _hd_Indexer:
+        def __init__(self, alive=True):
+            self.alive = alive
+
+        def is_alive(self):
+            return self.alive
+
+    class _hd_HelpApi:
+        """houdinihelp.api 的最小替身：只有 asset_indexer_threads 列表。"""
+
+        def __init__(self, threads=()):
+            self.asset_indexer_threads = list(threads)
+
+    class _hd_Log:
+        def __init__(self):
+            self.warnings = []
+
+        def warning(self, msg, *args):
+            self.warnings.append(msg % args if args else msg)
+
+        def debug(self, *args, **kwargs):
+            pass
+
+    class _hd_Cat:
+        def __init__(self, name):
+            self._name = name
+
+        def name(self):
+            return self._name
+
+    class _hd_Defn:
+        def __init__(self, lib, owner):
+            self._lib = lib
+            self._owner = owner
+
+        def nodeTypeCategory(self):
+            kind = self._owner.kinds[os.path.basename(self._lib)]
+            return _hd_Cat(_hd_FakeHou.DATA if kind == "recipe" else "Sop")
+
+        def libraryFilePath(self):
+            return self._lib
+
+        def destroy(self):
+            self._owner.calls.append(("destroy", self._lib,
+                                      self._owner._own_alive()))
+            self._owner.destroyed.add(self._lib)
+            self._owner._spawn()
+
+    class _hd_NType:
+        def __init__(self, defn):
+            self._defn = defn
+
+        def definition(self):
+            return self._defn
+
+    class _hd_FakeHou:
+        """假 hou.hda + 假帮助索引：installFile / uninstallFile / destroy 像
+        真实 Houdini 一样往 asset_indexer_threads 塞一个存活线程（auto_die
+        秒后结束），并记录每次会话改动时"自己上一个索引线程是否还活着"
+        ——避让正确的话恒为 False。"""
+
+        DATA = "Data"
+        # _delete_maybe_uninstall/_delete_maybe_remove_shell 的 except 分支
+        OperationFailed = type("OperationFailed", (RuntimeError,), {})
+
+        def __init__(self, kinds, fail=(), auto_die=0.04):
+            self.kinds = dict(kinds)      # basename → recipe / plain / broken
+            self.fail = set(fail)
+            self.auto_die = auto_die
+            self.loaded = set()
+            self.calls = []
+            self.threads = []
+            self.destroyed = set()
+            self.api = _hd_HelpApi()
+            self.hda = _types.SimpleNamespace(
+                loadedFiles=lambda: sorted(self.loaded),
+                definitionsInFile=self._definitions,
+                installFile=self.installFile,
+                uninstallFile=self.uninstallFile)
+            self.nodeType = lambda cat, name: _hd_NType(
+                _hd_Defn(name, self))
+            self.text = _types.SimpleNamespace(
+                expandString=lambda s: "/hfs")
+            self.dataNodeTypeCategory = lambda: _hd_Cat(self.DATA)
+
+        def _definitions(self, path):
+            if path in self.destroyed:
+                return []
+            kind = self.kinds[os.path.basename(path)]
+            if kind == "broken":
+                raise RuntimeError("unreadable")
+            return [_hd_Defn(path, self)]
+
+        def _spawn(self):
+            t = _hd_Indexer(True)
+            self.threads.append(t)
+            self.api.asset_indexer_threads.append(t)
+            _threading.Timer(self.auto_die,
+                             lambda: setattr(t, "alive", False)).start()
+
+        def _own_alive(self):
+            return any(t.is_alive() for t in self.threads)
+
+        def installFile(self, path):
+            self.calls.append(("install", path, self._own_alive()))
+            if os.path.basename(path) in self.fail:
+                raise RuntimeError("cannot install")
+            self.loaded.add(path)
+            self._spawn()
+
+        def uninstallFile(self, path):
+            self.calls.append(("uninstall", path, self._own_alive()))
+            self.loaded.discard(path)
+            self._spawn()
+
+    def _hd_kinds(calls):
+        return [(c[0], os.path.basename(c[1])) for c in calls]
+
+    def _hd_drive(queue, limit=3000):
+        """手动驱动 GUI 链条：call_later 被打桩成入队，逐个执行直到队空
+        （真实 Timer 让假索引线程按 auto_die 结束；每拍略作停顿模拟事件
+        循环节奏，防坏实现死循环）。"""
+        runs = 0
+        while queue and runs < limit:
+            cb = queue.pop(0)
+            cb()
+            runs += 1
+            time.sleep(0.002)
+        assert queue == [], "chain did not settle within %d steps" % limit
+
+    _saved_help = sys.modules.get("houdinihelp.api")
+    try:
+        # 观察不到帮助系统（无头 / MPlay / 索引被环境变量关闭）= 不忙、零等待
+        sys.modules.pop("houdinihelp.api", None)
+        assert not _hdidx.indexer_busy()
+        assert _hdidx.live_indexer_threads() == []
+        t0 = time.perf_counter()
+        assert _hdidx.wait_until_idle() is True
+        _hdidx.Pacer().wait()   # 无头阻塞等完返回 True；GUI 拒绝阻塞返回
+        assert time.perf_counter() - t0 < 0.05   # False——两种模式都零等待
+
+        # 崩溃线程死后仍留在列表里（houdinihelp 的摘除语句在异常点之后）、
+        # 或将来列表里出现不认识的对象：只认 is_alive，不得永远等下去
+        _hd_api = _hd_HelpApi([_hd_Indexer(False), object()])
+        with patch.dict(sys.modules, {"houdinihelp.api": _hd_api}):
+            assert not _hdidx.indexer_busy()
+            assert _hdidx.live_indexer_threads() == []
+
+        # ---- 无头模式（has_event_loop=False）：同步路径逐步错开 -----------
+        with patch.object(_hdidx, "has_event_loop", lambda: False):
+            _hd_foreign = _hd_Indexer(True)
+            _hd_own = _hd_Indexer(True)
+            _hd_stuck = _hd_Indexer(True)
+            _hd_api = _hd_HelpApi([_hd_foreign])
+            _hd_log = _hd_Log()
+            with patch.dict(sys.modules, {"houdinihelp.api": _hd_api}), \
+                    patch.object(_hdidx, "FOREIGN_GRACE_S", 0.06), \
+                    patch.object(_hdidx, "log", _hd_log):
+                t0 = time.perf_counter()
+                _hd_pacer = _hdidx.Pacer()
+                _hd_dt = time.perf_counter() - t0
+                assert 0.055 <= _hd_dt < 1.0, _hd_dt
+                t0 = time.perf_counter()
+                _hd_pacer.wait()                # 外部长任务：立即放行
+                assert time.perf_counter() - t0 < 0.05
+                assert _hd_pacer.ready() is True    # 外部不计入 ready
+                _hd_api.asset_indexer_threads.append(_hd_own)
+                assert _hd_pacer.ready() is False   # 自己的线程在跑
+                _threading.Timer(0.08,
+                                 lambda: setattr(_hd_own, "alive", False)).start()
+                t0 = time.perf_counter()
+                _hd_pacer.wait()                # 自己的线程：等它结束
+                assert time.perf_counter() - t0 >= 0.075
+                assert _hd_pacer.ready() is True and _hd_log.warnings == []
+                _hd_api.asset_indexer_threads.append(_hd_stuck)
+                with patch.object(_hdidx, "OWN_TIMEOUT_S", 0.05):
+                    _hd_pacer.wait()            # 卡死：硬上限放行 + 告警
+                assert len(_hd_log.warnings) == 1, _hd_log.warnings
+                assert "help asset indexer still busy" in _hd_log.warnings[0]
+
+            with tempfile.TemporaryDirectory() as tmp:
+                for _n in "abcde":
+                    Path(tmp, _n + ".hda").touch()
+                _hd_kinds_map = {"a.hda": "recipe", "b.hda": "recipe",
+                                 "c.hda": "plain", "d.hda": "broken",
+                                 "e.hda": "broken"}
+                _hd_lib = _hd_FakeHou(_hd_kinds_map)
+                _hd_lib.loaded.add(os.path.join(tmp, "e.hda"))  # 历史残留
+                with patch.dict(sys.modules, {"hou": _hd_lib,
+                                              "houdinihelp.api": _hd_lib.api}), \
+                        patch.object(_hdidx, "FOREIGN_GRACE_S", 0.01):
+                    _hd_keep = _rl_store.ensure_libraries_installed([tmp])
+                    # a/b 装、c 非 recipe 跳过、d 读不到定义只告警、e 卸载还原
+                    assert _hd_kinds(_hd_lib.calls) == [
+                        ("install", "a.hda"), ("install", "b.hda"),
+                        ("uninstall", "e.hda")], _hd_lib.calls
+                    # 关键断言：每个会话改动时，上一个自己引发的线程已结束
+                    assert not any(c[2] for c in _hd_lib.calls[1:]), \
+                        _hd_lib.calls
+                    assert _hd_keep == {
+                        _rl_store._norm(os.path.join(tmp, _n))
+                        for _n in ("a.hda", "b.hda")}
+                    # 零待办零等待：再扫一遍不发任何会话改动
+                    _hd_n_calls = len(_hd_lib.calls)
+                    assert _rl_store.ensure_libraries_installed([tmp]) == \
+                        _hd_keep
+                    assert len(_hd_lib.calls) == _hd_n_calls
+
+                    # 装不上的文件不进 keep、不中断后续
+                    _hd_bad = _hd_FakeHou({"x.hda": "recipe",
+                                           "y.hda": "recipe"}, fail={"x.hda"})
+                    with tempfile.TemporaryDirectory() as tmp2:
+                        Path(tmp2, "x.hda").touch()
+                        Path(tmp2, "y.hda").touch()
+                        with patch.dict(sys.modules, {"hou": _hd_bad,
+                                                      "houdinihelp.api":
+                                                          _hd_bad.api}):
+                            assert _rl_store.ensure_libraries_installed(
+                                [tmp2]) == {
+                                _rl_store._norm(os.path.join(tmp2, "y.hda"))}
+                        assert _hd_kinds(_hd_bad.calls) == [
+                            ("install", "x.hda"), ("install", "y.hda")]
+                        assert not _hd_bad.calls[1][2]
+
+                    # 删配方（destroy + 卸载两个事件）错开 + 空壳清理
+                    _hd_del = _hd_FakeHou({"z.hda": "recipe"}, auto_die=0.04)
+                    _hd_libfile = os.path.join(tmp, "z.hda")
+                    Path(_hd_libfile).touch()
+                    with patch.dict(sys.modules, {"hou": _hd_del,
+                                                  "houdinihelp.api":
+                                                      _hd_del.api}):
+                        _rl_store.delete_recipe(_hd_libfile)
+                        assert _hd_kinds(_hd_del.calls) == [
+                            ("destroy", "z.hda"), ("uninstall", "z.hda")]
+                        assert not _hd_del.calls[1][2]
+                        assert not os.path.exists(_hd_libfile)
+        print("help indexer pacing (headless) OK")
+
+        # ---- GUI 模式（has_event_loop=True）：链条驱动，主线程零阻塞 -------
+        _hd_queued = []
+
+        def _hd_capture(cb, delay_ms):
+            _hd_queued.append(cb)
+            return True
+
+        _hd_glog = _hd_Log()
+        with patch.object(_hdidx, "has_event_loop", lambda: True), \
+                patch.object(_hdidx, "call_later", _hd_capture), \
+                patch.object(_hdidx, "log", _hd_glog):
+            # Pacer.wait 在 GUI 下必须拒绝阻塞（v1/v3 翻车形态的防回归闸）
+            _hd_api = _hd_HelpApi([_hd_Indexer(True)])
+            with patch.dict(sys.modules, {"houdinihelp.api": _hd_api}):
+                t0 = time.perf_counter()
+                assert _hdidx.Pacer().wait() is False
+                assert time.perf_counter() - t0 < 0.05
+                assert _hd_queued == []     # 铃未响人先走：不排队、不阻塞
+            assert len(_hd_glog.warnings) == 1, _hd_glog.warnings
+            assert "blocking indexer wait" in _hd_glog.warnings[0]
+            _hd_glog.warnings.clear()
+
+            with tempfile.TemporaryDirectory() as tmp:
+                for _n in "ab":
+                    Path(tmp, _n + ".hda").touch()
+                _hd_lib = _hd_FakeHou({"a.hda": "recipe", "b.hda": "recipe"})
+                with patch.dict(sys.modules, {"hou": _hd_lib,
+                                              "houdinihelp.api": _hd_lib.api}):
+                    _rl_store._CHAIN = None
+                    _rl_store._DEFER_DONE_CALLBACKS = []
+                    try:
+                        _hd_keep = _rl_store.ensure_libraries_installed([tmp])
+                        # 首拍内联执行：a 立即装上；本轮枚举（keep）只见扫描
+                        # 时的已装载部分；b 已入队（零阻塞）
+                        assert _hd_keep == set()
+                        assert _hd_kinds(_hd_lib.calls) == [("install", "a.hda")]
+                        assert _hd_queued
+                        assert _rl_store.deferred_installs_pending() is True
+                        # 再进来一次（reload 场景）：并入在跑链条，不重复
+                        # 入队；a 已装载进 keep，b 仍未装载
+                        assert _rl_store.ensure_libraries_installed([tmp]) \
+                            == {_rl_store._norm(os.path.join(tmp, "a.hda"))}
+                        assert len(_rl_store._CHAIN.actions) == 1, \
+                            _rl_store._CHAIN.actions
+                        # 补刷新回调注册：链条完成后应触发
+                        _hd_reloaded = []
+                        _rl_store.when_deferred_installs_done(
+                            lambda: _hd_reloaded.append(1))
+                        assert _hd_reloaded == []
+                        _hd_drive(_hd_queued)
+                        # 链条结束：两库各装一次、每次都在上一个线程结束后
+                        assert _hd_kinds(_hd_lib.calls) == [
+                            ("install", "a.hda"), ("install", "b.hda")]
+                        assert not any(c[2] for c in _hd_lib.calls[1:])
+                        assert _rl_store.deferred_installs_pending() is False
+                        assert _hd_reloaded == [1]
+                        _rl_store._CHAIN = None
+                        _rl_store._DEFER_DONE_CALLBACKS = []
+
+                        # 删配方 GUI：destroy/卸载/空壳清理分三拍错开
+                        _hd_del = _hd_FakeHou({"z.hda": "recipe"})
+                        _hd_libfile = os.path.join(tmp, "z.hda")
+                        Path(_hd_libfile).touch()
+                        with patch.dict(sys.modules, {"hou": _hd_del,
+                                                      "houdinihelp.api":
+                                                          _hd_del.api}):
+                            _rl_store.delete_recipe(_hd_libfile)
+                            assert _hd_kinds(_hd_del.calls) == [
+                                ("destroy", "z.hda")]
+                            _hd_drive(_hd_queued)
+                            assert _hd_kinds(_hd_del.calls) == [
+                                ("destroy", "z.hda"), ("uninstall", "z.hda")]
+                            assert not _hd_del.calls[1][2]
+                            assert not os.path.exists(_hd_libfile)
+                    finally:
+                        _rl_store._CHAIN = None
+                        _rl_store._DEFER_DONE_CALLBACKS = []
+                    assert _hd_queued == []
+        print("help indexer pacing (gui chain) OK")
+
+        # 结构守卫：store.py 里每一处 HDA 会话改动（装/卸/destroy）都必须在
+        # 受控上下文里——所在函数要么有 pacer.wait()（无头阻塞等待），要么
+        # 走 _run_deferred 步骤链（GUI 零阻塞）；删配方的两个 maybe 步骤是
+        # _run_deferred 的消费对象，按名放行。新增裸调用点在这里拦下。
+        import re as _hd_re
+        _src = (ROOT / "python3.13libs/houtools/recipelib/store.py").read_text(
+            encoding="utf-8")
+        _hd_hits = 0
+        for _block in _hd_re.split(r"(?m)^def ", _src)[1:]:
+            _lines = _block.splitlines()
+            _name = _lines[0].split("(")[0].strip()
+            for _i, _line in enumerate(_lines):
+                if not _hd_re.match(
+                        r"\s*(?:lambda: )?(?:hou\.hda\.(?:install|uninstall)"
+                        r"File\(|defn\.destroy\(\))", _line):
+                    continue
+                _hd_hits += 1
+                assert ("pacer.wait()" in _block
+                        or "_run_deferred(" in _block
+                        or _name in ("_delete_maybe_uninstall",
+                                     "_delete_maybe_remove_shell")), _line
+        assert "_run_deferred(" in _src    # 步骤链驱动必须存在
+        assert _hd_hits == 4, _hd_hits   # 装、卸、destroy、删后卸载
+        assert not _hdidx.indexer_busy()
+
+        # 启动钩子必须走链条入口（改回同步版 = H21 启动假死回归）
+        _src = (ROOT / "python3.13libs/uiready.py").read_text(encoding="utf-8")
+        assert "install_libraries_when_idle(" in _src
+        assert "ensure_libraries_installed(" not in _src
+        print("uiready chain hook OK")
+    finally:
+        if _saved_help is None:
+            sys.modules.pop("houdinihelp.api", None)
+        else:
+            sys.modules["houdinihelp.api"] = _saved_help
+
     # 存储路径基准：_to_stored/_to_abs 相对 settings 目录（不再相对插件根；
     # 分隔符跟 os.sep——存储与拼回同源，round-trip 一致）
     from houtools.recipelib import metadata as _rl_meta

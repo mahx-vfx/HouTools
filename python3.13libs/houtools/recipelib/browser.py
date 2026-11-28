@@ -1656,6 +1656,15 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
                 .format("、".join(clashes)), severity="warning")
         elif not self._recipes and not self._code_infos:
             status("请先在「设置 ▸ 库目录」配置库文件夹", severity="warning")
+        if store.deferred_installs_pending():
+            # 装库链条还在跑（启动链条 / 导入或改库目录刚入队）：本轮枚举
+            # 的只是已装载部分，链条完成后补一轮 reload 让新配方出现
+            store.when_deferred_installs_done(self._reload_after_deferred)
+
+    def _reload_after_deferred(self):
+        """装库链条完成后的补刷新（reload 尾部注册；链条完成 → 本方法 →
+        reload 重枚举 → 无在跑链条则不再注册，天然收敛）。"""
+        self.reload()
 
     # ---------------- 设置面板：库目录 / 导入导出 ----------------
 
