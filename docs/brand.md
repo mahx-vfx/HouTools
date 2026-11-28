@@ -1,8 +1,10 @@
 # HouTools 品牌手册（Brand Guide）
 
 **产品名**：HouTools（一个词，H/T 大写；不写 Hou Tools / Houtools）。
-**方向**：深夜技术工作台——墨黑、品牌橙、深绿蓝图、1.5px 精确线条、克制动效。
-**原则**：同一套品牌，不同密度；橙色是动作色不是背景色（单屏橙色 ≤ ~10%）；
+**方向**：午夜石墨工作台——石墨层级、品牌橙强调、深砖动作面 + 冰蓝动作字、
+电光蓝信息反馈、1.5px 精确线条、克制动效。
+**原则**：同一套品牌，不同密度；品牌橙是选中/强调/警示色，不做背景色，
+也不直接做动作面（单屏橙色 ≤ ~10%）；动作面固定深砖底 + 浅冰蓝字；
 品牌来自系统（颜色/字阶/间距/圆角/图标一致），不来自装饰。
 
 > 唯一 token 源：`python3.13libs/houtools/ui/theme.py`。
@@ -10,46 +12,61 @@
 
 ---
 
-## 1. 色彩
+## 1. 色彩（Option A：石墨 + 品牌橙 + 深砖/冰蓝动作 + 电光蓝信息）
 
 | Token | 值 | 用途 |
 |---|---|---|
-| `INK_1000` | `#05050a` | 窗口外缘 / About/docs 主背景 |
-| `INK_950` | `#0a0a0f` | 工作区 / 面板底 |
-| `INK_900` | `#101017` | 卡片 / 输入 / 列表底 |
-| `INK_850` | `#15151c` | hover / 弹层 / Toast 底 |
-| `INK_800` | `#1c1c25` | 强 hover / 次级按钮 hover |
-| `LINE` | `#262631` | 1px 常规边框 |
-| `LINE_STRONG` | `#34343f` | hover 边框 / 分隔 |
-| `TEXT` | `#f0f0f3` | 标题 / 正文 |
-| `TEXT_2` | `#b8b8c2` | 说明 / 标签 |
-| `TEXT_3` | `#8a8a92` | 提示 / 占位 |
-| `TEXT_4` | `#5c5c66` | 禁用 |
-| `ACCENT` | `#ff5c38` | 焦点 / 选中 / 关键值 / 主按钮悬停 |
-| `ACCENT_FILL` | `#bf380d` | 主按钮常态底（暗橙，白字过 AA） |
-| `ACCENT_FILL_PRESSED` | `#a02e08` | 主按钮按下 |
-| `ON_ACCENT` | `#ffffff` | ACCENT_FILL 底上的文字（白字） |
-| `ACCENT_HOVER` | `#ff7454` | hover |
-| `ACCENT_PRESSED` | `#e64a2a` | pressed |
+| `INK_1000` | `#05090c` | 窗口外缘 / About/docs 主背景 |
+| `INK_950` | `#0b1115` | 窗口底 / 工作区落点 |
+| `INK_900` | `#182126` | 卡片 / 列表 / 分组底 |
+| `INK_850` | `#1a252b` | 控件 / hover / 弹层 / Toast 底 |
+| `INK_800` | `#22323d` | 强 hover / 次级按钮 hover |
+| `WINDOW_TOP` | `#151d22` | 窗口渐变起始（`WINDOW_TOP` → `INK_950`） |
+| `FIELD` | `#080e12` | 输入框 / 表格 / 下沉面板 |
+| `DISABLED` | `#10171b` | 停用行 / 停用按钮 |
+| `SYSTEM` | `#02070a` | 系统标题栏（Houdini/Qt 提供，示意图用） |
+| `LINE` | `#2b373e` | 1px 常规边框 |
+| `LINE_STRONG` | `#3a4b54` | hover 边框 / 分隔 |
+| `TEXT` | `#e9edef` | 标题 / 正文 |
+| `TEXT_2` | `#c3cdd1` | 说明 / 标签 |
+| `TEXT_3` | `#909ba1` | 提示 / 占位 |
+| `TEXT_4` | `#657178` | 禁用 |
+| `ACCENT` | `#ff5c38` | 选中 / 强调 / 关键值 / 警示；不做大面积背景 |
+| `ACCENT_HOVER` | `#ff7454` | 强调 hover |
+| `ACCENT_PRESSED` | `#e64a2a` | 强调 pressed |
 | `ACCENT_SOFT` | `rgba(255,92,56,.12)` | 选中行底 / tab 底 |
+| `ACCENT_SOFT_STRONG` | `rgba(255,92,56,.22)` | 强选中 / 勾选 hover |
 | `ACCENT_LINE` | `rgba(255,92,56,.35)` | 选中描边 / 弱强调 |
-| `SUCCESS` | `#45b06e` | 成功 / 完成 / 进度 |
-| `SUCCESS_TEXT` | `#6ee7b7` | 深色底成功文字 |
-| `WARNING` | `#f2a33c` | 警告 / 待处理 |
-| `WARNING_TEXT` | `#ffd08a` | 深色底警告文字 |
-| `ERROR` | `#d1283e` | 错误图标 / 边框 |
-| `ERROR_TEXT` | `#ff7a7a` | 深色底错误文字 |
-| `GRID_LINE` / `GRID_DOT` | `#2e8b57` / `#45b06e` | 仅品牌背景网格 |
+| `ACCENT_FILL` | `#c93b23` | 主按钮 / 已勾选常态底（深砖，冰蓝字过 AA） |
+| `ACCENT_FILL_PRESSED` | `#a9321e` | 主按钮 / 已勾选按下 |
+| `ON_ACCENT` | `#e6f7ff` | 动作面文字 / 勾选符号（浅冰蓝） |
+| `INFO` | `#0297de` | 链接 / 输入焦点 / 进度 / 成功反馈 |
+| `INFO_HOVER` | `#33b3f2` | 链接 hover / 滑块 handle hover |
+| `INFO_SOFT` | `rgba(2,151,222,.14)` | 信息底 |
+| `INFO_LINE` | `rgba(2,151,222,.42)` | 信息描边 |
+| `SUCCESS` | `#0297de` | 成功 / 完成 / 进度（与 INFO 同色相） |
+| `SUCCESS_TEXT` | `#6cc6f5` | 深色底成功文字 |
+| `WARNING` | `#ff8a5c` | 警告 / 待处理（橙家族） |
+| `WARNING_TEXT` | `#ffb49e` | 深色底警告文字 |
+| `ERROR` | `#ff5c38` | 错误图标 / 边框（品牌橙） |
+| `ERROR_TEXT` | `#ff9a7e` | 深色底错误文字 |
+| `FOCUS_RING` | `#0297de` | 输入 / 主按钮焦点环 |
+| `GRID_LINE` / `GRID_DOT` | `#0e3a4a` / `#0297de` | 仅品牌背景网格 |
 
 规则：
 
-- 主按钮 = `ACCENT_FILL` 暗橙底 + `ON_ACCENT` 白字（对比度 5.5 过 AA）；
-  悬停**不改底色**（任何底色变亮都会压低白字对比——「提亮/点亮底色」方案
+- 主按钮 = `ACCENT_FILL` 深砖底 + `ON_ACCENT` 浅冰蓝字（对比度 4.62 过 AA）；
+  悬停**不改底色**（任何底色变亮都会压低文字对比——「提亮/点亮底色」方案
   实测否决），点亮感由边缘 `ACCENT` 亮橙描边表达（About 页另加外发光光
-  晕），文字像素级不变；按下压深 `ACCENT_FILL_PRESSED`（白字对比度更高，
+  晕），文字像素级不变；按下压深 `ACCENT_FILL_PRESSED`（文字对比度更高，
   方向安全）。品牌亮橙 `#ff5c38` 不承载文字——选中高亮文字用墨黑
-  （2026-11-19 用户拍板：功能性观感优先）。
-- Info 语义不引入新色相：中性 `INK_850` 面 + `TEXT_2` 字 + 橙/中性图标。
+  `INK_1000`（2026-11 用户拍板：功能性观感优先）。
+- 动作面统一深砖/冰蓝：主按钮、勾选框已选态、破坏性确认按钮同语言；
+  品牌橙只做描边、选中底、标签点与警示。
+- Info 语义 = `INFO` 电光蓝，只用于链接 / 输入焦点 / 进度 / 成功反馈；
+  不铺大面积 chrome。`SUCCESS` 与 `INFO` 同色相，不再引入绿色语义。
+- 警告/错误收敛为橙家族：`WARNING` / `ERROR` 图标边框，`WARNING_TEXT` /
+  `ERROR_TEXT` 深底文字。
 - 蓝 `#0d6399`、紫 `#8a5cf5` 已从 UI chrome 退役；只允许作为 Recipe 用户内容色
   （8 色板：`theme.RECIPE_PALETTE`）。
 - 状态不能只靠颜色：必须同时有图标或文字。
@@ -102,13 +119,13 @@ fonts.apply_role(widget, fonts.ROLE_MONO)    # 仅代码编辑器/代码块
 | 边框 | 常规 1px；选中/焦点 2px |
 | 图标 | 24 网格、1.5px 描边、圆角端点；14/16/20/24 四档 |
 | 动效 | hover/press 120ms；面板 180ms；OutCubic；不弹跳、不无限漂移 |
-| 焦点 | 2px `ACCENT` 边框（QSS 无 outline）；主按钮用 2px `FOCUS_RING` 浅橙 |
+| 焦点 | 选中/强调 2px `ACCENT` 边框（QSS 无 outline）；输入与主按钮焦点环 2px `FOCUS_RING`（电光蓝） |
 | 阴影 | 工作区不用重阴影；浮层 1px 边框 + 轻手绘阴影 |
 
 图标规则：
 
 - 侧栏图标默认 `TEXT_2`/`TEXT_3`；选中 `ACCENT`。
-- 收藏星保留 `WARNING`，高版本警告角标保留 `ERROR`。
+- 收藏星用 `ACCENT` 橙系；高版本警告角标用 `WARNING`。
 - 官方 Houdini 图标只作为 Recipe 卡片水印（0.18–0.22 透明度），不进 chrome。
 - 产品图标 = `icons/brand_product.svg`（20px 单色线稿），不新造复杂标志。
 
@@ -120,7 +137,7 @@ fonts.apply_role(widget, fonts.ROLE_MONO)    # 仅代码编辑器/代码块
 |---|---|
 | `BrandHeader` | **不在工具面板使用**（用户 2026-11 反馈：面板功能优先，不新增次级品牌顶栏）；组件仅保留给品牌资产/未来独立页。字标规则：`Hou` 白 + `Tools` 品牌橙，同字号同基线 |
 | `SectionHeader` | 13/600；可选 2px `ACCENT` 左条；底部 1px `LINE` |
-| `PrimaryButton` | `ACCENT_FILL` 暗橙底 + `ON_ACCENT` 白字，悬停描边亮橙（底色不变）；高 28；圆角 4；13/600 |
+| `PrimaryButton` | `ACCENT_FILL` 深砖底 + `ON_ACCENT` 冰蓝字，悬停描边亮橙（底色不变）；高 28；圆角 4；13/600 |
 | `SecondaryButton` | `INK_850` 底 + `TEXT` + 1px `LINE`；hover `INK_800` |
 | `GhostButton` | 透明底 + `TEXT_2`；hover 5% 白 |
 | `DangerButton` | 透明底 + `ERROR_TEXT` + 1px `ERROR` |
@@ -142,7 +159,8 @@ QSS 选择器优先 `objectName` / `[htRole="..."]`，不依赖类型选择器�
 
 - **结构/时序/槽位/渐透/补位全部保持不变**（用户拍板）；只换颜色与图标。
 - Toast 底色 `INK_850` + 整圈 1px 等级语义色描边 + 左侧 4px 同色色条；文字 `TEXT` 9pt，徽标走 SVG。
-- 语义色：success `SUCCESS`、warning `WARNING`、error `ERROR`、info `TEXT_2`。
+- 语义色：success `INFO`、info `INFO`、warning `WARNING`、error `ERROR`
+  （成功与信息同为电光蓝；警示/错误为橙家族）。
 - 面板状态栏仅 HDR Library 使用：11px `TEXT_3`；成功 `SUCCESS_TEXT`、失败 `ERROR_TEXT`；脉冲机制保留。Recipe Library 不留面板通知控件，结果只走 Toast。
 
 ---
@@ -154,8 +172,8 @@ H1–H6 全部有独立配色（8 色内容板），正文固定 `TEXT_2`：
 | 级别 | 颜色 | 字号 |
 |---|---|---|
 | H1 | `ACCENT #ff5c38` | 15.0 |
-| H2 | `WARNING #f2a33c` | 12.5 |
-| H3 | `SUCCESS #45b06e` | 11.25 |
+| H2 | `WARNING #ff8a5c` | 12.5 |
+| H3 | `SUCCESS #0297de` | 11.25 |
 | H4 | `#5b9bd5` | 10.5 |
 | H5 | `#9b8cd9` | 10.0 |
 | H6 | `#d16a7a` | 9.5 |
@@ -190,7 +208,7 @@ H1–H6 全部有独立配色（8 色内容板），正文固定 `TEXT_2`：
 - 工具面板保持功能优先：不新增品牌顶栏/版本条；品牌字标只出现在 docs/README/品牌资产。
 - 新控件先问「有没有共享组件/token」；没有再加。
 - 用 `theme.color("TOKEN")` / `qss.window_qss()`，不写裸 hex。
-- 每个工具窗口只有一个橙色主按钮（Settings 的逐行「应用」按 5.5 规范例外）。
+- 每个工具窗口只有一个深砖动作面主按钮（Settings 的逐行「应用」按 4.62 规范例外）。
 - 状态同时给颜色 + 图标/文字。
 - 改窗口 UI 后重跑 `tests/gen_about_shots.py` 与 `tests/gen_brand_assets.py`；HDR 展示图是用户精修图，固定保留不重生成。
 
@@ -198,7 +216,7 @@ H1–H6 全部有独立配色（8 色内容板），正文固定 `TEXT_2`：
 
 - 不要在工具面板顶部新增次级品牌栏/版本条（用户 2026-11 明确否决）。
 - 不把橙色铺成大面积背景；不做重阴影/发光堆叠。
-- 不引入蓝/紫 UI chrome（内容色除外）。
+- 不把电光蓝铺成大面积 chrome——它只做链接/焦点/进度/成功反馈；蓝紫仅作内容色。
 - 不把海报墙/星空/涟漪搬进密集工作区。
 - 不引 CDN/在线字体/在线图片；docs 必须完全离线。
 - `docs/index.html` 的 `@font-face` 必须 `font-display: block`：`swap` 会在刷新时先用回退字再跳成钉钉进步体；首屏字标已改用固定 PNG，正文标题仍保留 block。
@@ -213,7 +231,7 @@ python tests/test_theme_tokens.py
 python tests/test_about_sync.py
 python tests/test_fonts.py
 python tests/smoke_test.py
-python tests/gen_about_shots.py   # 3 张离屏截图；hdr.png 固定保留
+python tests/gen_about_shots.py   # 4 张离屏截图；hdr.png 固定保留
 python tests/gen_brand_assets.py
 ```
 

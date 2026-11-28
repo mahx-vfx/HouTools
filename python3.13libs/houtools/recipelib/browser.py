@@ -1140,11 +1140,11 @@ def _run_with_progress(parent, label, work):
 # Recipe Library 专用 QSS（品牌 token）：侧栏树/开关条与卡片面板。
 _EXTRA_QSS = """
 QTreeWidget#sidebarTree {{
-    background-color: {INK_900};
+    background-color: {FIELD};
     border: none;
     border-radius: 0;
 }}
-QWidget#sidebarToggleStrip {{ background-color: {INK_900}; }}
+QWidget#sidebarToggleStrip {{ background-color: {FIELD}; }}
 QPushButton#sidebarToggleBtn {{
     background-color: {INK_850};
     border: 1px solid {LINE};
@@ -1164,7 +1164,7 @@ QPushButton#sidebarToggleBtn:checked {{
     color: {TEXT};
 }}
 QPushButton#sidebarToggleBtn:checked:hover {{
-    background-color: rgba(255,92,56,0.18);
+    background-color: {ACCENT_SOFT_STRONG};
     border-color: {ACCENT};
 }}
 QFrame#metaPanel, QFrame#tagsPanel {{
@@ -1178,7 +1178,7 @@ QFrame#previewPanel {{
     border-radius: 8px;
 }}
 QLineEdit:focus {{
-    border: 2px solid {ACCENT};
+    border: 2px solid {INFO};
     padding: 3px 7px;
 }}
 """.format(**theme.TOKENS)

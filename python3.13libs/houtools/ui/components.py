@@ -176,7 +176,7 @@ class SectionHeader(QtWidgets.QWidget):
 
 
 class PrimaryButton(QtWidgets.QPushButton):
-    """主按钮：品牌橙底 + 墨黑字（每个窗口只应有一个）。"""
+    """主按钮：深砖底 + 浅冰蓝字 ON_ACCENT（每个窗口只应有一个）。"""
 
     def __init__(self, text="", parent=None):
         super().__init__(text, parent)

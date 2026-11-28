@@ -303,7 +303,7 @@ QPushButton#presetBtn:hover {{
 }}
 QPushButton#presetBtn:pressed {{ background-color: {INK_900}; }}
 QPushButton#presetBtn:disabled {{
-    background-color: {INK_900};
+    background-color: {DISABLED};
     color: {TEXT_4};
     border: 1px solid {LINE};
 }}
@@ -313,7 +313,7 @@ QSlider#qualitySlider::groove:horizontal {{
     border-radius: 2px;
 }}
 QSlider#qualitySlider::sub-page:horizontal {{
-    background: {ACCENT};
+    background: {INFO};
     border-radius: 2px;
 }}
 QSlider#qualitySlider::handle:horizontal {{
@@ -323,9 +323,9 @@ QSlider#qualitySlider::handle:horizontal {{
     margin: -5px 0;
     border-radius: 6px;
 }}
-QSlider#qualitySlider::handle:horizontal:hover {{ background: {ACCENT}; }}
+QSlider#qualitySlider::handle:horizontal:hover {{ background: {INFO}; }}
 QSlider#qualitySlider::handle:horizontal:pressed {{
-    background: {ACCENT_PRESSED};
+    background: {INFO_HOVER};
 }}
 """.format(**_theme.TOKENS)
 

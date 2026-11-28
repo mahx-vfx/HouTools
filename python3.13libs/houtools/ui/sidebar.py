@@ -196,8 +196,8 @@ def sidebar_icon_pixmap(kind, size, dpr, tint=None):
     p = QtGui.QPainter(pm)
     p.setRenderHint(QtGui.QPainter.Antialiasing, True)
     p.scale(size / 14.0, size / 14.0)
-    color = {"grid": theme.color("TEXT_2"), "star": theme.color("WARNING"),
-             "folder": theme.color("TEXT_2"), "tag": theme.color("TEXT_2"),
+    color = {"grid": theme.color("TEXT_2"), "star": theme.color("ACCENT"),
+             "folder": theme.color("TEXT_2"), "tag": theme.RECIPE_PALETTE[5],
              "level": theme.color("TEXT_2"),
              "code": theme.color("TEXT_2")}.get(kind, theme.color("TEXT_2"))
     if tint:
@@ -314,7 +314,7 @@ class SidebarDelegate(QtWidgets.QStyledItemDelegate):
     PAD_L = 8        # 行左内边距
     PAD_R = 10       # 计数距右缘
     GAP_ICON = 6     # 图标与文字间距
-    PANEL_BG = theme.color("INK_900")   # 行底色（与所属面板侧栏底色一致）
+    PANEL_BG = theme.color("FIELD")   # 行底色（与所属面板侧栏底色一致）
 
     def sizeHint(self, option, index):
         return QtCore.QSize(60, self.ROW_H)

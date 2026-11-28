@@ -35,7 +35,8 @@ QWidget {{
     color: {TEXT};
 }}
 QWidget#htWindow, QDialog {{
-    background-color: {INK_950};
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 {WINDOW_TOP}, stop:1 {INK_950});
 }}
 QLabel {{
     background: transparent;
@@ -65,7 +66,7 @@ QPushButton:hover {{
 }}
 QPushButton:pressed {{ background-color: {INK_900}; }}
 QPushButton:disabled {{
-    background-color: {INK_900};
+    background-color: {DISABLED};
     color: {TEXT_4};
     border-color: {LINE};
 }}
@@ -89,7 +90,7 @@ QPushButton#confirmBtn:pressed {{ background-color: {ACCENT_FILL_PRESSED}; }}
 QPushButton[htRole="primary"]:disabled, QPushButton#startBtn:disabled,
 QPushButton#convertBtn:disabled, QPushButton#okBtn:disabled,
 QPushButton#confirmBtn:disabled {{
-    background-color: {INK_850};
+    background-color: {DISABLED};
     color: {TEXT_4};
 }}
 QPushButton[htRole="primary"]:focus, QPushButton#startBtn:focus,
@@ -113,16 +114,16 @@ QPushButton#configDeleteBtn {{
 }}
 QPushButton[htRole="danger"]:hover, QPushButton#cancelBtn:hover,
 QPushButton#configDeleteBtn:hover {{
-    background-color: rgba(209,40,62,0.12);
+    background-color: {ACCENT_SOFT};
     border-color: {ERROR};
 }}
 QPushButton[htRole="danger"]:pressed, QPushButton#cancelBtn:pressed,
 QPushButton#configDeleteBtn:pressed {{
-    background-color: rgba(209,40,62,0.22);
+    background-color: {ACCENT_SOFT_STRONG};
 }}
 
 QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox, QKeySequenceEdit {{
-    background-color: {INK_900};
+    background-color: {FIELD};
     color: {TEXT};
     border: 1px solid {LINE};
     border-radius: 4px;
@@ -137,7 +138,7 @@ QComboBox:hover, QLineEdit:hover, QSpinBox:hover, QKeySequenceEdit:hover {{
 }}
 QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus,
 QKeySequenceEdit:focus {{
-    border: 2px solid {ACCENT};
+    border: 2px solid {INFO};
     padding: 3px 7px;
 }}
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
@@ -167,7 +168,7 @@ QComboBox QAbstractItemView {{
     outline: 0;
 }}
 QComboBox#configCombo {{
-    background-color: {INK_900};
+    background-color: {FIELD};
     color: {TEXT};
     border: 1px solid {LINE};
     padding: 4px 8px;
@@ -177,15 +178,15 @@ QComboBox#configCombo:hover {{
     background-color: {INK_850};
 }}
 QComboBox#configCombo:focus {{
-    border: 1px solid {LINE_STRONG};
+    border: 1px solid {INFO};
     padding: 4px 8px;
     background-color: {INK_850};
 }}
 QComboBox#configCombo::drop-down:hover {{
-    background-color: rgba(255,92,56,0.12);
+    background-color: {ACCENT_SOFT};
 }}
 QComboBox#configCombo::drop-down:on {{
-    background-color: rgba(255,92,56,0.22);
+    background-color: {ACCENT_SOFT_STRONG};
 }}
 QLineEdit[htMono="true"], QLabel[htMono="true"] {{
     font-family: "Consolas", "Courier New", monospace;
@@ -251,7 +252,7 @@ QMenu::separator {{
 
 QListWidget, QTreeWidget, QListView, QTreeView, QPlainTextEdit, QTextBrowser,
 QTextEdit {{
-    background-color: {INK_900};
+    background-color: {FIELD};
     color: {TEXT_2};
     border: 1px solid {LINE};
     border-radius: 8px;
@@ -276,7 +277,7 @@ QSlider::groove:horizontal {{
     border-radius: 2px;
 }}
 QSlider::sub-page:horizontal {{
-    background: {ACCENT};
+    background: {INFO};
     border-radius: 2px;
 }}
 QSlider::handle:horizontal {{
@@ -286,20 +287,20 @@ QSlider::handle:horizontal {{
     margin: -5px 0;
     border-radius: 6px;
 }}
-QSlider::handle:horizontal:hover {{ background: {ACCENT}; }}
-QSlider::handle:horizontal:pressed {{ background: {ACCENT_PRESSED}; }}
+QSlider::handle:horizontal:hover {{ background: {INFO}; }}
+QSlider::handle:horizontal:pressed {{ background: {INFO_HOVER}; }}
 
 QProgressBar {{
     border: 1px solid {LINE};
     border-radius: 4px;
     text-align: center;
-    background-color: {INK_900};
+    background-color: {FIELD};
     color: {TEXT_2};
     min-height: 18px;
     font-size: 11px;
 }}
 QProgressBar::chunk {{
-    background-color: {ACCENT};
+    background-color: {INFO};
     border-radius: 3px;
 }}
 
@@ -377,7 +378,7 @@ def table_qss():
     """
     return _fmt("""
 QTableWidget {{
-    background-color: {INK_900};
+    background-color: {FIELD};
     color: {TEXT};
     border: 1px solid {LINE};
     border-radius: 6px;

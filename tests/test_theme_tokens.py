@@ -110,10 +110,10 @@ def check_contrast():
         ("次要文字/工作区", "TEXT_2", "INK_950", 7.0),
         ("提示文字/工作区", "TEXT_3", "INK_950", 4.5),
         ("正文/卡片", "TEXT", "INK_900", 12.0),
-        # 2026-11-19 用户拍板：主按钮常态 = ACCENT_FILL 暗橙底白字；悬停
+        # 2026-11 option A 拍板：主按钮常态 = ACCENT_FILL 深砖底 + ON_ACCENT 冰蓝字；悬停
         # 不改底色（任何底色变亮都压低白字对比，实测否决），点亮感由边缘
         # 描边/光晕表达；按下压深 ACCENT_FILL_PRESSED（对比度更高，方向安全）
-        ("主按钮文字/暗橙", "ON_ACCENT", "ACCENT_FILL", 4.5),
+        ("主按钮文字/深砖", "ON_ACCENT", "ACCENT_FILL", 4.5),
         ("错误文字/浮层", "ERROR_TEXT", "INK_850", 4.5),
         ("成功文字/浮层", "SUCCESS_TEXT", "INK_850", 7.0),
         ("警告文字/浮层", "WARNING_TEXT", "INK_850", 7.0),

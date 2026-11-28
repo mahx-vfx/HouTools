@@ -5448,17 +5448,23 @@ def main():
             with tempfile.TemporaryDirectory() as tmp:
                 small_gif = str(Path(tmp) / "small.gif")
                 big_gif = str(Path(tmp) / "big.gif")
-                _subprocess.run(
-                    [_ff, "-y", "-f", "lavfi",
-                     "-i", "testsrc2=s=32x32:d=1:r=30",
-                     "-frames:v", "30", small_gif],
-                    capture_output=True, timeout=120, check=True)
-                _subprocess.run(
-                    [_ff, "-y", "-f", "lavfi",
-                     "-i", "testsrc2=s=512x512:d=1:r=200",
-                     "-frames:v", "200", big_gif],
-                    capture_output=True, timeout=120, check=True)
-                if _QtGui.QImageReader(small_gif).size().isValid():
+                gif_ok = True
+                try:
+                    _subprocess.run(
+                        [_ff, "-y", "-f", "lavfi",
+                         "-i", "testsrc2=s=32x32:d=1:r=30",
+                         "-frames:v", "30", small_gif],
+                        capture_output=True, timeout=120, check=True)
+                    _subprocess.run(
+                        [_ff, "-y", "-f", "lavfi",
+                         "-i", "testsrc2=s=512x512:d=1:r=200",
+                         "-frames:v", "200", big_gif],
+                        capture_output=True, timeout=120, check=True)
+                except (_subprocess.CalledProcessError, OSError):
+                    gif_ok = False
+                if not gif_ok:
+                    print("gif budget SKIP (ffmpeg without lavfi/gif support)")
+                elif _QtGui.QImageReader(small_gif).size().isValid():
                     _fix_tr._assert_image_dimensions(
                         small_gif, ext_name=small_gif)   # 不抛即通过
                     try:
@@ -6655,7 +6661,7 @@ def main():
     # dialogs 弹窗品牌主题：_apply_theme 的 htRole=primary 必须先于
     # setStyleSheet——QSS 属性选择器在 polish 时解析并缓存，setStyleSheet
     # 会 repolish 子控件，反序的话解析结果按"无属性"缓存、按钮永远落回
-    # 灰底（离屏渲染取主色实证：正序 ACCENT_FILL 暗橙、反序 INK_850 灰；
+    # 灰底（离屏渲染取主色实证：正序 ACCENT_FILL 深砖、反序 INK_850 灰；
     # 机制详见 dialogs._apply_theme 注释）
     from collections import Counter
     from PySide6.QtCore import Qt as _Qt
@@ -6685,7 +6691,7 @@ def main():
     assert _yes.property("htRole") == "primary"
     # NoFocus：QMessageBox 默认按钮生而持焦点，:focus 的 2px FOCUS_RING
     # 焦点环会从打开就常亮（读成"一直被激活"，2026-11 用户反馈）——
-    # 确认按钮必须不可持焦，静息态恒为暗橙底无环
+    # 确认按钮必须不可持焦，静息态恒为深砖动作面底、无焦点环
     assert _yes.focusPolicy() == _Qt.NoFocus
     # 品牌字体：弹窗不在工具窗口子树内、fonts enforcer 管不到，_apply_theme
     # 必须 fonts.apply 整树刷 UI 角色（否则落 Houdini 应用级类字体 SideFX）
@@ -6695,7 +6701,7 @@ def main():
     assert _no.font().family() == _ui_family, \
         "取消按钮未刷品牌 UI 字体: " + _no.font().family()
     assert _dominant_color(_yes) == _theme.TOKENS["ACCENT_FILL"].lower(), \
-        "确认按钮应渲出品牌橙底: " + _dominant_color(_yes)
+        "确认按钮应渲出深砖动作面底色: " + _dominant_color(_yes)
     assert _dominant_color(_no) == _theme.TOKENS["INK_850"].lower(), \
         "取消按钮应保持中性灰底: " + _dominant_color(_no)
     _box.deleteLater()

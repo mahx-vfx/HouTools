@@ -334,18 +334,27 @@ def main():
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     # 离屏环境没有 Houdini 的全局暗色样式,Qt 默认调色板是浅色的——
     # 未显式铺底的窗口(如 Automation 主背景)会发白,这里模拟品牌暗色
-    # 主题（墨黑 + 品牌橙,与 ui/theme.py 同一套 token 色值）
+    # 主题（午夜石墨 + 品牌橙强调 + 深砖/冰蓝动作,与 ui/theme.py 同一套 token 色值）
+    from houtools.ui import theme  # noqa: E402
     pal = app.palette()
-    pal.setColor(QtGui.QPalette.Window, QtGui.QColor("#0a0a0f"))
-    pal.setColor(QtGui.QPalette.WindowText, QtGui.QColor("#f0f0f3"))
-    pal.setColor(QtGui.QPalette.Base, QtGui.QColor("#101017"))
-    pal.setColor(QtGui.QPalette.AlternateBase, QtGui.QColor("#15151c"))
-    pal.setColor(QtGui.QPalette.Text, QtGui.QColor("#f0f0f3"))
-    pal.setColor(QtGui.QPalette.Button, QtGui.QColor("#15151c"))
-    pal.setColor(QtGui.QPalette.ButtonText, QtGui.QColor("#f0f0f3"))
-    pal.setColor(QtGui.QPalette.PlaceholderText, QtGui.QColor("#5c5c66"))
-    pal.setColor(QtGui.QPalette.Highlight, QtGui.QColor("#ff5c38"))
-    pal.setColor(QtGui.QPalette.HighlightedText, QtGui.QColor("#05050a"))
+    pal.setColor(QtGui.QPalette.Window,
+                 QtGui.QColor(theme.color("INK_950")))
+    pal.setColor(QtGui.QPalette.WindowText,
+                 QtGui.QColor(theme.color("TEXT")))
+    pal.setColor(QtGui.QPalette.Base, QtGui.QColor(theme.color("INK_900")))
+    pal.setColor(QtGui.QPalette.AlternateBase,
+                 QtGui.QColor(theme.color("INK_850")))
+    pal.setColor(QtGui.QPalette.Text, QtGui.QColor(theme.color("TEXT")))
+    pal.setColor(QtGui.QPalette.Button,
+                 QtGui.QColor(theme.color("INK_850")))
+    pal.setColor(QtGui.QPalette.ButtonText,
+                 QtGui.QColor(theme.color("TEXT")))
+    pal.setColor(QtGui.QPalette.PlaceholderText,
+                 QtGui.QColor(theme.color("TEXT_4")))
+    pal.setColor(QtGui.QPalette.Highlight,
+                 QtGui.QColor(theme.color("ACCENT")))
+    pal.setColor(QtGui.QPalette.HighlightedText,
+                 QtGui.QColor(theme.color("INK_1000")))
     app.setPalette(pal)
     with tempfile.TemporaryDirectory(prefix="about_shots_") as td:
         tmp = Path(td)

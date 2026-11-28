@@ -38,19 +38,19 @@ def _apply_theme(box, primary_roles=()):
 
     样式表与 htWindow 同一张 token 表（INK_950 底 + token 按钮），保证
     parent 为 Houdini 主窗口/None（无级联来源）的独立弹窗也走主题；
-    primary_roles 里的按钮标动态属性 htRole=primary——品牌橙主按钮，
+    primary_roles 里的按钮标动态属性 htRole=primary——深砖动作面主按钮，
     与组件库 PrimaryButton 同语言。
 
     **属性必须先于 setStyleSheet 设置**：QSS 属性选择器在 polish 时
     解析并缓存，setStyleSheet 会 repolish 子控件——先上样式再设属性，
     解析结果已按"无属性"缓存、之后不再重读，按钮永远落回基础灰底
-    （离屏探针实测：先属性渲出 ACCENT_FILL 暗橙，反序是 INK_850 灰底；
+    （离屏探针实测：先属性渲出 ACCENT_FILL 深砖，反序是 INK_850 灰底；
     或事后 style().unpolish/polish 强制重算也可救，这里直接用对序）。
 
     primary 按钮同时设 Qt.NoFocus：QMessageBox 的默认按钮生而持有
     焦点，``:focus`` 的 2px FOCUS_RING 焦点环从打开就常亮，静息态读成
     "一直被激活"（2026-11 用户反馈）。双键确认模态鼠标优先——NoFocus
-    后静息态恒为暗橙底、无环；键盘语义不受影响（Enter 走 default
+    后静息态恒为深砖底、无环；键盘语义不受影响（Enter 走 default
     button、Esc 走 RejectRole），Tab 在两键模态本无意义。
 
     fonts.apply 整树刷 UI 角色字（阿里妈妈数黑体 Bold）：弹窗不挂在

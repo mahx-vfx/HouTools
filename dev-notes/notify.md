@@ -33,7 +33,7 @@ notify.clear()                            # 立即收掉全部（各自渐透）
 
 - 位置：左下角第一条贴状态栏，向上堆叠（间距 6px）；同屏上限 4 条，
   超出最旧的先进入渐透
-- 视觉（2026-11-19 二次定稿，用户 Houdini 实测拍板）：`INK_850` 面 + 左侧 4px 语义色条（success `SUCCESS #45b06e` / info `TEXT_2` / warning `WARNING #f2a33c` / error `ERROR #d1283e`）+ **整圈 1px 描边与色条同色同亮度**（info 描边即 `TEXT_2` 浅灰，不再是 `LINE`）+ `TEXT` 字 9pt + SVG 徽标；时序/槽位/渐透/补位一律不动
+- 视觉（2026-11-19 二次定稿，用户 Houdini 实测拍板）：`INK_850` 面 + 左侧 4px 语义色条（success/info `INFO #0297de` / warning `WARNING #ff8a5c` / error `ERROR #ff5c38`）+ **整圈 1px 描边与色条同色同亮度** + `TEXT` 字 9pt + SVG 徽标；时序/槽位/渐透/补位一律不动
 - 行为：hover 暂停倒计时（离开按剩余时间继续，至少再给 800ms）、点击
   立即渐透、`WA_ShowWithoutActivating` 不抢焦点
 - 动画：入场自下 8px 上滑（**无淡入**，用户拍板——全透明度出现）+

@@ -5,9 +5,10 @@
 （用户内容色除外：Recipe 主题/标签色见 ``RECIPE_PALETTE``，语法高亮见
 ``SYNTAX``）。
 
-品牌方向（docs/brand.md）：
-- 墨黑底 + 品牌橙动作色 + 深绿蓝图点缀
-- 橙色是动作色不是背景色：单屏橙色面积不超过约 10%
+品牌方向（docs/brand.md，option A）：
+- 午夜石墨底 + 品牌橙强调 + 深砖色动作面 + 浅冰蓝动作字
+- 主操作/已勾选：深砖 #c93b23 + 冰蓝 #e6f7ff；品牌橙 #ff5c38 只做
+  选中/强调/警示；电光蓝 #0297de 只做链接/焦点/进度反馈
 - 状态不能只靠颜色：必须同时有图标或文字
 """
 
@@ -15,48 +16,54 @@
 # 色彩
 # ---------------------------------------------------------------------------
 TOKENS = {
-    # 墨黑层级
-    "INK_1000": "#05050a",   # 窗口外缘 / About/docs 主背景
-    "INK_950": "#0a0a0f",    # 工作区 / 面板底
-    "INK_900": "#101017",    # 卡片 / 输入 / 列表底
-    "INK_850": "#15151c",    # hover / 弹层 / Toast 底
-    "INK_800": "#1c1c25",    # 强 hover / 次级按钮 hover
+    # 午夜石墨层级
+    "INK_1000": "#05090c",   # 窗口外缘 / About/docs 主背景
+    "INK_950": "#0b1115",    # 窗口底 / 工作区落点
+    "INK_900": "#182126",    # 卡片 / 列表 / 分组底
+    "INK_850": "#1a252b",    # 控件 / hover / 弹层 / Toast 底
+    "INK_800": "#22323d",    # 强 hover / 次级按钮 hover
+    "WINDOW_TOP": "#151d22",  # 窗口渐变起始
+    "FIELD": "#080e12",      # 输入框 / 表格 / 下沉面板
+    "DISABLED": "#10171b",   # 停用行 / 停用按钮
+    "SYSTEM": "#02070a",     # 系统标题栏（示意图，Houdini/Qt 提供）
     # 线条
-    "LINE": "#262631",       # 1px 常规边框
-    "LINE_STRONG": "#34343f",  # hover 边框 / 分隔
+    "LINE": "#2b373e",       # 1px 常规边框
+    "LINE_STRONG": "#3a4b54",  # hover 边框 / 分隔
     # 文字
-    "TEXT": "#f0f0f3",
-    "TEXT_2": "#b8b8c2",
-    "TEXT_3": "#8a8a92",
-    "TEXT_4": "#5c5c66",
-    # 品牌橙（动作色）
+    "TEXT": "#e9edef",
+    "TEXT_2": "#c3cdd1",
+    "TEXT_3": "#909ba1",
+    "TEXT_4": "#657178",
+    # 品牌橙（强调色；不再直接做动作面）
     "ACCENT": "#ff5c38",
     "ACCENT_HOVER": "#ff7454",
     "ACCENT_PRESSED": "#e64a2a",
     "ACCENT_SOFT": "rgba(255,92,56,.12)",
+    "ACCENT_SOFT_STRONG": "rgba(255,92,56,.22)",
     "ACCENT_LINE": "rgba(255,92,56,.35)",
-    # ACCENT 底上的前景（白字；2026-11 用户拍板，不再走 on_color 的墨黑字）
-    "ON_ACCENT": "#ffffff",
-    # 主按钮常态底：暗橙（白字对比度 5.5 ≥ 4.5 AA）。悬停不改底色——
-    # 任何底色变亮都会压低白字对比（用户实测否决「提亮/点亮底色」），
-    # 点亮感由边缘亮橙描边（QSS）/ 描边+外发光光晕（About 页）表达，
-    # 文字像素级不变；按下压深（白字对比度反而更高，方向安全）
-    "ACCENT_FILL": "#bf380d",
-    "ACCENT_FILL_PRESSED": "#a02e08",
-    # 语义
-    "SUCCESS": "#45b06e",
-    "SUCCESS_TEXT": "#6ee7b7",
-    "WARNING": "#f2a33c",
-    "WARNING_TEXT": "#ffd08a",
-    "ERROR": "#d1283e",
-    "ERROR_TEXT": "#ff7a7a",
-    # 品牌背景网格（只用于 About / 空状态）
-    "GRID_LINE": "#2e8b57",
-    "GRID_DOT": "#45b06e",
+    # 动作面：深砖底 + 浅冰蓝字/勾（2026-11 option A 拍板）
+    "ACCENT_FILL": "#c93b23",
+    "ACCENT_FILL_PRESSED": "#a9321e",
+    "ON_ACCENT": "#e6f7ff",
+    # 电光蓝：只做链接 / 焦点 / 进度反馈
+    "INFO": "#0297de",
+    "INFO_HOVER": "#33b3f2",
+    "INFO_SOFT": "rgba(2,151,222,.14)",
+    "INFO_LINE": "rgba(2,151,222,.42)",
+    # 语义（option A 收敛为两色：正常/反馈=电光蓝，警示/错误=品牌橙）
+    "SUCCESS": "#0297de",
+    "SUCCESS_TEXT": "#6cc6f5",
+    "WARNING": "#ff8a5c",
+    "WARNING_TEXT": "#ffb49e",
+    "ERROR": "#ff5c38",
+    "ERROR_TEXT": "#ff9a7e",
+    # 蓝图网格（About / 空状态）
+    "GRID_LINE": "#0e3a4a",
+    "GRID_DOT": "#0297de",
 }
 
-# 统一用浅橙做焦点环（QSS 无 outline；主按钮焦点用 2px 浅橙）
-FOCUS_RING = "#ffd0c4"
+# 焦点环 = 电光蓝（链接/焦点/反馈同一语义）
+FOCUS_RING = "#0297de"
 TOKENS["FOCUS_RING"] = FOCUS_RING
 
 
@@ -212,7 +219,7 @@ DOC_HEADINGS = {
 }
 DOC_BOLD_COLOR = TOKENS["WARNING"]
 DOC_ITALIC_COLOR = TOKENS["SUCCESS_TEXT"]
-DOC_LINK_COLOR = TOKENS["WARNING_TEXT"]
+DOC_LINK_COLOR = TOKENS["INFO"]
 DOC_CODE_BG = TOKENS["INK_850"]
 DOC_QUOTE_BG = TOKENS["INK_900"]
 DOC_QUOTE_BAR = TOKENS["LINE_STRONG"]

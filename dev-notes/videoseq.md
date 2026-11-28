@@ -14,7 +14,7 @@
 
 ## 品牌主题（2026-11 视觉统一）
 
-- `STYLE_SHEET = qss.window_qss(_EXTRA_QSS)`：墨黑工作区 + 品牌橙动作色；
+- `STYLE_SHEET = qss.window_qss(_EXTRA_QSS)`：午夜石墨工作区 + 深砖动作面 + 品牌橙强调 + 电光蓝焦点/进度；
   不再有蓝 `#0d6399` / 紫 `#8a5cf5`。主按钮仅「开始转换」（`#convertBtn`，
   ACCENT 底 + INK_1000 字）；`#confirmBtn`/`#presetBtn` 为次按钮。
 - `_GROUPBOX_INLINE_STYLE` 仍用部件级内联样式（Houdini 全局样式表会压过

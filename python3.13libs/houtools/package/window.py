@@ -81,8 +81,8 @@ _SKIP_LABELS = {
 # ---------------------------------------------------------------------------
 _EXTRA_QSS = """
 QTableWidget {{
-    background-color: {INK_900};
-    alternate-background-color: {INK_850};
+    background-color: {FIELD};
+    alternate-background-color: {INK_900};
     color: {TEXT_2};
     gridline-color: {LINE};
     border: 1px solid {LINE};

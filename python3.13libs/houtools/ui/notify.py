@@ -50,7 +50,7 @@ _SHIFT_MS = 170        # 补位下滑时长
 
 COLORS = {
     "success": theme.color("SUCCESS"),
-    "info": theme.color("TEXT_2"),
+    "info": theme.color("INFO"),
     "warning": theme.color("WARNING"),
     "error": theme.color("ERROR"),
 }

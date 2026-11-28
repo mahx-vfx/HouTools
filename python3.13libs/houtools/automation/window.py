@@ -23,7 +23,10 @@ from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect, QApplication, QMenu, QFrame, QFileDialog,
 )
 from PySide6.QtCore import Qt, Signal, QPoint, QSize, QRect, QRectF, QEvent, QTimer, QObject
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QShortcut, QPainter, QPixmap, QPalette
+from PySide6.QtGui import (
+    QColor, QIcon, QKeySequence, QShortcut, QPainter, QPixmap, QPalette,
+    QLinearGradient,
+)
 
 try:
     from PySide6 import QtSvg
@@ -91,19 +94,20 @@ _TOOLBAR_BTN_STYLE = (
          line_strong=theme.color("LINE_STRONG"),
          pressed=theme.color("INK_900"))
 
-# 删除配置按钮：破坏性操作用错误色语义（悬停红描边、按下红底）
+# 删除配置按钮：破坏性动作走动作面（深砖底 + 冰蓝字；悬停品牌橙描边）
 _DELETE_BTN_STYLE = (
     "QPushButton {{ background-color: {ink}; color: {text};"
     " border: 1px solid {line}; padding: 6px 16px;"
     " border-radius: 4px; font-size: 13px; }}"
     "QPushButton:hover {{ background-color: {hover};"
-    " border: 1px solid {error}; }}"
-    "QPushButton:pressed {{ background-color: {error};"
-    " color: {on_error}; }}"
+    " border: 1px solid {accent}; }}"
+    "QPushButton:pressed {{ background-color: {action};"
+    " color: {on_action}; }}"
 ).format(ink=theme.color("INK_850"), text=theme.color("TEXT"),
          line=theme.color("LINE"), hover=theme.color("INK_800"),
-         error=theme.color("ERROR"),
-         on_error=theme.on_color(theme.color("ERROR")))
+         accent=theme.color("ACCENT"),
+         action=theme.color("ACCENT_FILL"),
+         on_action=theme.color("ON_ACCENT"))
 
 # 数量行的 + / - 按钮:同工具栏按钮底色但更紧凑(固定 32x26,内容居中)
 _SLOT_OP_BTN_STYLE = (
@@ -970,8 +974,9 @@ class AutomationWindow(QWidget):
         super().__init__(parent)
         self.setObjectName("htWindow")
         # Python Panel 内 Houdini 的 pane 底色会从透明区域透出；根部件
-        # 必须自己填满品牌暗色（QSS 背景在 QWidget 子类上还要
-        # WA_StyledBackground；palette 兜底让未写样式的子控件也暗）
+        # 必须自己填满品牌暗色。QSS 渐变在实机根 QWidget 上不可靠
+        # （见 paintEvent——实机只出 palette 平铺），palette 兜底保证
+        # 未写样式的子控件也暗，真正的品牌渐变由 paintEvent 直绘
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setAutoFillBackground(True)
         pal = self.palette()
@@ -1094,6 +1099,25 @@ class AutomationWindow(QWidget):
         app = QApplication.instance()
         if app is not None:
             app.installEventFilter(self)
+
+    def paintEvent(self, event):
+        """根背景直绘品牌对角渐变（WINDOW_TOP → INK_950）。
+
+        实机 Python Panel 里 QSS 的 qlineargradient 在根 QWidget 上不渲染，
+        autoFillBackground 的 palette 兜底只会平铺 INK_950——整面板比
+        示意图（.window 同一条渐变，中段 ≈ #11181D）深一档。这里在
+        样式绘制之后用同一对端点直绘，实机/离屏/无头三态一致；子控件
+        在 paintEvent 之后才画，不会被盖住。
+        """
+        super().paintEvent(event)
+        grad = QLinearGradient(0.0, 0.0, float(self.width()), float(self.height()))
+        grad.setColorAt(0.0, QColor(theme.color("WINDOW_TOP")))
+        grad.setColorAt(1.0, QColor(theme.color("INK_950")))
+        painter = QPainter(self)
+        try:
+            painter.fillRect(event.rect(), grad)
+        finally:
+            painter.end()
 
     def showEvent(self, event):
         # 过滤器生命周期绑定到可见性:隐藏/残留面板(关闭后仍挂桌面的
@@ -1471,6 +1495,10 @@ class AutomationWindow(QWidget):
         self._drop_indicator.hide()
 
         self._scroll_area.setWidget(self._slot_container)
+        # 滚动视口默认 autoFillBackground 会用 palette Base 平铺整片
+        # INK_950，把根部的对角渐变在卡片间隙处全部盖平（实机实测）；
+        # 关掉它让根 paintEvent 的渐变透出来
+        self._scroll_area.viewport().setAutoFillBackground(False)
         layout.addWidget(self._scroll_area)
 
     def _create_slot_widget(self, index: int, data: dict | None = None) -> QWidget:
