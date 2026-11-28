@@ -24,9 +24,6 @@
   抛 "Node type is not installed"，见 ensure_libraries_installed 注释）。
 - uiready.py 每次启动也调 ensure_libraries_installed，让 Tab 菜单里的
   session tool 从会话一开始就注册。
-- 每个装/卸事件都会让 Houdini 帮助系统新起一个索引线程，连续触发会撞上
-  内置 Whoosh 的提交竞态（AssertionError + 写锁泄漏）——所有 HDA 会话
-  改动经 core/hdaindex.Pacer 与索引线程错开，机制与实测数据见该模块头。
 
 约束：import hou / recipeutils 一律在函数内——本模块必须无头可导入
 （smoke test 依赖）；所有函数都只在 Houdini 主线程调用。
@@ -36,7 +33,6 @@ import json
 import os
 from dataclasses import dataclass, field
 
-from houtools.core import hdaindex
 from houtools.core.log import get_logger
 
 log = get_logger("recipelib.store")
@@ -170,101 +166,9 @@ def scan_library_files(lib_dirs):
     return files
 
 
-# 会话改动种类（_scan_library_actions 的待办项）
-INSTALL = "install"
-UNINSTALL = "uninstall"
-
-
-def _file_size(path):
-    try:
-        return os.path.getsize(path)
-    except OSError:
-        return -1
-
-
-def _scan_library_actions(lib_dirs):
-    """扫描 + 预检，不改动会话：返回 (keep, actions)。
-
-    keep = 已装载且确含 recipe 定义的文件（_norm 键）；actions = 待执行的
-    会话改动 (kind, path, key, size)，kind 为 INSTALL / UNINSTALL，按扫描
-    序排列。日志与取舍见 ensure_libraries_installed。
-    """
-    import hou
-    loaded = {_norm(p) for p in hou.hda.loadedFiles()}
-    data_cat = hou.dataNodeTypeCategory().name()
-    keep = set()
-    actions = []
-    for path in scan_library_files(lib_dirs):
-        key = _norm(path)
-        try:
-            defns = hou.hda.definitionsInFile(path)
-            has_recipe = any(
-                d.nodeTypeCategory() is not None
-                and d.nodeTypeCategory().name() == data_cat
-                for d in defns)
-        except Exception as exc:
-            # 读不到定义（83B 空壳、损坏、杀软/同步盘瞬时占用）：文件
-            # 保留，只在其仍占着会话时卸载还原（历史安装残留）
-            size = _file_size(path)
-            if key in loaded:
-                actions.append((UNINSTALL, path, key, size))
-            else:
-                log.warning("inspect definitions in %s failed (%d bytes);"
-                            " kept for manual cleanup: %s", path, size, exc)
-            continue
-        if not has_recipe:
-            # 误放进来的普通 OTL：不装（也就不存在"装了再卸"），文件
-            # 保留、静默跳过。lib_dirs 与 OTL 目录重叠是常态——在扫描
-            # 路径上的文件会话里本来就装载着，未装载的是真不相关文件
-            # （2026-11 用户拍板：两类一律不刷屏；本 logger DEBUG 全放
-            # 行，降级无意义，只能不发）。已装载的也不卸载——可能正被
-            # 场景节点引用，卸载会把引用打挂
-            continue
-        if key in loaded:
-            keep.add(key)
-        else:
-            actions.append((INSTALL, path, key, -1))
-    return keep, actions
-
-
-def _apply_library_action(pacer, kind, path, key, size=-1, keep=None):
-    """执行一个会话改动：动手之前先等自己上一步引发的索引线程结束。"""
-    pacer.wait()
-    import hou
-    if kind == UNINSTALL:
-        try:
-            hou.hda.uninstallFile(path)
-            log.warning("unreadable recipe library %s (%d bytes) "
-                        "uninstalled from session; file kept, "
-                        "remove manually if unwanted", path, size)
-        except Exception as exc2:
-            log.warning("uninstall unreadable recipe library %s "
-                        "failed: %s", path, exc2)
-        return
-    try:
-        hou.hda.installFile(path)
-    except Exception as exc:
-        # 装不上的 .hda 一律保留：lib_dirs 可能指向共享盘/生产目录，
-        # 未经确认的自动删除不可接受（原 <512B 空壳自愈已撤，用户拍板
-        # 只告警不删，文件交用户手动处理）
-        log.warning("install recipe library %s failed (%d bytes);"
-                    " kept for manual cleanup: %s", path,
-                    _file_size(path), exc)
-        return
-    if keep is not None:
-        keep.add(key)
-
-
 def ensure_libraries_installed(lib_dirs):
     """安装库文件夹里的全部 recipe .hda，返回其中确含 recipe 定义的文件集合。
 
-    - **与帮助索引线程错开（2026-11-28）**：installFile / uninstallFile 各
-      发一个 HDA 事件，Houdini 帮助系统对每个事件新起一个索引线程；没有
-      别的持锁者时连续触发会撞上内置 Whoosh 的提交竞态（隔离 hython 实测
-      约 22%）。待办改动非空才建 Pacer（零待办零等待），逐个执行、每个之
-      前等上一个引发的索引线程结束；外部在跑的线程只礼让 0.3 秒——启动
-      期首次全量索引（实测 10~35 秒）期间 uiready 照常同步装库，不卡启动。
-      机制与实测数据见 core/hdaindex.py。
     - **预检前移（2026-11）**：definitionsInFile 对未安装的合法 .hda
       照样枚举定义、nodeTypeCategory() 照样可读（无头实测；仅空壳/
       损坏文件抛 OperationFailed）——"含不含 data 类定义"在 installFile
@@ -281,11 +185,61 @@ def ensure_libraries_installed(lib_dirs):
       录，未经确认的自动删除不可接受；原 <512B 空壳自愈已按用户要求
       撤除）。
     """
-    keep, actions = _scan_library_actions(lib_dirs)
-    if actions:
-        pacer = hdaindex.Pacer()
-        for kind, path, key, size in actions:
-            _apply_library_action(pacer, kind, path, key, size, keep)
+    import hou
+    loaded = {_norm(p) for p in hou.hda.loadedFiles()}
+    data_cat = hou.dataNodeTypeCategory().name()
+    keep = set()
+    for path in scan_library_files(lib_dirs):
+        key = _norm(path)
+        try:
+            defns = hou.hda.definitionsInFile(path)
+            has_recipe = any(
+                d.nodeTypeCategory() is not None
+                and d.nodeTypeCategory().name() == data_cat
+                for d in defns)
+        except Exception as exc:
+            # 读不到定义（83B 空壳、损坏、杀软/同步盘瞬时占用）：文件
+            # 保留，只在其仍占着会话时卸载还原（历史安装残留）
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                size = -1
+            if key in loaded:
+                try:
+                    hou.hda.uninstallFile(path)
+                    log.warning("unreadable recipe library %s (%d bytes) "
+                                "uninstalled from session; file kept, "
+                                "remove manually if unwanted", path, size)
+                except Exception as exc2:
+                    log.warning("uninstall unreadable recipe library %s "
+                                "failed: %s", path, exc2)
+            else:
+                log.warning("inspect definitions in %s failed (%d bytes);"
+                            " kept for manual cleanup: %s", path, size, exc)
+            continue
+        if not has_recipe:
+            # 误放进来的普通 OTL：不装（也就不存在"装了再卸"），文件
+            # 保留、静默跳过。lib_dirs 与 OTL 目录重叠是常态——在扫描
+            # 路径上的文件会话里本来就装载着，未装载的是真不相关文件
+            # （2026-11 用户拍板：两类一律不刷屏；本 logger DEBUG 全放
+            # 行，降级无意义，只能不发）。已装载的也不卸载——可能正被
+            # 场景节点引用，卸载会把引用打挂
+            continue
+        if key not in loaded:
+            try:
+                hou.hda.installFile(path)
+            except Exception as exc:
+                # 装不上的 .hda 一律保留：lib_dirs 可能指向共享盘/生产
+                # 目录，未经确认的自动删除不可接受（原 <512B 空壳自愈
+                # 已撤，用户拍板只告警不删，文件交用户手动处理）
+                try:
+                    size = os.path.getsize(path)
+                except OSError:
+                    size = -1
+                log.warning("install recipe library %s failed (%d bytes);"
+                            " kept for manual cleanup: %s", path, size, exc)
+                continue
+        keep.add(key)
     return keep
 
 
@@ -748,9 +702,6 @@ def delete_recipe(name):
     hfs = hou.text.expandString("$HFS")
     if _is_under(lib, hfs):
         raise RuntimeError("出厂 recipe（{}）不可删除".format(lib))
-    # destroy 与下面可能的卸载各发一个 HDA 事件：与帮助索引线程错开
-    pacer = hdaindex.Pacer()
-    pacer.wait()
     defn.destroy()
     # 清理语义（无头实测）：destroy 掉文件里**最后一个**定义时，Houdini
     # 会自动卸载该库（definitionsInFile 对未加载文件抛 OperationFailed），
@@ -781,7 +732,6 @@ def delete_recipe(name):
                 # 然报 OperationFailed，删末尾 recipe 时每次都徒留一条
                 # "failed" 日志误导排查；直接走下方尺寸护栏删空壳。
                 if not auto_unloaded:
-                    pacer.wait()
                     try:
                         hou.hda.uninstallFile(lib)
                     except Exception as exc:
