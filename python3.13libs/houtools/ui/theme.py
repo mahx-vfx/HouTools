@@ -28,6 +28,7 @@ TOKENS = {
     "SYSTEM": "#02070a",     # 系统标题栏（示意图，Houdini/Qt 提供）
     # 线条
     "LINE": "#2b373e",       # 1px 常规边框
+    "LINE_SOFT": "#202a30",  # 卡片细边 / 弱分隔（Home 快捷卡）
     "LINE_STRONG": "#3a4b54",  # hover 边框 / 分隔
     # 文字
     "TEXT": "#e9edef",

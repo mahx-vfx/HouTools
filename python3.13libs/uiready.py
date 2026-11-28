@@ -48,3 +48,13 @@ try:
     _pt.bootstrap()
 except Exception as e:
     _log_failure("安装 Automation 路径跟随失败", e)
+
+# Home 主页的 Python Panel 界面：入口是面板栏 `+` → Python Panel 列表里
+# 的 `HouTools Home`（嵌进布局的标签页，不是菜单弹窗），所以界面必须在
+# 会话启动时就注册好——等菜单点击才装的话 `+` 列表里看不到。注册幂等；
+# 装失败只记录（主页不可用不影响其他工具）。
+try:
+    from houtools.home import window as _home_window
+    _home_window.ensure_installed()
+except Exception as e:
+    _log_failure("注册 Home 面板界面失败", e)

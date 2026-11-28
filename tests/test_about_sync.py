@@ -91,7 +91,7 @@ MENU_ITEM_TO_SECTION = {
 }
 
 # Manual sections with no menu entry (page-only content / externaldragdrop hook).
-PAGE_ONLY_SECTIONS = {"install", "dragdrop-import"}
+PAGE_ONLY_SECTIONS = {"install", "dragdrop-import", "home"}
 
 # docs/ files consumed elsewhere, not referenced by index.html.
 # value = files that must mention this relative path.

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pythonPanelDocument>
+  <!-- Home 主页的 Python Panel 界面。
+       界面逻辑全部在 houtools.home.window（热加载可迭代），这里只保留
+       一个最小 onCreateInterface 入口。
+
+       入口 = 面板栏 `+`（New Pane Tab Type）菜单底部的 HouTools Home，
+       以及面板标签下拉菜单（Toolbar Menu）里的同名项——点它就在当前
+       面板嵌一个主页标签页，不是弹窗。
+
+       ★ 菜单项必须靠下面的 includeInPaneTabMenu / includeInToolbarMenu
+       出现：installFile() 只加载界面定义，不会自动登记到这两个菜单；
+       没有菜单定义文件（用户 prefs 下的 default.pypanel）时，正是这两条
+       菜单提示决定界面是否进菜单。若用户自己改过 Python Panel 菜单
+       （存在菜单定义文件），提示会被忽略，需要在那个定义里手动加。 -->
+  <interface name="HouToolsHome" label="HouTools Home">
+    <script><![CDATA[def onCreateInterface():
+    import houtools.home.window as _home
+    return _home.create_panel_widget()
+
+]]></script>
+    <includeInPaneTabMenu menu_position="700" create_separator="true"/>
+    <includeInToolbarMenu menu_position="700" create_separator="true"/>
+  </interface>
+</pythonPanelDocument>

@@ -139,6 +139,21 @@ def shot_automation(tmp: Path):
 
 
 # -------------------------------------------------------------------
+# 1b) Home — Python Panel 界面（工具图谱）
+# -------------------------------------------------------------------
+def shot_home(tmp: Path):
+    from houtools.home.window import HomeWindow
+
+    win = HomeWindow()
+    win.resize(SHOT_W, 780)
+    win.show()
+    _settle(win, 400)
+    ok = _grab(win, "home.png")
+    win.deleteLater()
+    return ok
+
+
+# -------------------------------------------------------------------
 # 2) Video to Sequence — plain instantiation
 # -------------------------------------------------------------------
 def shot_videoseq(tmp: Path):
@@ -360,6 +375,7 @@ def main():
         tmp = Path(td)
         results = [
             shot_automation(tmp),
+            shot_home(tmp),
             shot_videoseq(tmp),
             shot_recipe(tmp),
             shot_package(tmp),

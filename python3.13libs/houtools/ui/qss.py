@@ -7,12 +7,17 @@
 """
 
 from pathlib import Path
+import re
 
 from houtools.ui import theme
 
 _ICONS = Path(__file__).resolve().parent.parent / "icons"
 _CHECK_OFF_ICON = (_ICONS / "check_off_28.png").as_posix()
 _CHECK_ON_ICON = (_ICONS / "check_on_28.png").as_posix()
+
+# ``{TOKEN}`` 占位符（大写+数字/下划线）：``render()`` 只替换这类字段，
+# CSS 样式块的花括号原样保留
+_TOKEN_RE = re.compile(r"\{([A-Z][A-Z0-9_]*)\}")
 
 
 def _tokens():
@@ -25,6 +30,24 @@ def _tokens():
 def _fmt(template):
     """``str.format`` 注入 token（模板里的 CSS 花括号写成 ``{{``/``}}``）。"""
     return template.format(**_tokens())
+
+
+def render(template):
+    """按 token 填充 ``{TOKEN}``，CSS 花括号原样保留。
+
+    与 ``_fmt`` 的区别：不用把样式块的花括号写成 ``{{``/``}}``，适合
+    整段 CSS 直接书写的窗口模块；未登记的 token 直接 KeyError（防拼错
+    静默落成字面量选择器）。
+    """
+    tokens = _tokens()
+
+    def _sub(match):
+        name = match.group(1)
+        if name not in tokens:
+            raise KeyError("unknown qss token: %s" % name)
+        return tokens[name]
+
+    return _TOKEN_RE.sub(_sub, template)
 
 
 # ---------------------------------------------------------------------------

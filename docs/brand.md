@@ -26,6 +26,7 @@
 | `DISABLED` | `#10171b` | 停用行 / 停用按钮 |
 | `SYSTEM` | `#02070a` | 系统标题栏（Houdini/Qt 提供，示意图用） |
 | `LINE` | `#2b373e` | 1px 常规边框 |
+| `LINE_SOFT` | `#202a30` | 卡片细边 / 弱分隔（Home 快捷卡） |
 | `LINE_STRONG` | `#3a4b54` | hover 边框 / 分隔 |
 | `TEXT` | `#e9edef` | 标题 / 正文 |
 | `TEXT_2` | `#c3cdd1` | 说明 / 标签 |
@@ -135,7 +136,7 @@ fonts.apply_role(widget, fonts.ROLE_MONO)    # 仅代码编辑器/代码块
 
 | 组件 | 规格 |
 |---|---|
-| `BrandHeader` | **不在工具面板使用**（用户 2026-11 反馈：面板功能优先，不新增次级品牌顶栏）；组件仅保留给品牌资产/未来独立页。字标规则：`Hou` 白 + `Tools` 品牌橙，同字号同基线 |
+| `BrandHeader` | **独立弹窗工具不使用**（用户 2026-11 反馈：面板功能优先，不新增次级品牌顶栏）；**Home 主页例外**——它是嵌入 Houdini 的 Python Panel（无系统标题栏），按用户拍板使用品牌顶栏。字标规则：`Hou` 白 + `Tools` 品牌橙，同字号同基线 |
 | `SectionHeader` | 13/600；可选 2px `ACCENT` 左条；底部 1px `LINE` |
 | `PrimaryButton` | `ACCENT_FILL` 深砖底 + `ON_ACCENT` 冰蓝字，悬停描边亮橙（底色不变）；高 28；圆角 4；13/600 |
 | `SecondaryButton` | `INK_850` 底 + `TEXT` + 1px `LINE`；hover `INK_800` |
@@ -205,7 +206,7 @@ H1–H6 全部有独立配色（8 色内容板），正文固定 `TEXT_2`：
 
 **Do**
 
-- 工具面板保持功能优先：不新增品牌顶栏/版本条；品牌字标只出现在 docs/README/品牌资产。
+- 工具面板保持功能优先：独立弹窗不新增品牌顶栏/版本条；仅嵌页式 Home 主页允许品牌顶栏（无系统标题栏，不和窗口边框重复）；品牌字标只出现在 docs/README/品牌资产。
 - 新控件先问「有没有共享组件/token」；没有再加。
 - 用 `theme.color("TOKEN")` / `qss.window_qss()`，不写裸 hex。
 - 每个工具窗口只有一个深砖动作面主按钮（Settings 的逐行「应用」按 4.62 规范例外）。

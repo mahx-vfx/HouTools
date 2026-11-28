@@ -8,11 +8,13 @@ Houdini 21/22 插件工具集——一份代码两版通用（21.0 走 Python 3.
 
 ## 界面
 
-| Automation | Video to Sequence |
+| Home | Automation |
 |---|---|
-| ![Automation](docs/about_shots/automation.png) | ![Video to Sequence](docs/about_shots/videoseq.png) |
-| **HDR Library** | **Recipe Library** |
-| ![HDR Library](docs/about_shots/hdr.png) | ![Recipe Library](docs/about_shots/recipe.png) |
+| ![Home](docs/about_shots/home.png) | ![Automation](docs/about_shots/automation.png) |
+| **Video to Sequence** | **HDR Library** |
+| ![Video to Sequence](docs/about_shots/videoseq.png) | ![HDR Library](docs/about_shots/hdr.png) |
+| **Recipe Library** | **Package Project** |
+| ![Recipe Library](docs/about_shots/recipe.png) | ![Package Project](docs/about_shots/package.png) |
 
 ## 安装
 
@@ -61,6 +63,7 @@ Houdini 生效。当前生效位置可随时在 `HouTools → HouTools Settings.
 
 | 工具 | 菜单项 / 键位 | 说明 |
 |------|--------|------|
+| Home | 面板栏 `+`（New Pane Tab Type）菜单底部的 `HouTools Home`（嵌入标签页） | 工具图谱主页：按工作场景组织的工具卡片（Automation / HDR / Recipe / Package / Video / Settings / 使用手册），搜索框 + 分类胶囊过滤，点卡片即打开对应窗口；节点快捷操作区列出网络编辑器/右键操作与键位（只做提示）；浮动面板单实例，也可作为 `HouTools Home` Python Panel 标签停靠进任意布局 |
 | Automation | `HouTools → Automation`（Python Panel） | 自动化批处理：节点按钮点击 / Flipbook 拍屏 / HomeAssistant Webhook / 打开DW / 跨应用执行（用指定版本 Houdini 打开别的工程跑它的配置，多个工程可排队顺序执行；版本在 `Documents/HouTools/settings/Automation_Config.json` 的 `apps` 键自定义） |
 | 粘贴为 Object Merge | 网络编辑器 `HouTools` 菜单 / `Ctrl+Shift+V` | 复制节点后，按"目标上下文 × 源类别"在鼠标位置粘贴引用节点；键位在 `HouTools → HouTools Settings...` 修改 |
 | 复制输出路径 | 网络编辑器 `HouTools` 菜单 / `Ctrl+Shift+C` | 选中带输出路径参数的节点（与右键 Open Cache Folder 同规则：filecache / mantra / karma / usdrender / rop geometry 等，第三方 Arnold 节点亦支持），把输出文件**所在的文件夹**（展开后的绝对路径，不含文件名）复制到系统剪贴板；目录未落盘时不复制并红色报错；多选时去重逐行合并 |
@@ -75,6 +78,14 @@ Houdini 生效。当前生效位置可随时在 `HouTools → HouTools Settings.
 | Recipe Library | `HouTools → Recipe Library` | recipes 资产库浏览器：官方 recipes 卡片网格浏览（缩略图/标签/主题色），树形侧栏过滤，双击/拖拽应用到网络，VEX/Python 代码块卡片（双击追加到选中节点），Markdown 文档，数据导入/导出 |
 | HouTools Settings | `HouTools → HouTools Settings...` | 设置窗口（与 Recipe Library 设置同构：**左侧分类 + 右侧内容**，底部全局反馈行）：「配置目录」展示生效路径与修改方法；「快捷键」捕获式改键（Paste as Object Merge / Copy Output Path，会话即时生效）；「Automation」编辑打开DW 软件路径 + 跨应用执行版本列表（id / exe 两列，可视化增删改保存） |
 | About HouTools | `HouTools → About HouTools` | 用默认浏览器打开离线使用手册（`docs/index.html` + 本地截图，零外部网络资源）：全部工具的功能与用法 |
+
+### Home
+
+- 入口：Houdini 面板栏的 `+`（**New Pane Tab Type**）菜单底部的 **HouTools Home**，以及面板标签下拉菜单（Toolbar Menu）里的同名项——点它就在当前面板嵌入一个主页标签页（不是菜单弹窗）；标签可拖到任意布局停靠、随布局保存。界面定义随包放在 `python_panels/`（在 `$HOUDINI_PATH` 上，启动自动加载），文件内的 `includeInPaneTabMenu` / `includeInToolbarMenu` 菜单提示负责让它出现在这两个菜单里。
+- 卡片：点卡片打开对应工具（Automation / HDR Library / Recipe Library / Package Project / Video to Sequence / HouTools Settings / 使用手册）。
+- 搜索与分类：搜索框按名称/副标题/标签过滤（多词 AND）；分类胶囊切换 全部 / 自动化 / 资源库 / 工程 / 媒体 / 系统，右侧实时显示命中数量。
+- 节点快捷操作：列出网络编辑器 / 节点右键里的操作与键位（Paste as Object Merge、Copy Output Path、Capture Viewport、File Cache 转绝对、Paste Bounding Box、Paste Center）——主页只做提示，不替代节点上下文。
+- 页脚：当前 Houdini 版本 / 工程路径 / Python 版本，以及「打开使用手册」。
 
 ### Automation
 
@@ -427,7 +438,7 @@ HouTools/
 │   ├── brand/                    # README 头图（1600×600 固定资产 + SVG 源稿）+ 字标（gen_brand_assets.py 生成）
 │   ├── fonts/                    # 离线字体文件
 │   └── about_shots/              # 窗口截图（4 张离屏生成 + hdr.png 用户精修图固定保留）
-├── python_panels/Automation.pypanel  # Automation 的 Python Panel 界面
+├── python_panels/                  # Python Panel 界面定义：Automation.pypanel / Home.pypanel
 ├── python3.11libs/               # H21 (Python 3.11) 入口壳：uiready 转发 + __path__ 扩展，真身唯一在 python3.13libs
 ├── python3.13libs/
 │   ├── uiready.py                 # UI 启动钩子：装默认键位 + 启动即装 recipe 库 + Automation 路径跟随（bootstrap）
@@ -437,6 +448,7 @@ HouTools/
 │       ├── ui/                    # theme / qss / components / fonts / qtcompat + window_manager / taskbar
 │       │                          # + dialogs / notify / reveal / networknav / sidebar / badge / status_flash
 │       ├── automation/            # Automation（任务类型/持久化/执行引擎/路径跟随/样式/窗口 + 应用级设置 JsonStore/跨应用执行逻辑/子实例启动脚本）
+│       ├── home/                  # Home 主页（工具图谱卡片/搜索分类/节点快捷提示，Python Panel 界面）
 │       ├── dragdrop.py            # 外部拖放导入 .abc / .fbx / .usd*
 │       ├── videoseq/              # 视频转序列图（ffmpeg 查找 + 窗口）
 │       ├── hdrlight/              # HDR Library（HDR 库浏览 + 缩略图 + 灯光赋值）

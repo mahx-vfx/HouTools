@@ -2980,6 +2980,33 @@ def main():
     vs_win.deleteLater()
     print("VideoseqWindow instantiation OK")
 
+    # Home 主页（Python Panel 界面）：卡片网格 + 搜索/分类过滤。
+    # 纯 UI 断言，不点卡片（会 import 工具 run()，无 hou 不跑）
+    from houtools.home.window import HomeWindow as _HomeWindow
+    home_win = _HomeWindow()
+    home_win.resize(900, 640)
+    home_win.show()
+    app.processEvents()
+    assert len(home_win._grid._cards) == 7, "Home 应登记 7 张工具卡"
+    assert home_win._count_lbl.text() == "7 / 7 个工具"
+    home_win._on_search("video")
+    app.processEvents()
+    assert home_win._count_lbl.text() == "1 / 7 个工具"
+    home_win._on_category("资源库")
+    app.processEvents()
+    assert home_win._count_lbl.text() == "0 / 7 个工具"
+    assert home_win._empty.isVisible(), "无结果时应显示空状态"
+    home_win._on_category("全部")
+    home_win._on_search("")
+    app.processEvents()
+    assert home_win._count_lbl.text() == "7 / 7 个工具"
+    assert not home_win._empty.isVisible()
+    home_win.deleteLater()
+    # 界面注册入口：无头会话静默跳过（不抛）；有假 hou 也只记录日志
+    from houtools.home.window import ensure_installed as _home_ensure
+    _home_ensure()
+    print("HomeWindow instantiation OK")
+
     # 相机行「匹配素材分辨率」：无相机/素材未加载走提示；假 hou 注入下
     # 把 resx/resy 直写为素材宽高并同步宽/高两框与状态栏
     import houtools.ui.dialogs as _vseq_dialogs
