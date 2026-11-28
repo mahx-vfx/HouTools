@@ -146,8 +146,11 @@
 - **控制台契约**：普通 ``report(msg)``（info）**完全静默**；
   ``report(msg, error=True)`` 一条 ``logger.error`` + 可见框；
   ``output_path(path)`` 在成功最后输出一行**纯路径**。
-  当前手动范围模式固定输出实际编码帧诊断（``feedback.console()``，flush），
-  不受普通 info 静默规则限制；``export.run_export`` 不打印完整 ffmpeg 命令。
+  2026-11-28 用户拍板收紧：**成功流程控制台只输出这一行纯路径**——原
+  「[MPlay 输出帧范围] 请求/实际帧号」诊断行已删（``format_sequence_range``
+  随之移除），普通中间状态全静默；``export.run_export`` 不打印完整
+  ffmpeg 命令。``HOUTOOLS_MPLAY_DEBUG_PATH=1`` 的 HIP 来源诊断仍是
+  显式调试开关、默认关闭。
   ``core/log.py`` 的 StreamHandler 未设 level（DEBUG 也会进控制台），
   所以其它中间状态必须真静默，不能靠 ``logger.debug`` 假装隐藏。
 - smoke 注入「无 qt / 无 ui」的假 hou，断言 info 无 stdout、无 toast、
@@ -296,17 +299,31 @@
 
 1. 点击弹**全中文**品牌设置面板：起始/结束、分辨率、编码器。范围默认由
    `session.global_frame_range()` 提供（**优先 `frange`**，缺失回退
-   `$FSTART/$FEND`）；分辨率默认读磁盘序列首帧，0 表示原始，内存序列在
-   确认落盘后回填实际尺寸；编码器文案固定 `H.264`，其前 `info.svg` 图标
+   `$FSTART/$FEND`）；分辨率默认显示**当前导出内容的真实数值**（2026-11-28
+   用户指定「不要写『原始』，原始背后的数值是多少就写多少」）：磁盘序列读
+   首帧 QImage；读不出（EXR 等 QImage 不认的格式）或内存序列（拍屏/ip，
+   `seqls -f` 拿不到路径）时用**单帧 imgsave 临时落盘探测**（`dump_current_
+   sequence(frame_range=(首帧, 首帧))`，png 优先——探测只读尺寸与画质无关；
+   `-f N N` 通常只写一帧，最快），用完即清理；彻底失败才落 0=「原始」
+   specialValueText 兜底（探测不出时数值仍不可知），导出时 0/原始照旧
+   回填实际尺寸；编码器文案固定 `H.264`，其前 `info.svg` 图标
    悬停/点击显示实际 FFmpeg 路径。数值框统一 `QAbstractSpinBox.NoButtons`，
    不显示上下箭头；点击面板空白区域清除当前输入框焦点；取消不建临时
-   文件、不调 ffmpeg。弹窗父窗只从有效、可见的普通顶层窗口里选面积最大
+   文件、不调 ffmpeg。**打开无焦点（2026-11-28 用户指定「面板打开不要
+   有任何焦点，由用户自己去点击」）**：QDialog 显示/首次激活会把首控件
+   焦点分给「首个 Tab 序可聚焦子控件」，`_SettingsDialog.__init__` 放进
+   一个 1x1 不可见占位首控件（objectName `htFocusPlaceholder`，不进布局），
+   自动焦点落在它上面、任何用户可见控件零焦点；曾试过 showEvent+
+   singleShot(0) 清焦——焦点分配实际发生在 show 之后的首轮激活期且
+   前序对话框延迟销毁的激活转移会在 timer 之后重新分配（离屏实测），
+   单发清焦不成立；占位方案让「激活恢复的也是占位」，零竞态。用户点击
+   任意控件时焦点正常移交，空白点击清焦点的 `mousePressEvent` 语义
+   保持不变。弹窗父窗只从有效、可见的普通顶层窗口里选面积最大
    者，排除 `QLabel`/`QToolTip` 与已删除包装，避免提示气泡生命周期竞态
    导致 `Internal C++ object (QLabel) already deleted`；空白点击识别也吞掉
    `childAt` 返回失效包装的 `RuntimeError`，按空白落点清焦点。
 2. 确认后主线程完成 HIP/HIPNAME/FPS/ffmpeg 解析与
-   `current_sequence(frame_range=...)` 准备（`hou`/hscript 不进入工作线程），
-   控制台打印请求范围与实际帧号。
+   `current_sequence(frame_range=...)` 准备（`hou`/hscript 不进入工作线程）。
 3. `_ExportWorker(QThread)` 后台调
    `export.run_export(..., progress=..., resolution=..., cancel_event=...)`；
    指定分辨率时 FFmpeg 先 `scale=...:flags=lanczos` 再裁成 H.264 偶数尺寸。
@@ -325,6 +342,69 @@
 主线程接收 worker 信号并操作 Qt 窗口（禁止后台线程直接 close/reveal），
 worker `finished` 后摘除两表并 `deleteLater`。
 诊断函数保留供排查，但不再是导出入口。
+
+## QLabel already deleted 接手调查（2026-11-28，实机 traceback 已定位）
+
+交接事项最终由**实机异常落盘**闭环：用户在真实 MPlay 复现后，
+`mplay_exceptions.log` 给出完整栈——
+
+```
+_run_export → fonts.apply(progress_dialog) → _stamp_tree
+  → _stamp_tree(child) → _effective_role → w.property(_ROLE_PROP)
+RuntimeError: Internal C++ object (PySide6.QtWidgets.QLabel) already deleted
+```
+
+同日志的 Qt 顶层窗清单：`topLevel=4 allWidgets=12`、RE_Window
+（MPlay 主窗，普通 QWidget）可见、**无 alive=False 条目**。
+
+### 关键事实（全部离屏可复现）
+
+1. **销毁发生在 walk 间隙**：`_is_exempt`（同样调 `w.property`）没抛、
+   紧随其后的 `_effective_role` 抛——两行纯 Python 之间无事件处理，
+   说明 QLabel 的 C++ 对象在 walk 内部被同步销毁；宿主侧删除源无法
+   离屏定论，构造期子树快照已接入 `mplay_exceptions.log` 供下次取证。
+2. **children() 不可能列出已销毁控件**（Qt 销毁即摘除）——失效包装
+   只可能来自「遍历中/间隙被删」。
+3. **QProgressDialog 会因内部 label 被销毁而毒化**：`shiboken6.delete`
+   掉内部 label 后，该对象连**加一个新子控件**都段错误（PySide6 6.5
+   实测）；`setLabel` 原位换新同样段错误。**所以只能整只丢弃重建，
+   绝不原位修复。**
+4. **DeferredDelete 在直接 processEvents 里不完成**：deleteLater 后
+   连泵 9 轮 processEvents 对象仍有效——毒化残留的 0ms forceTimer
+   会在后续事件循环 `forceShow` → **毒化对象 show 即段错误**。拆卸
+   必须用 `shiboken6.delete` 立即销毁（实测安全、即刻失效）。
+5. **孤儿进度框的成因**（用户观察「进度条出现了但没用」）：旧代码
+   `fonts.apply` 在 `try` 块之前，崩溃后无人关闭进度框，0ms
+   forceTimer 把它自动弹了出来。
+
+### 修复（三层）
+
+1. **fonts.py `_stamp_tree` 失效包装跳枝**（全工具受益的兜底，见
+   `dev-notes/fonts.md`）——不再让字体刷新掀翻任何工具。
+2. **mplay 层子树完整性对比**（`_build_progress_dialog`）：构造后与
+   `fonts.apply` 后各取一次 QWidget 子类名集合，**只减不增即被删**
+   → 整只丢弃重建一次；第二次仍失败返回 None 走**无进度框模式**
+   （导出与控制台输出照常，只少进度 UI、无法取消）。`_teardown_
+   progress` 用 `shiboken6.delete` 立即销毁（见事实 4）。快照与消失
+   清单经 `feedback.log_diagnostic` 落盘。
+3. **controller 槽全对 None/失效进度框设防**（`_dismiss_dialog`），
+   `_run_export` 失败路径必经 `_teardown_progress`，孤儿进度框不再
+   存在。
+
+### 探针手法备忘（重建时用）
+
+* 假 hou **必须带 ``__name__`` 属性**——PySide6 的 shiboken 签名
+  加载器装了全局 import 钩子，每次 ``import hou`` 都访问模块对象
+  ``__name__``，缺了会静默吞掉全部 hou 解析（``_hou`` except 返
+  None），表现为 hip/hipname 全空。
+* dispatcher 每次点击 reload export/session/tools——**模块属性桩
+  会被冲掉**，探针要么用模块级桩（如 ``os.startfile``），要么每击
+  重打。
+* 用 ``$HFS/bin/hffmpeg.exe``（设 ``HOUTOOLS_FFMPEG`` 指到 bin）
+  端到端跑真编码，比桩 export 更接近真实时序。
+* 测试桩**不要**用真 QWidget 子类重写 ``width()``：Qt6 的 width 是
+  C++ 虚函数，show/layout 期 Python 重载抛异常返回垃圾值，未定义
+  行为会段错误（smoke 实测）——面积失效候选用纯 Mock 桩。
 
 ## 临时文件与残留（2026-11 用户问询）
 
@@ -362,7 +442,15 @@ worker `finished` 后摘除两表并 `deleteLater`。
   且 `cleanup()` 后临时目录消失）、  **失败回滚**（半成品 mp4 / 空日期
   目录不残留、既有文件存活）、**中文设置、缩放与取消**（离屏面板文案/
   默认尺寸、缩放命令、取消终止子进程、成功 reveal + 纯路径；开始通知
-  API 已移除）、以及**真实 ffmpeg 端到端**
+  API 已移除）、**异常落盘**（`log_exception` 写 traceback + Qt 清单、
+  失效包装按 `alive=False` 记录不炸快照、excepthook 幂等 + 链式）、
+  **`_largest_window` 加固**（候选取面积瞬间失效被丢弃、活窗胜出；
+  纯 Mock 桩——真 QWidget 子类重写 width() 会段错误）、
+  **进度框毒化重建**（内部 label 在 fonts.apply 间隙被销毁 → 整只
+  丢弃重建、第二次仍失败返回 None、`_teardown_progress` 立即销毁）、
+  **无进度框模式**（controller 槽全对 None 设防、worker 照常完成）、
+  **失败不留孤儿**（prep 失败后进度框已立即销毁，0ms forceTimer 无
+  从自动弹出）、以及**真实 ffmpeg 端到端**
   （生成 PNG 帧 → 编码 → hffprobe 断言 nb_frames / 24fps / 偶数分辨率；
   找不到 ffmpeg 时跳过）。
 - 打包：`.agents/skills/houtools-release/scripts/pack_zip.py` 的

@@ -105,11 +105,52 @@ def check_stamping(app):
     print("font stamping/enforcer OK")
 
 
+def check_invalid_wrapper_skip(app):
+    """失效包装（C++ 已删、包装仍被持有）跳整枝不掀翻调用方。
+
+    真实 MPlay 实测（2026-11-28）：fonts.apply 遍历 QProgressDialog 子树
+    期间内部 QLabel 被宿主环境同步销毁，包装失效后 property/setFont 一
+    律 RuntimeError；真实 children() 不可能列出已销毁控件，这里把失效
+    包装注入 children() 模拟该极端时序。
+    """
+    import shiboken6
+    import unittest.mock as mock
+
+    root = QtWidgets.QWidget()
+    root.setObjectName("htWindow")
+    live = QtWidgets.QLabel("live", root)
+    dead = QtWidgets.QLabel("dead", root)
+    app.processEvents()
+    shiboken6.delete(dead)
+    app.processEvents()
+    with mock.patch.object(root, "children", return_value=[live, dead]):
+        fonts.apply(root)          # 不得抛 RuntimeError
+    assert live.font().family() == fonts.ui_family(), \
+        "存活控件仍必须被刷字体"
+    assert not shiboken6.isValid(dead)
+    root.deleteLater()
+    app.processEvents()
+
+    # 根节点自身失效同样静默跳枝（持失效包装直调 _stamp_tree 不抛）
+    orphan_root = QtWidgets.QWidget()
+    fonts.apply(orphan_root)
+    orphan_child = QtWidgets.QLabel("orphan", orphan_root)
+    app.processEvents()
+    shiboken6.delete(orphan_root)      # Qt 父子所有权：子控件随之销毁
+    app.processEvents()
+    fonts._stamp_tree(orphan_root)     # 失效包装：跳枝，不得抛
+    fonts._stamp_tree(orphan_child)
+    root.deleteLater()
+    app.processEvents()
+    print("invalid wrapper skip OK")
+
+
 def main():
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     check_files()
     check_loading(app)
     check_stamping(app)
+    check_invalid_wrapper_skip(app)
     print("font tests: all OK")
 
 

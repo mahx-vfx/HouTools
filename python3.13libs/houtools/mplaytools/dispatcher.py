@@ -47,6 +47,13 @@ def run(tool_id, **kwargs):
         except Exception as exc:
             logger.warning("加载 %s 失败：%s", dependency, exc)
 
+    # 事件循环里抛出的异常（槽/定时器回调）走 sys.excepthook；装上链式
+    # 落盘钩子后这些栈也能进 mplay_exceptions.log（幂等，reload 不叠层）
+    try:
+        feedback.install_excepthook()
+    except Exception as exc:
+        logger.warning("excepthook 安装失败：%s", exc)
+
     module_name = "houtools.mplaytools.tools." + tool_id
     try:
         module = _fresh(module_name)

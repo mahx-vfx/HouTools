@@ -259,11 +259,22 @@ def _stamp_tree(widget):
 
     显式设置才能压过 Houdini 的应用级类字体；靠继承会被压回 SideFX
     字体。豁免子树整枝跳过。
+
+    **失效包装跳整枝（2026-11-28 真实 MPlay 实测）**：QProgressDialog 的
+    内部 QLabel 会在 fonts.apply 遍历间隙被宿主环境同步销毁，包装失效
+    后 property/setFont 一律抛 RuntimeError——这里按枝跳过并 debug
+    记录，不掀翻调用方（字体缺失是纯外观问题；mplaytools 侧另有子树
+    完整性检查负责丢弃重建毒化的 QProgressDialog）。
     """
-    if _is_exempt(widget):
+    try:
+        if _is_exempt(widget):
+            return
+        role = _effective_role(widget)
+        widget.setFont(_make_font(role, widget.font()))
+    except RuntimeError as exc:
+        # C++ 对象已删除的包装：本枝连同后代一起放弃
+        log.debug("字体刷新跳过失效控件：%s", exc)
         return
-    role = _effective_role(widget)
-    widget.setFont(_make_font(role, widget.font()))
     for child in widget.children():
         if isinstance(child, QtWidgets.QWidget):
             _stamp_tree(child)

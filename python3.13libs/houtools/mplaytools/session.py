@@ -889,26 +889,6 @@ def format_playback_probe(details):
     return "\n".join(lines)
 
 
-def format_sequence_range(sequence):
-    """实际交给 ffmpeg 的帧号范围、数量与缺口诊断。"""
-    numbers = tuple(sequence.frame_numbers)
-    if not numbers:
-        return "空，共 0 帧"
-    ordered = tuple(sorted(numbers))
-    span = "%d–%d" % (ordered[0], ordered[-1])
-    if len(numbers) <= 20:
-        frames = ", ".join(str(number) for number in numbers)
-    else:
-        frames = "%s … %s" % (
-            ", ".join(str(number) for number in numbers[:10]),
-            ", ".join(str(number) for number in numbers[-10:]))
-    gaps = ""
-    if getattr(sequence, "has_gaps", False):
-        gaps = "；存在缺帧"
-    return "%s，共 %d 帧；实际帧号 [%s]%s" % (
-        span, len(numbers), frames, gaps)
-
-
 def filter_sequence_range(spec, frame_range):
     """把磁盘序列按帧号限制到 [start, end]；无交集时明确报错。"""
     if not frame_range:

@@ -3,6 +3,7 @@
 import os
 import threading
 
+import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from houtools.mplaytools import export, feedback, session
@@ -30,8 +31,26 @@ def _main_window():
                 windows.append(widget)
         except RuntimeError:
             continue
-    return max(windows, key=lambda widget: widget.width() * widget.height(),
-               default=None)
+    return _largest_window(windows)
+
+
+def _largest_window(windows):
+    """按面积取最大窗；候选在取值瞬间失效就丢弃（不掀翻调用链）。
+
+    max 的 key 回调不在上方 try/except 覆盖范围内，失效包装在此抛
+    RuntimeError 会一路穿到 run()；单线程下被删控件已离开
+    topLevelWidgets 列表，这里是兜底不是主路径。
+    """
+    largest = None
+    largest_area = -1
+    for widget in windows:
+        try:
+            area = widget.width() * widget.height()
+        except RuntimeError:
+            continue
+        if area > largest_area:
+            largest, largest_area = widget, area
+    return largest
 
 
 def _ffmpeg_tooltip():
@@ -83,14 +102,54 @@ def _pair_spinboxes(defaults, minimum=-1000000000, special_text=None):
 
 
 def _default_resolution():
+    """弹窗默认分辨率 = 本次导出实际会用的尺寸（2026-11-28 用户指定：
+    分辨率显示具体数值，不显示「原始」）。
+
+    磁盘序列直接读首帧；读不出（EXR 等 QImage 不认的格式）或内存序列
+    （拍屏/ip 渲染，``seqls -f`` 拿不到路径）时，用**单帧 imgsave 临时
+    落盘**探测（复用 dump 的 ``-g auto -p C``/格式降级矩阵，png 优先——
+    探测只读尺寸与画质无关），用完即清理临时目录；彻底失败返回 None
+    （spinbox 落 0 =「原始」语义兜底，导出仍按原始尺寸）。
+    """
     try:
-        sequence, _warnings, _cleanup = session.current_sequence(allow_dump=False)
+        sequence, _warnings, _cleanup = session.current_sequence(
+            allow_dump=False)
+    except session.MPlaySessionError:
+        sequence = None
+    if sequence is not None:
+        size = _sequence_resolution(sequence)
+        if size is not None:
+            return size
+    frame_range = session.global_frame_range()
+    if not frame_range:
+        return None
+    try:
+        spec, cleanup = session.dump_current_sequence(
+            frame_range=(frame_range[0], frame_range[0]),
+            extensions=("png", "jpg"))
     except session.MPlaySessionError:
         return None
-    return _sequence_resolution(sequence)
+    try:
+        return _sequence_resolution(spec)
+    finally:
+        cleanup()
 
 
 class _SettingsDialog(QtWidgets.QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        # 打开无焦点（2026-11-28 用户指定「面板打开不要有任何焦点，由
+        # 用户自己去点击」）：QDialog 显示/首次激活时把首控件焦点分给
+        # 「首个 Tab 序可聚焦子控件」，放进一个 1x1 不可见占位首控件，
+        # 自动焦点就落在它上面——用户可见控件零焦点，且稳定（激活恢复
+        # 的也是占位）。占位不进布局、不参与点击语义；用户点击任意控件
+        # 时焦点正常移交，空白点击清焦点的 mousePressEvent 语义不变。
+        placeholder = QtWidgets.QWidget(self)
+        placeholder.setObjectName("htFocusPlaceholder")
+        placeholder.setGeometry(0, 0, 1, 1)
+        placeholder.setFocusPolicy(QtCore.Qt.StrongFocus)
+        placeholder.show()
+
     def mousePressEvent(self, event):
         if event.button() == QtCore.Qt.LeftButton:
             # 子控件点击会冒泡到对话框，按全局坐标识别真正的空白落点。
@@ -155,8 +214,6 @@ def _ask_range(parent=None):
     if cancel_button is not None:
         cancel_button.setText("取消")
     dialog.setStyleSheet(qss.dialog_qss())
-    start.setFocus()
-    start.selectAll()
     if dialog.exec_() != QtWidgets.QDialog.Accepted:
         dialog.deleteLater()
         return None
@@ -234,39 +291,144 @@ class _ExportController(QtCore.QObject):
             cleanup, self.cleanup = self.cleanup, None
             cleanup()
 
+    def _dismiss_dialog(self):
+        """收尾关闭进度框；失效包装（已被 _teardown_progress 立即销毁）
+        一律吞掉 RuntimeError，槽里不能刷栈。"""
+        dialog, self.progress_dialog = self.progress_dialog, None
+        if dialog is None:
+            return
+        try:
+            dialog.close()
+            dialog.deleteLater()
+        except RuntimeError:
+            pass
+
     @QtCore.Slot()
     def cancel(self):
         if self.worker.isFinished():
             return
         self.cancel_event.set()
-        self.progress_dialog.setCancelButtonText("正在取消…")
-        self.progress_dialog.setLabelText("正在取消转换…")
+        if self.progress_dialog is not None:
+            self.progress_dialog.setCancelButtonText("正在取消…")
+            self.progress_dialog.setLabelText("正在取消转换…")
 
     @QtCore.Slot(object)
     def succeeded(self, result):
         self._cleanup_sequence()
-        self.progress_dialog.close()
+        self._dismiss_dialog()
         export.reveal_file(result)
         feedback.output_path(result)
 
     @QtCore.Slot(str)
     def failed(self, message):
         self._cleanup_sequence()
-        self.progress_dialog.close()
+        self._dismiss_dialog()
         feedback.report("序列图转 MP4 失败：%s" % message, error=True)
 
     @QtCore.Slot()
     def cancelled(self):
         self._cleanup_sequence()
-        self.progress_dialog.close()
+        self._dismiss_dialog()
 
     @QtCore.Slot()
     def retired(self):
         _LIVE_WORKERS.discard(self.worker)
         _LIVE_CONTROLLERS.discard(self)
         self.worker.deleteLater()
-        self.progress_dialog.deleteLater()
+        self._dismiss_dialog()
         self.deleteLater()
+
+
+def _teardown_progress(dialog):
+    """立即销毁进度框（shiboken6.delete），把 0ms forceTimer 一起带走。
+
+    两个硬事实（离屏实测，2026-11-28）：
+    * QProgressDialog 构造后 minimumDuration=0，0ms 定时器会在下一个
+      事件循环自动 show()——漏掉销毁就留下「出现了但没用」的孤儿；
+    * DeferredDelete 在直接 processEvents 里**不会完成**（对象持续
+      有效、定时器持续武装），毒化对象的 show 是段错误，所以必须
+      立即销毁而不是 deleteLater。
+    """
+    if dialog is None:
+        return
+    try:
+        dialog.canceled.disconnect()
+    except RuntimeError:
+        pass
+    dialog.close()
+    try:
+        shiboken6.delete(dialog)
+    except RuntimeError:
+        pass    # 已失效（毒化对象多半同时被外部销毁过）
+    QtWidgets.QApplication.processEvents()
+
+
+def _widget_children(dialog):
+    """QProgressDialog 的 QWidget 子控件清单；自身失效返回 None。"""
+    try:
+        return [child for child in dialog.children()
+                if isinstance(child, QtWidgets.QWidget)]
+    except RuntimeError:
+        return None
+
+
+def _child_class_names(children):
+    """子控件 C++ 类名（供前后对比）；单个失效包装记 <invalid>。"""
+    names = []
+    for child in children:
+        try:
+            names.append(str(child.metaObject().className()))
+        except RuntimeError:
+            names.append("<invalid>")
+    return names
+
+
+def _build_progress_dialog(parent, text):
+    """构造品牌进度框；内部控件被销毁时整只丢弃重建一次。
+
+    真实 MPlay 实测：``fonts.apply`` 遍历间隙内部 QLabel 会被宿主环境
+    同步销毁，且 QProgressDialog 由此毒化——离屏复现显示此后连给该
+    对象新增子控件都段错误（setLabel 原位换新同样崩），所以绝不能
+    修复，只能整个换新对象；两次都失败返回 None，走无进度框模式
+    （导出与控制台输出照常，只少进度 UI，无法取消）。"""
+    for attempt in (1, 2):
+        dialog = QtWidgets.QProgressDialog(text, "取消", 0, 100, parent)
+        dialog.setWindowTitle("序列图转 MP4")
+        dialog.setObjectName("htWindow")
+        dialog.setCancelButtonText("取消")
+        dialog.setAutoClose(False)
+        dialog.setAutoReset(False)
+        dialog.setMinimumDuration(0)
+        dialog.setMinimumWidth(420)
+        before = _child_class_names(_widget_children(dialog) or [])
+        try:
+            fonts.apply(dialog)
+        except RuntimeError as exc:
+            # _stamp_tree 已跳过失效包装仍抛出 = 根节点本身失效
+            feedback.log_diagnostic(
+                "QProgressDialog fonts.apply 失败（第 %d 次构造）" % attempt,
+                ["  %s" % exc,
+                 "  构造时子树: %s" % before,
+                 "  现存子树:   %s"
+                 % _child_class_names(_widget_children(dialog) or [])])
+            _teardown_progress(dialog)
+            continue
+        after = _child_class_names(_widget_children(dialog) or [])
+        vanished = sorted(set(before) - set(after))
+        if not vanished:
+            dialog.setStyleSheet(qss.dialog_qss())
+            return dialog
+        # fonts.apply 期间内部控件被销毁（children() 不可能列出已销毁
+        # 控件，类名集合只减不增即为被删证据）。快照落盘供定位宿主侧
+        # 删除源，随后整只丢弃。
+        feedback.log_diagnostic(
+            "QProgressDialog 内部控件在 fonts.apply 间隙被销毁"
+            "（第 %d 次构造，丢弃重建）" % attempt,
+            ["  消失: %s" % vanished,
+             "  构造时子树: %s" % before,
+             "  现存子树:   %s" % after])
+        _teardown_progress(dialog)
+    return None
 
 
 def _run_export(settings):
@@ -286,45 +448,36 @@ def _run_export(settings):
     output = export.versioned_output_path(hip, hipname)
 
     cancel_event = threading.Event()
-    progress_dialog = QtWidgets.QProgressDialog(
-        "正在准备 MPlay 序列…", "取消", 0, 100, _main_window())
-    progress_dialog.setWindowTitle("序列图转 MP4")
-    progress_dialog.setObjectName("htWindow")
-    progress_dialog.setCancelButtonText("取消")
-    progress_dialog.setAutoClose(False)
-    progress_dialog.setAutoReset(False)
-    progress_dialog.setMinimumDuration(0)
-    progress_dialog.setMinimumWidth(420)
-    fonts.apply(progress_dialog)
-    progress_dialog.setStyleSheet(qss.dialog_qss())
-    progress_dialog.canceled.connect(lambda: cancel_event.set())
-    progress_dialog.show()
-    QtWidgets.QApplication.processEvents()
+    progress_dialog = _build_progress_dialog(_main_window(),
+                                             "正在准备 MPlay 序列…")
+    if progress_dialog is not None:
+        progress_dialog.canceled.connect(lambda: cancel_event.set())
 
-    worker = None
     cleanup = None
     try:
+        if progress_dialog is not None:
+            progress_dialog.show()
+            QtWidgets.QApplication.processEvents()
         sequence, _warnings, cleanup = session.current_sequence(
             frame_range=frame_range)
         if cancel_event.is_set():
-            cleanup()
-            progress_dialog.close()
-            progress_dialog.deleteLater()
+            if cleanup is not None:
+                cleanup()
+            _teardown_progress(progress_dialog)
             return
         resolution = resolution or _sequence_resolution(sequence)
-        feedback.console(
-            "[MPlay 输出帧范围] 请求=%s 实际=%s"
-            % (frame_range, session.format_sequence_range(sequence)))
-        progress_dialog.setLabelText("正在转换 MP4…")
+        if progress_dialog is not None:
+            progress_dialog.setLabelText("正在转换 MP4…")
         worker = _ExportWorker(sequence, output, fps, ffmpeg, resolution,
                                cancel_event)
         _LIVE_WORKERS.add(worker)
         controller = _ExportController(worker, progress_dialog, cleanup,
                                        cancel_event)
         _LIVE_CONTROLLERS.add(controller)
-        progress_dialog.canceled.disconnect()
-        progress_dialog.canceled.connect(controller.cancel)
-        worker.progress.connect(progress_dialog.setValue)
+        if progress_dialog is not None:
+            progress_dialog.canceled.disconnect()
+            progress_dialog.canceled.connect(controller.cancel)
+            worker.progress.connect(progress_dialog.setValue)
         worker.completed.connect(controller.succeeded)
         worker.failed.connect(controller.failed)
         worker.cancelled.connect(controller.cancelled)
@@ -333,12 +486,12 @@ def _run_export(settings):
     except Exception:
         if cleanup is not None:
             cleanup()
-        progress_dialog.close()
-        progress_dialog.deleteLater()
+        _teardown_progress(progress_dialog)
         raise
 
 
 def run(**_kwargs):
+    feedback.install_excepthook()
     if os.environ.get("HOUTOOLS_MPLAY_DEBUG_PATH"):
         feedback.console(session.diagnose_hip())
     try:
@@ -348,4 +501,7 @@ def run(**_kwargs):
         _run_export(settings)
     except Exception as exc:
         feedback.logger.exception("序列图转 MP4 执行失败")
-        feedback.report("序列图转 MP4：%s" % exc, error=True)
+        # MPlay 从桌面启动看不到 stderr；完整栈 + Qt 清单落盘供排障
+        log_path = feedback.log_exception("序列图转 MP4")
+        detail = ("；详情已写入 %s" % log_path) if log_path else ""
+        feedback.report("序列图转 MP4：%s%s" % (exc, detail), error=True)

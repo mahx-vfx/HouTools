@@ -8,6 +8,7 @@ wires up PySide6/Qt paths, so point it at any python313:
 """
 
 import atexit
+import glob
 import io
 import json
 import os
@@ -233,6 +234,72 @@ def _check_mplay_tools():
             sys.modules.pop("houtools.dev", None)
         else:
             sys.modules["houtools.dev"] = saved_dev
+
+    # ── 异常落盘（2026-11 接手）：MPlay 从桌面启动看不到 stderr，
+    #    真实 QLabel 生命周期排障依赖 mplay_exceptions.log 的完整栈 +
+    #    Qt 顶层窗清单（含 shiboken 有效性）。写入、失效包装、幂等钩子。
+    #    SETTINGS_DIR 已被冒烟隔离到临时目录，直接写。
+    from PySide6 import QtCore as _QC
+    from PySide6 import QtWidgets as _QW
+    import shiboken6 as _shiboken
+    from houtools.mplaytools import feedback as _fb
+    _app = _QW.QApplication.instance() or _QW.QApplication([])
+    _stale = _QW.QLabel("dead", None, _QC.Qt.ToolTip)
+    _stale.show()
+    _app.processEvents()
+    _shiboken.delete(_stale)
+    _live_probe = _QW.QWidget()
+    _live_probe.show()
+    _app.processEvents()
+    try:
+        raise RuntimeError("mplay diagnostics probe")
+    except RuntimeError:
+        logged = _fb.log_exception("smoke 诊断")
+    assert logged is not None and Path(logged).is_file(), \
+        "log_exception 未写出文件"
+    _text = Path(logged).read_text(encoding="utf-8")
+    assert "mplay diagnostics probe" in _text
+    assert "Traceback" in _text and "Qt 顶层窗清单" in _text
+    assert "topLevel=" in _text, _text
+    # 真实 topLevelWidgets 只含活对象（Qt 销毁即摘除），清单记 alive=True
+    assert any("alive=True" in line for line in _text.splitlines()), _text
+    _app.processEvents()
+    _live_probe.deleteLater()
+    del _stale
+    _app.processEvents()
+
+    # 防御分支：失效包装混进清单不炸快照，按 alive=False 记录
+    import unittest.mock as _mock
+    _stale2 = _QW.QLabel("dead2", None, _QC.Qt.ToolTip)
+    _stale2.show()
+    _app.processEvents()
+    _shiboken.delete(_stale2)
+    with _mock.patch.object(_QW.QApplication, "topLevelWidgets",
+                            return_value=[_stale2, _live_probe]):
+        _inventory = _fb._qt_inventory_lines()
+    assert any("alive=False" in line for line in _inventory), _inventory
+    assert any("alive=True" in line for line in _inventory), _inventory
+    del _stale2
+    _app.processEvents()
+
+    # 无活动异常也能写（占位行，不抛）
+    assert _fb.log_exception("smoke 无活动异常") is not None
+
+    # excepthook：幂等 + 链式 + 未处理异常落盘（prev 换哑钩子防噪声）
+    _saved_hook = sys.excepthook
+    sys.excepthook = lambda *args: None
+    try:
+        _fb.install_excepthook()
+        _first_hook = sys.excepthook
+        assert getattr(_first_hook, "_houtools_mplay_hook", False)
+        _fb.install_excepthook()
+        assert sys.excepthook is _first_hook, "重复安装必须幂等"
+        _first_hook(RuntimeError, RuntimeError("hook probe"), None)
+        _text2 = Path(logged).read_text(encoding="utf-8")
+        assert "hook probe" in _text2 and "未处理异常（事件循环）" in _text2
+    finally:
+        sys.excepthook = _saved_hook
+    print("mplay exception file capture + inventory + hook: OK")
 
     pack_src = (ROOT / ".agents/skills/houtools-release/scripts/pack_zip.py"
                 ).read_text(encoding="utf-8")
@@ -634,6 +701,8 @@ def _check_mplay_tools():
 
         progress_values = []
         progress_dialog = mock.Mock()
+        # _build_progress_dialog 会做子树完整性对比，Mock 需给出空子树
+        progress_dialog.children.return_value = []
         progress_dialog.setValue.side_effect = progress_values.append
         success_output = os.path.join(td, "manual.v001.mp4")
         settings = {"frame_range": (1, 10), "resolution": (640, 360)}
@@ -660,7 +729,118 @@ def _check_mplay_tools():
         assert _FakeWorker.instances[-1].resolution == (640, 360)
         assert progress_values == [100]
         reveal.assert_called_once_with(success_output)
-        assert logged.getvalue().splitlines()[-1] == success_output
+        # 控制台契约（2026-11-28 收紧）：成功流程 stdout 恰好只有纯路径一行
+        assert logged.getvalue() == success_output + "\n"
+
+        import shiboken6
+
+        # ── _build_progress_dialog：内部 label 在 fonts.apply 间隙被宿主
+        #    环境销毁（真实 MPlay 实机 traceback 2026-11-28）→ 整只丢弃
+        #    重建一次。毒化对象绝不能 show（离屏实测段错误），所以只能
+        #    换新对象，不能原位修复。
+        _real_ctor = _mplay_tool.QtWidgets.QProgressDialog
+        _built = []
+
+        def _progress_factory(text, cancel, mn, mx, parent):
+            dialog = _real_ctor(text, cancel, mn, mx, parent)
+            _built.append(dialog)
+            return dialog
+
+        def _poison_apply(widget):
+            if widget is _built[0]:
+                _victim = next(c for c in widget.children()
+                               if isinstance(c, _mplay_tool.QtWidgets.QLabel))
+                shiboken6.delete(_victim)
+
+        def _poison_every_apply(widget):
+            _victim = next((c for c in widget.children()
+                            if isinstance(c, _mplay_tool.QtWidgets.QLabel)), None)
+            if _victim is not None:
+                shiboken6.delete(_victim)
+
+        with mock.patch.object(_mplay_tool.QtWidgets, "QProgressDialog",
+                               side_effect=_progress_factory), \
+                mock.patch.object(_mplay_tool.fonts, "apply",
+                                  side_effect=_poison_apply):
+            dialog = _mplay_tool._build_progress_dialog(None, "x")
+        assert dialog is _built[1], "label 被销毁后必须整只重建"
+        assert any(isinstance(c, _mplay_tool.QtWidgets.QLabel)
+                   for c in dialog.children()), "重建对象必须带完好内部 label"
+        # _teardown_progress 立即销毁毒化对象（DeferredDelete 不完成）
+        assert not shiboken6.isValid(_built[0]), \
+            "被丢弃的毒化对象必须已立即销毁"
+        # DeferredDelete 在直接 processEvents 里不会完成，毒化残留的
+        # 0ms forceTimer 会在后续测试的事件循环 forceShow → 段错误，
+        # 一律 shiboken6.delete 立即销毁。
+        shiboken6.delete(dialog)
+        _app.processEvents()
+
+        # 第二次构造仍失败 → None，走无进度框模式（导出与控制台照常）
+        _built.clear()
+        with mock.patch.object(_mplay_tool.QtWidgets, "QProgressDialog",
+                               side_effect=_progress_factory), \
+                mock.patch.object(_mplay_tool.fonts, "apply",
+                                  side_effect=_poison_every_apply):
+            assert _mplay_tool._build_progress_dialog(None, "x") is None
+        assert len(_built) == 2, "最多构造两次"
+        for _leftover in _built:
+            if shiboken6.isValid(_leftover):
+                shiboken6.delete(_leftover)
+        _app.processEvents()
+
+        # ── 无进度框模式全链路：controller 槽全部对 None 进度框设防
+        settings_headless = {"frame_range": (1, 10), "resolution": None}
+        headless_out = os.path.join(td, "manual.v002.mp4")
+        with mock.patch.object(_mplay_tool, "_ask_range",
+                               return_value=settings_headless), \
+                mock.patch.object(_mplay_tool, "_main_window",
+                                  return_value=None), \
+                mock.patch.object(_mplay_tool, "_build_progress_dialog",
+                                  return_value=None), \
+                mock.patch.object(_mplay_tool, "_ExportWorker", _FakeWorker), \
+                mock.patch.object(session, "resolve_hip", return_value=td), \
+                mock.patch.object(session, "resolve_hip_name",
+                                  return_value="manual"), \
+                mock.patch.object(session, "session_fps", return_value=24.0), \
+                mock.patch("houtools.videoseq.ffmpeg.find_ffmpeg",
+                           return_value="ffmpeg"), \
+                mock.patch.object(export, "versioned_output_path",
+                                  return_value=headless_out), \
+                mock.patch.object(session, "current_sequence",
+                                  return_value=(spec, [], None)), \
+                mock.patch.object(export, "reveal_file") as reveal, \
+                contextlib.redirect_stdout(io.StringIO()) as logged:
+            _mplay_tool.run()
+        # 无进度框 → progress 信号不接任何槽，worker 照常完成
+        assert _FakeWorker.instances[-1].progress_values == []
+        reveal.assert_called_once_with(headless_out)
+        assert logged.getvalue() == headless_out + "\n"
+
+        # ── 准备阶段失败不留孤儿进度框：_teardown_progress 立即销毁
+        #    （毒化对象 show 即段错误，deleteLater 在直接 processEvents
+        #    里不完成，实测必须 shiboken6.delete）
+        _orphan = _real_ctor("x", "取消", 0, 100, None)
+        _orphan.setMinimumDuration(0)
+        with mock.patch.object(_mplay_tool, "_ask_range",
+                               return_value=settings_headless), \
+                mock.patch.object(_mplay_tool, "_main_window",
+                                  return_value=None), \
+                mock.patch.object(_mplay_tool, "_build_progress_dialog",
+                                  return_value=_orphan), \
+                mock.patch.object(session, "resolve_hip", return_value=td), \
+                mock.patch.object(session, "resolve_hip_name",
+                                  return_value="manual"), \
+                mock.patch.object(session, "session_fps", return_value=24.0), \
+                mock.patch("houtools.videoseq.ffmpeg.find_ffmpeg",
+                           return_value="ffmpeg"), \
+                mock.patch.object(export, "versioned_output_path",
+                                  return_value=headless_out), \
+                mock.patch.object(session, "current_sequence",
+                                  side_effect=export.MPlayExportError(
+                                      "prep fail")):
+            _mplay_tool.run()
+        assert not shiboken6.isValid(_orphan), \
+            "失败后进度框必须已立即销毁（0ms forceTimer 会自动 show）"
 
         home_dir = os.path.expanduser("~")
         project_dir = os.path.join(td, "project")
@@ -1891,6 +2071,7 @@ def main():
     from houtools.mplaytools.tools import sequence_to_mp4 as _spin_tool
 
     import shiboken6
+    import unittest.mock as mock
     _parent_probe = QtWidgets.QWidget()
     _parent_probe.resize(800, 600)
     _parent_probe.show()
@@ -1913,6 +2094,16 @@ def main():
     with patch.object(app, "topLevelWidgets",
                       return_value=[_deleted_label, _tooltip_probe]):
         assert _spin_tool._main_window() is None
+    # max→显式循环加固：候选在取面积瞬间失效被丢弃，活窗照常胜出。
+    # 用纯 Mock 桩——真 QWidget 子类重写 width() 会污染 C++ 虚函数派发
+    # （Qt6 width() 是虚函数，show/layout 期异常返回值未定义，实测段错误）
+    _raising = mock.Mock()
+    _raising.width.side_effect = RuntimeError(
+        "Internal C++ object (PySide6.QtWidgets.QLabel) already deleted")
+    _raising.height.return_value = 4000
+    assert _spin_tool._largest_window(
+        [_raising, _parent_probe]) is _parent_probe
+    assert _spin_tool._largest_window([_raising]) is None
     _parent_probe.deleteLater()
     _tooltip_probe.deleteLater()
 
@@ -1975,9 +2166,28 @@ def main():
     assert _focus_dialog.focusWidget() is not _focus_edit
     _focus_dialog.deleteLater()
 
+    # 打开无焦点（2026-11-28 用户指定）：自动首控件焦点必须落在 1x1
+    # 不可见占位首控件（htFocusPlaceholder）上，任何用户可见控件都不得
+    # 带焦点；用户点击控件时焦点正常移交（由上方 _focus_dialog 用例覆盖）。
+    _nf_dialog = _spin_tool._SettingsDialog()
+    _nf_spin = QtWidgets.QSpinBox(_nf_dialog)
+    _nf_spin.move(20, 20)
+    _nf_dialog.show()
+    app.processEvents()
+    _nf_placeholder = _nf_dialog.findChild(QtWidgets.QWidget,
+                                           "htFocusPlaceholder")
+    assert _nf_placeholder is not None, "无焦点占位首控件缺失"
+    assert _nf_dialog.focusWidget() is _nf_placeholder, \
+        "面板打开时自动焦点必须落在不可见占位上，不得聚焦任何用户控件"
+    _nf_dialog.deleteLater()
+    app.processEvents()
+
     _seen_labels = []
+    _seen_spins = []
     def _reject_settings(dialog):
         _seen_labels.extend(label.text() for label in dialog.findChildren(QLabel))
+        _seen_spins.extend(spin.value() for spin
+                           in dialog.findChildren(QSpinBox))
         return QDialog.Rejected
     with patch.object(_spin_tool._SettingsDialog, "exec_", _reject_settings), \
             patch.object(_spin_tool.session, "global_frame_range",
@@ -1986,6 +2196,94 @@ def main():
                          return_value=(1280, 720)):
         assert _spin_tool._ask_range() is None
     assert "H.264" in _seen_labels and "H.264（自动）" not in _seen_labels
+    # 分辨率默认显示具体数值（2026-11-28 用户指定：不显示「原始」），
+    # 4 个数值框 = 起始/结束 + 宽/高
+    assert len(_seen_spins) == 4, _seen_spins
+    assert _seen_spins[2] == 1280 and _seen_spins[3] == 720, _seen_spins
+    _concrete_texts = []
+    def _capture_texts(dialog):
+        _concrete_texts.extend(spin.text() for spin
+                               in dialog.findChildren(QSpinBox))
+        return QDialog.Rejected
+    with patch.object(_spin_tool._SettingsDialog, "exec_", _capture_texts), \
+            patch.object(_spin_tool.session, "global_frame_range",
+                         return_value=(1, 50)), \
+            patch.object(_spin_tool, "_default_resolution",
+                         return_value=(1280, 720)):
+        _spin_tool._ask_range()
+    assert _concrete_texts[2] == "1280" and _concrete_texts[3] == "720", \
+        _concrete_texts
+    assert "原始" not in _concrete_texts, \
+        "分辨率可探测时不得显示「原始」：" + repr(_concrete_texts)
+
+    # ── _default_resolution 内存序列回退：拍屏/ip 是内存序列（seqls -f
+    #    只返回名字），单帧 imgsave 临时落盘探测真实分辨率，用完即清理
+    import struct as _struct
+    import zlib as _zlib
+
+    def _probe_png(path, width=321, height=181):
+        raw = (b"\x00" + bytes((180, 90, 40)) * width) * height
+
+        def _chunk(tag, data):
+            body = tag + data
+            return (_struct.pack(">I", len(data)) + body
+                    + _struct.pack(">I", _zlib.crc32(body) & 0xffffffff))
+        with open(path, "wb") as fh:
+            fh.write(b"\x89PNG\r\n\x1a\n"
+                     + _chunk(b"IHDR", _struct.pack(">IIBBBBB", width,
+                                                    height, 8, 2, 0, 0, 0))
+                     + _chunk(b"IDAT", _zlib.compress(raw, 6))
+                     + _chunk(b"IEND", b""))
+
+    class _MemProbeHou:
+        # __name__ 必须有：PySide6 的 shiboken 签名钩子对每次 import 访问
+        # 模块对象 __name__，缺了 import hou 失败 → _hou 返 None
+        __name__ = "hou"
+
+        def __init__(self, dump_frame=True):
+            self.dump_frame = dump_frame
+
+        def hscript(self, command):
+            if command.startswith("seqls"):
+                return ("Flipbook Images\n", "")
+            if command.startswith("frange"):
+                return ("Frame range: 5 to 10", "")
+            if command.startswith("imgsave"):
+                if not self.dump_frame:
+                    return ("", "")
+                pattern = command.rsplit(" ", 1)[-1]
+                dump_dir, name = pattern.rsplit("/", 1)
+                ext = name.rsplit(".", 1)[-1]
+                # -f 5 5 只写请求帧；「-f 被接受但写全帧」的机型也由
+                # _clip_in_memory_sequence 裁剪，这里只写单帧即可
+                _probe_png(os.path.join(dump_dir, "frame.5.%s" % ext))
+                return ("", "")
+            return ("", "")
+            return ("", "")
+
+        def fps(self):
+            return 24.0
+
+        def getenv(self, name):
+            return ""
+
+    _saved_hou_probe = sys.modules.get("hou")
+    sys.modules["hou"] = _MemProbeHou()
+    try:
+        assert _spin_tool._default_resolution() == (321, 181), \
+            "内存序列必须探测出具体分辨率"
+        assert not glob.glob(os.path.join(tempfile.gettempdir(),
+                                          "houtools_mplay_flipbook.*")), \
+            "探测用临时帧目录必须已清理"
+        sys.modules["hou"] = _MemProbeHou(dump_frame=False)
+        assert _spin_tool._default_resolution() is None, \
+            "imgsave 一帧都没写出时回落「原始」语义（None）"
+    finally:
+        if _saved_hou_probe is None:
+            sys.modules.pop("hou", None)
+        else:
+            sys.modules["hou"] = _saved_hou_probe
+    print("mplay default resolution probe OK")
 
     from houtools.automation.window import AutomationWindow
 

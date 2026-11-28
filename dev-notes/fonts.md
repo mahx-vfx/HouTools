@@ -50,6 +50,25 @@ SideFX Source Sans Pro，压过 Qt 的父子字体继承——只 setFont 窗口
 `_houtools_tool_window` 属性标记的窗口子树内，就按**最近祖先字体角色**
 整枝刷字体（品牌区动态子控件也保持品牌字）。
 
+## 失效包装跳枝（2026-11-28 真实 MPlay 实测）
+
+`_stamp_tree` 按枝捕获 RuntimeError：控件自身或其祖先链上有失效包装
+（C++ 已删、Python 包装仍被持有）时跳过整枝并 debug 记录，**不掀翻
+调用方**——字体缺失是纯外观问题。
+
+- **触发现场**：MPlay 里 `fonts.apply(QProgressDialog)` 遍历间隙，内部
+  QLabel 被宿主环境同步销毁（`_is_exempt` 的 property 调用没抛、紧随
+  其后的 `_effective_role` 抛「Internal C++ object (QLabel) already
+  deleted」，两行纯 Python 之间无事件处理——销毁发生在 walk 内部，
+  宿主侧删除源无法离屏定论，mplaytools 侧有子树快照落盘取证）。
+- 真实 `children()` 不可能列出已销毁控件（Qt 销毁即摘除）；失效包装
+  进 walk 的路径是「遍历中/间隙被删」，不是「已删后还在列表」。
+- `apply()` 入口的 `setProperty` 仍严格（根必须活），跳枝只发生在
+  `_stamp_tree` 层；enforcer 的 ChildAdded 路径走同一个 `_stamp_tree`
+  因此天然受益。
+- 测试：`tests/test_fonts.py::check_invalid_wrapper_skip`（把失效包装
+  注入 `children()` 模拟时序 + 持失效包装直调 `_stamp_tree`）。
+
 ## 度量基准
 
 - **换字体后卡片度量基准必须跟窗口字体**：`_CardDelegate.text_block_height/_font`
