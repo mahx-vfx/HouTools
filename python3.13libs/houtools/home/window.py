@@ -332,7 +332,7 @@ class _SidebarNav(QWidget):
 
         self._sections = []
         self._add_section(lay, "工作空间")
-        self._add_item(lay, HOME_KEY, "总览", "toolbox.svg")
+        self._add_item(lay, HOME_KEY, "总览", "home_overview.svg")
 
         for cat in CATEGORIES[1:]:
             tools = [t for t in TOOLS
