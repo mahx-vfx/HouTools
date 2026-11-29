@@ -898,6 +898,7 @@ body.ds{ font-size:15px; }
 <a href="#package-project" data-k="package project 打包工程 package-project"><span class="tree-dot"></span><span class="tree-lb"><b>Package Project</b><em>打包工程</em></span></a>
 <a href="#hdr-library" data-k="hdr library HDR 环境贴图库 hdr-library"><span class="tree-dot"></span><span class="tree-lb"><b>HDR Library</b><em>HDR 环境贴图库</em></span></a>
 <a href="#recipe-library" data-k="recipe library recipes 资产库 recipe-library"><span class="tree-dot"></span><span class="tree-lb"><b>Recipe Library</b><em>recipes 资产库</em></span></a>
+<a href="#reset-viewport-camera" data-k="reset viewport camera 重置视口相机 reset-viewport-camera"><span class="tree-dot"></span><span class="tree-lb"><b>Reset Viewport Camera</b><em>重置视口相机</em></span></a>
 </div>
 <div class="tree-group"><div class="tree-gt">系统</div>
 <a href="#houtools-settings" data-k="houtools settings 设置 houtools-settings"><span class="tree-dot"></span><span class="tree-lb"><b>HouTools Settings</b><em>设置</em></span></a>
@@ -1183,6 +1184,45 @@ body.ds{ font-size:15px; }
       <div class="slide-cap"><strong>Recipe Library</strong><span>recipes 卡片与 VEX/Python 代码块,双击/拖拽入网</span></div>
     </a>
 
+    <a class="slide" href="#reset-viewport-camera">
+      <svg viewBox="0 0 880 320" role="img" aria-label="重置视口相机示意">
+        <rect width="880" height="320" fill="#0b1115"/>
+        <rect width="880" height="40" fill="#182126"/>
+        <circle cx="22" cy="20" r="6" fill="#ff5c38" opacity=".8"/><circle cx="42" cy="20" r="6" fill="#ff8a5c" opacity=".8"/><circle cx="62" cy="20" r="6" fill="#0297de" opacity=".8"/>
+        <text x="88" y="26" font-family="DingTalk JinBuTi, Microsoft YaHei, sans-serif" font-size="14" fill="#c3cdd1">3D Viewport — Reset Viewport Camera</text>
+        <g stroke="#2b373e" stroke-width="1">
+          <path d="M0 80 H880 M0 140 H880 M0 200 H880 M0 260 H880"/>
+          <path d="M110 40 V320 M260 40 V320 M410 40 V320 M560 40 V320 M710 40 V320"/>
+        </g>
+        <g font-family="DingTalk JinBuTi, Microsoft YaHei, sans-serif">
+          <rect x="60" y="70" width="220" height="170" rx="6" fill="#1a252b" stroke="#657178"/>
+          <text x="76" y="94" font-size="12" fill="#c3cdd1">相机下拉列表</text>
+          <path d="M60 102 H280" stroke="#3a4b54" stroke-width="1"/>
+          <rect x="68" y="110" width="204" height="26" rx="4" fill="#182126"/>
+          <text x="80" y="128" font-size="11" fill="#c3cdd1">persp1</text>
+          <rect x="68" y="142" width="204" height="26" rx="4" fill="#182126" stroke="#ff5c38" stroke-width="2"/>
+          <text x="80" y="160" font-size="11" fill="#e9edef">cam1</text>
+          <circle cx="256" cy="155" r="4" fill="#ff8a5c"/>
+          <rect x="68" y="174" width="204" height="26" rx="4" fill="#182126"/>
+          <text x="80" y="192" font-size="11" fill="#909ba1">cam2</text>
+          <text x="76" y="222" font-size="10" fill="#6cc6f5">全部相机临时选中,触发视口重绘</text>
+          <path d="M296 155 H362" stroke="#0297de" stroke-width="2" stroke-dasharray="6 4"/>
+          <polygon points="364,149 376,155 364,161" fill="#0297de"/>
+          <text x="298" y="143" font-size="10" fill="#6cc6f5">列表重建</text>
+          <rect x="390" y="70" width="440" height="170" rx="6" fill="#1a252b" stroke="#657178"/>
+          <text x="404" y="94" font-size="12" fill="#c3cdd1">3D 视口</text>
+          <path d="M390 102 H830" stroke="#3a4b54" stroke-width="1"/>
+          <text x="404" y="128" font-size="11" fill="#909ba1">H22 偶发 bug:相机列表丢失(空)</text>
+          <text x="404" y="152" font-size="11" fill="#6cc6f5">选择一轮相机 → 列表立即恢复</text>
+          <text x="404" y="182" font-size="10" fill="#909ba1">两拍自动还原:选区/current 标记 + 网络编辑器层级</text>
+          <text x="404" y="206" font-size="10" fill="#909ba1">/obj 子树相机全收,含子网内 cam::版本形态</text>
+          <text x="70" y="300" font-size="12" fill="#909ba1">主菜单 / 网络编辑器 HouTools 菜单 → Reset Viewport Camera</text>
+          <text x="810" y="300" text-anchor="end" font-size="12" fill="#909ba1">选区不留痕 · 不改参数</text>
+        </g>
+      </svg>
+      <div class="slide-cap"><strong>Reset Viewport Camera</strong><span>临时选中相机触发重绘,选区自动恢复</span></div>
+    </a>
+
   </div>
   <button class="car-btn car-prev" type="button" aria-label="上一张">‹</button>
   <button class="car-btn car-next" type="button" aria-label="下一张">›</button>
@@ -1193,10 +1233,10 @@ body.ds{ font-size:15px; }
 
     <div class="ds-lead">
       <div class="ds-lead-t">这是一份使用手册</div>
-      <p>左侧是 17 个工具与章节的目录，可按名称筛选；右侧是当前章节的小节导航（链接由正文小节标题自动派生，窄屏下沉到章节顶部）。每个工具都写清了<b>入口位置</b>、<b>快捷键</b>、<b>行为规则</b>与<b>已知边界</b>，按需查阅即可。</p>
+      <p>左侧是 18 个工具与章节的目录，可按名称筛选；右侧是当前章节的小节导航（链接由正文小节标题自动派生，窄屏下沉到章节顶部）。每个工具都写清了<b>入口位置</b>、<b>快捷键</b>、<b>行为规则</b>与<b>已知边界</b>，按需查阅即可。</p>
     </div>
     <div class="ds-grid">
-      <div class="ds-card"><div class="k">工具 / 章节</div><div class="v"><b>17</b></div></div>
+      <div class="ds-card"><div class="k">工具 / 章节</div><div class="v"><b>18</b></div></div>
       <div class="ds-card"><div class="k">Houdini</div><div class="v"><b>21</b> / 22</div></div>
       <div class="ds-card"><div class="k">Python</div><div class="v">3.11 / 3.13</div></div>
       <div class="ds-card"><div class="k">协议</div><div class="v">GPL-3.0</div></div>
@@ -1455,6 +1495,16 @@ body.ds{ font-size:15px; }
     <li>导入按内部名合并:包内覆盖同名、本地独有保留、收藏取并集;与本地同名定义的 HDA 整文件跳过(避免同名定义二选一的不可预期)。</li>
   </ul></div>
 </section>
+<section id="reset-viewport-camera" class="ds-sec">
+  <h2>Reset Viewport Camera<span class="zh">重置视口相机</span><a class="h2-anchor" href="#reset-viewport-camera" aria-label="链接到此节">#</a></h2>
+  <div class="ds-sec-body"><p class="entry">入口:主菜单 <code>HouTools</code> / 网络编辑器 <code>HouTools</code> 菜单 → <code>Reset Viewport Camera</code>(两处均置顶)</p>
+  <p>H22 偶发 bug:三维视口的相机下拉列表有时会丢失(变空)。点这个菜单,临时选中场景里的全部相机触发视口重绘——列表在这一轮重绘里重建,随后下一轮事件循环自动恢复原选区。等效于手动在视口里点选/框选一下相机,但一键完成、选区不留痕(不改参数、不产生 undo 记录)。</p>
+  <ul>
+    <li>收集 <code>/obj</code> 子树全部相机(含子网内;类型基名 <code>cam</code> 与 <code>cam::2.0</code> 等 namespace 版本形态都算),锁定 HDA 内部节点不入列。</li>
+    <li>临时叠加选中,不清既有选区;随后<strong>两拍自动还原</strong>:第一拍还原选区与 current 标记(原本选中的节点保持选中,临时选中的相机恢复未选),第二拍把因「跟随选择」跳走层级的网络编辑器(含浮动面板)送回原层级——个别编辑器跳层是选择触发的偶发副作用,已被自动还原兜住。</li>
+    <li>场景没有相机时黄色提示;反馈只走左下角通知,不刷控制台。</li>
+  </ul></div>
+</section>
 <section id="houtools-settings" class="ds-sec">
   <h2>HouTools Settings<span class="zh">设置</span><a class="h2-anchor" href="#houtools-settings" aria-label="链接到此节">#</a></h2>
   <div class="ds-sec-body"><p class="entry">入口:<code>HouTools → HouTools Settings...</code></p>
@@ -1497,6 +1547,7 @@ body.ds{ font-size:15px; }
   <div class="note">仅开发环境可用:插件目录带 <code>.git</code>(git 仓库安装)自动启用;目录被拷贝安装(丢失 <code>.git</code>)时,在 <code>Documents\houdiniXX.X\houdini.env</code> 里加一行 <code>HOUTOOLS_DEV = 1</code> 并重启 Houdini 手动开启(H21/H22 各有一份,按需设置;开关唯一入口,不支持 Windows 用户环境变量,也不要写进随包分发的 HouTools.json)。发行版安装点击只会提示、不执行任何操作。另:Automation 任务执行中 Reload 会使剩余任务误判为"未知类型",请在引擎空闲时使用。</div>
   <ul>
     <li>按模块导入顺序(即依赖序)重载;<code>houtools/dev</code> 框架自身不参与重载(改动它需重启)。</li>
+    <li>结果反馈只走左下角通知、不在控制台打印;通知显示时长略加长(成功 3 秒、失败/取消 5 秒)。单模块加载失败的控制台错误栈保留——通知只有一行摘要,栈是唯一诊断现场。</li>
     <li>菜单结构(两份菜单 XML)的改动是 H22 硬约束,仍需重启 Houdini 一次才能生效。</li>
   </ul></div>
 </section>

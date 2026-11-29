@@ -57,7 +57,7 @@ Houdini 生效。当前生效位置可随时在 `HouTools → HouTools Settings.
 - 仓库目录被拷贝安装（丢失 `.git`）时需手动开启：编辑**用户配置目录**的 `Documents\houdiniXX.X\houdini.env`，加一行 `HOUTOOLS_DEV = 1`，**重启 Houdini 生效**（该文件仅启动时读取；H21/H22 各有一份，按需分别设置；实际目录以 `$HOUDINI_USER_PREF_DIR` 为准，GUI 与 hython 可能不同）。若写入后重启仍未生效，把同一行也写进 `$HOME\houdiniXX.X\houdini.env` 再重启（GUI 与 hython 的查找目录可能不一致）。删除该行或设 `0` 即恢复按 `.git` 判定；
 - 开关唯一入口是用户配置的 `houdini.env`：不支持 Windows 用户环境变量，也**不要**写进随包分发的 `HouTools.json`（那样所有用户都会被判定为开发环境，闸门失效）。**项目根目录的 `.env` 不会被 Houdini 读取**，别写错文件；插件/项目级变量请用 Houdini Package `.json` 的 `env` 块。
 
-已知开发期边界：Automation 任务执行中 Reload 会使剩余任务误判为"未知类型"（日志可见、重跑即可），请在引擎空闲时 Reload。
+已知开发期边界：Automation 任务执行中 Reload 会使剩余任务误判为"未知类型"（日志可见、重跑即可），请在引擎空闲时 Reload。Reload 的结果反馈只走左下角通知（不在控制台打印），显示时长略加长（成功 3 秒 / 失败或取消 5 秒）；单模块加载失败的错误栈仍进控制台——通知只有一行摘要，栈是唯一诊断现场。
 
 ## 工具列表
 
@@ -65,6 +65,7 @@ Houdini 生效。当前生效位置可随时在 `HouTools → HouTools Settings.
 |------|--------|------|
 | Home | 面板栏 `+`（New Pane Tab Type）菜单底部的 `HouTools Home`（嵌入标签页） | 工具图谱主页：按工作场景组织的工具卡片（Automation / HDR / Recipe / Package / Video / Settings / 使用手册），搜索框 + 分类胶囊过滤，点卡片即打开对应窗口；节点快捷操作区列出网络编辑器/右键操作与键位（只做提示）；浮动面板单实例，也可作为 `HouTools Home` Python Panel 标签停靠进任意布局 |
 | Automation | `HouTools → Automation`（Python Panel） | 自动化批处理：节点按钮点击 / Flipbook 拍屏 / HomeAssistant Webhook / 打开DW / 跨应用执行（用指定版本 Houdini 打开别的工程跑它的配置，多个工程可排队顺序执行；版本在 `Documents/HouTools/settings/Automation_Config.json` 的 `apps` 键自定义） |
+| 重置视口相机 | `HouTools → Reset Viewport Camera`（主菜单与网络编辑器菜单，均置顶） | 修复 H22 偶发 bug：三维视口的相机下拉列表丢失。临时选中 `/obj` 子树全部相机触发视口重绘（列表随之重建），随后两拍自动还原：先恢复原选区，再把因"跟随选择"跳走层级的网络编辑器送回原处——等效于手动在视口里点选一下相机，选区不留痕、不改参数；场景无相机时黄色提示 |
 | 粘贴为 Object Merge | 网络编辑器 `HouTools` 菜单 / `Ctrl+Shift+V` | 复制节点后，按"目标上下文 × 源类别"在鼠标位置粘贴引用节点；键位在 `HouTools → HouTools Settings...` 修改 |
 | 复制输出路径 | 网络编辑器 `HouTools` 菜单 / `Ctrl+Shift+C` | 选中带输出路径参数的节点（与右键 Open Cache Folder 同规则：filecache / mantra / karma / usdrender / rop geometry 等，第三方 Arnold 节点亦支持），把输出文件**所在的文件夹**（展开后的绝对路径，不含文件名）复制到系统剪贴板；目录未落盘时不复制并红色报错；多选时去重逐行合并 |
 | File Cache 路径转绝对 | 网络编辑器 `HouTools` 菜单 → `File Cache Paths to Absolute` | 一键把当前层级所有 File Cache 节点的三个路径参数（basedir/basename/file）展开成绝对路径（`$HIP`/`$HIPNAME`/`$OS` 等变量冻结成字面值、相对路径按工程目录拼接），**帧变量 `$F`/`$FF` 原样保留**（帧号不冻结）；已绝对/表达式驱动/锁定参数等自动跳过；整批单个 undo 槽 |

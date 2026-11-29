@@ -117,13 +117,14 @@ def error(message, duration=None):
     return show(message, "error", duration)
 
 
-def show_legacy(message, error=False, severity=None):
+def show_legacy(message, error=False, severity=None, duration=None):
     """dev.status 的委托入口：旧签名（error 布尔 + severity 字符串）→ 等级。
 
+    duration（总时长 ms）原样透传给 show()，None 走等级默认。
     映射表只活在 notify 一处（dev 不留副本，smoke test 固化对照）。
     """
     level = "error" if error else _LEGACY_SEVERITY.get(severity, "info")
-    return show(message, level=level)
+    return show(message, level=level, duration=duration)
 
 
 def clear():

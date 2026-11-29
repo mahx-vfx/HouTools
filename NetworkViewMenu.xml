@@ -10,6 +10,17 @@
       </modifyItem>
       <label>HouTools</label>
 
+      <!-- 重置视口相机：置顶（2026-11 用户要求），与主菜单条目一致 -->
+      <scriptItem id="houtools.networkview.reset_viewport_camera">
+        <label>Reset Viewport Camera</label>
+        <scriptCode><![CDATA[
+import houtools.dev.dispatcher as _houtools_dispatcher
+_houtools_dispatcher.run("reset_viewport_camera")
+        ]]></scriptCode>
+      </scriptItem>
+
+      <separatorItem/>
+
       <!-- item id 用 houtools.networkview.* 独立前缀，避免与主菜单条目热键冲突 -->
       <scriptItem id="houtools.networkview.automation">
         <label>Automation</label>

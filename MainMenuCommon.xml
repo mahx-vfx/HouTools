@@ -6,12 +6,13 @@
       <insertBefore>help_menu</insertBefore>
       <label>HouTools</label>
 
-      <!-- 开发期热加载按钮：重载所有 houtools 模块 -->
-      <scriptItem id="houtools.dev.reload">
-        <label>Reload Modules (Dev)</label>
+      <!-- 重置视口相机：置顶（2026-11 用户要求）——高频救急小工具，
+           临时选中全部相机触发视口重绘、下一轮事件循环恢复选区 -->
+      <scriptItem id="houtools.reset_viewport_camera">
+        <label>Reset Viewport Camera</label>
         <scriptCode><![CDATA[
-import houtools.dev.reloader as _houtools_reloader
-_houtools_reloader.reload_all()
+import houtools.dev.dispatcher as _houtools_dispatcher
+_houtools_dispatcher.run("reset_viewport_camera")
         ]]></scriptCode>
       </scriptItem>
 
@@ -85,6 +86,18 @@ _houtools_dispatcher.run("houtools_settings")
         <scriptCode><![CDATA[
 import houtools.dev.dispatcher as _houtools_dispatcher
 _houtools_dispatcher.run("about_houtools")
+        ]]></scriptCode>
+      </scriptItem>
+
+      <separatorItem/>
+
+      <!-- 开发期热加载按钮：移至菜单最底部（2026-11 用户要求，
+           与工具条目用分割线隔开），重载所有 houtools 模块 -->
+      <scriptItem id="houtools.dev.reload">
+        <label>Reload Modules (Dev)</label>
+        <scriptCode><![CDATA[
+import houtools.dev.reloader as _houtools_reloader
+_houtools_reloader.reload_all()
         ]]></scriptCode>
       </scriptItem>
     </subMenu>

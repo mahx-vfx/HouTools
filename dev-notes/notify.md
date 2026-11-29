@@ -19,12 +19,15 @@ notify.clear()                            # 立即收掉全部（各自渐透）
 返回 toast 实例（`_Toast`），失败返回 None（细节已进日志）。**通知永不
 打断宿主操作**是硬约定：整条链路 try/except 兜底。
 
-- `dev.status(message, error=, severity=)`：全仓 ~40 处既有调用点的稳定
-  入口，签名不变；按调用 `importlib.import_module` 委托到
+- `dev.status(message, error=, severity=, duration=None)`：全仓 ~40 处既有调用点的稳定
+  入口，旧签名调用零改动；按调用 `importlib.import_module` 委托到
   `notify.show_legacy`。severity 映射：success→success（**"执行成功"
   类通知统一走它变绿**——已打开/已复制/已转换/已删除等，2026-11-19
   拍板）、message/important→info、warning→warning、error→error
   （表只活在 notify 的 `_LEGACY_SEVERITY`，smoke test 固化对照）。
+  `duration`（总时长 ms）原样透传 show()，None 走等级默认——2026-11-29
+  Reload 结果摘要用（成功 3s / 失败取消 5s——首版 5s/8s 用户反馈太久
+  后收紧，见 reloader）。
   调用点后续遇到语义明确的再逐步改成 `notify.success()` 等。
 - dev/__init__.py 改动**需重启 Houdini**（dev 永不重载）；notify 自身
   走 Reload 热加载，活跃 toast 跨重载继续跑（见下）。

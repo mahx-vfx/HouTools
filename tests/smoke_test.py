@@ -1100,6 +1100,181 @@ def main():
     assert 'id="houtools.networkview.recipe_library"' in nv_xml
     print("recipe_library menu wiring: consistent")
 
+    # 重置视口相机:两份菜单均注册薄分发器入口(2026-11 用户要求置顶,
+    # 主菜单的 Reload Modules (Dev) 随之移到最底部、与工具条目分隔线隔开)
+    assert 'id="houtools.reset_viewport_camera"' in main_xml
+    assert 'id="houtools.networkview.reset_viewport_camera"' in nv_xml
+    assert '_houtools_dispatcher.run("reset_viewport_camera")' in nv_xml
+    assert main_xml.index('id="houtools.reset_viewport_camera"') \
+        < main_xml.index('id="houtools.dev.reload"')
+    assert main_xml.index('id="houtools.dev.reload"') \
+        > main_xml.index('id="houtools.about"')
+    print("reset_viewport_camera menu wiring: consistent")
+
+    # 重置视口相机:恢复路径语义(2026-11-29 实机 AttributeError 回归
+    # 守卫)——Node 没有 isValid()。选区保存与恢复之间隔一轮事件循环,
+    # 节点可能被删:恢复函数必须对操作本身 try/except hou.ObjectWasDeleted
+    # 并继续走完(参考脚本 isValid 写法在恢复回调里首拍即 AttributeError,
+    # 而且中断后临时选中的相机留在选区里)
+    import types as _rvc_types
+    from unittest.mock import patch as _rvc_patch
+    from houtools.tools import reset_viewport_camera as _rvc_mod
+
+    _rvc_OBJ_CAT = object()
+    _rvc_Deleted = type("ObjectWasDeleted", (Exception,), {})
+
+    class _rvc_Node:
+        def __init__(self, name="cam1", typename="cam", current=False):
+            self._name, self._typename, self._current = name, typename, current
+            self._deleted = False
+            self.selected_calls = []
+            self.current_calls = []
+
+        def mark_deleted(self):
+            self._deleted = True
+
+        def type(self):
+            # 工具侧按方法调用 type().category() / type().name()，
+            # 打桩须给可调用对象而非裸值
+            return _rvc_types.SimpleNamespace(
+                category=lambda: _rvc_OBJ_CAT,
+                name=lambda: self._typename)
+
+        def path(self):
+            return "/obj/" + self._name
+
+        def isCurrent(self):
+            return self._current
+
+        def setSelected(self, on, clear_all_selected=False,
+                        show_asset_if_selected=False):
+            if self._deleted:
+                raise _rvc_Deleted
+            self.selected_calls.append(on)
+
+        def setCurrent(self, on):
+            if self._deleted:
+                raise _rvc_Deleted
+            self.current_calls.append(on)
+
+    class _rvc_Obj:
+        def __init__(self, children):
+            self._children = children
+
+        def allSubChildren(self, recurse_in_locked_nodes=False):
+            return list(self._children)
+
+    class _rvc_Hou:
+        def __init__(self, obj, selection, callbacks):
+            self.session = _rvc_types.SimpleNamespace()
+            self.ObjectWasDeleted = _rvc_Deleted
+            self.ui = _rvc_types.SimpleNamespace(
+                postRedrawFence=lambda: None,
+                postEventCallback=callbacks.append)
+            self._obj = obj
+            self._selection = selection
+
+        def nodeTypeCategories(self):
+            return {"Object": _rvc_OBJ_CAT}
+
+        def node(self, path):
+            return self._obj if path == "/obj" else None
+
+        def selectedNodes(self):
+            return list(self._selection)
+
+    class _rvc_Editor:
+        def __init__(self, pwd_node):
+            self._pwd = pwd_node
+            self.setpwd_calls = []
+
+        def pwd(self):
+            return self._pwd
+
+        def setPwd(self, node):
+            self.setpwd_calls.append(node)
+            self._pwd = node
+
+    def _rvc_run(children, selection, editors=()):
+        callbacks, messages = [], []
+        fake = _rvc_Hou(_rvc_Obj(children), selection, callbacks)
+        with _rvc_patch.dict(sys.modules, {"hou": fake}), \
+                _rvc_patch.object(_rvc_mod, "status",
+                                  lambda msg, **k: messages.append(
+                                      (msg, k.get("severity")))), \
+                _rvc_patch.object(_rvc_mod, "network_editors",
+                                  lambda: list(editors)):
+            _rvc_mod.run()
+        return fake, callbacks, messages
+
+    # 正常路径:子网 cam / cam::版本形态都选中,geo 不动;已选中的相机
+    # 恢复阶段不退选;current 还原;回调引用用完自清
+    _rvc_cam = _rvc_Node()
+    _rvc_cam_ns = _rvc_Node(name="camNS", typename="cam::2.0")
+    _rvc_geo = _rvc_Node(name="geo1", typename="geo")
+    _rvc_kept = _rvc_Node(name="camA")
+    _rvc_cur = _rvc_Node(name="geo2", typename="geo", current=True)
+    _rvc_fake, _rvc_cbs, _rvc_msgs = _rvc_run(
+        [_rvc_cam, _rvc_cam_ns, _rvc_geo, _rvc_kept],
+        [_rvc_kept, _rvc_cur])
+    assert len(_rvc_cbs) == 1 and _rvc_msgs[-1][1] == "success", _rvc_msgs
+    assert _rvc_cam.selected_calls == [True]
+    assert _rvc_cam_ns.selected_calls == [True]
+    assert _rvc_geo.selected_calls == []
+    assert _rvc_kept.selected_calls == [True]
+    _rvc_cbs[0]()
+    assert _rvc_cam.selected_calls == [True, False]
+    assert _rvc_cam_ns.selected_calls == [True, False]
+    assert _rvc_kept.selected_calls == [True]      # 原本已选中:不退选
+    assert _rvc_cur.current_calls == [True]
+    assert _rvc_fake.session._camera_restore_callback is None
+
+    # 失效兜底:选区保存后、恢复回调执行前节点被删——吞掉
+    # ObjectWasDeleted 走完恢复(含退选临时相机),不得抛异常;
+    # 第二拍(编辑器层级恢复)照样排出并走完
+    _rvc_cam2 = _rvc_Node()
+    _rvc_cur2 = _rvc_Node(name="geo2", typename="geo", current=True)
+    _rvc_fake2, _rvc_cbs2, _rvc_msgs2 = _rvc_run([_rvc_cam2], [_rvc_cur2])
+    _rvc_cam2.mark_deleted()
+    _rvc_cur2.mark_deleted()
+    _rvc_cbs2[0]()
+    assert _rvc_fake2.session._camera_restore_callback is None
+    assert _rvc_cam2.selected_calls == [True]
+    assert _rvc_cur2.current_calls == []
+    assert len(_rvc_cbs2) == 2
+    _rvc_cbs2[1]()
+    assert _rvc_fake2.session._camera_pwd_restore_callback is None
+
+    # 零相机:黄色提示、不派发恢复回调
+    _rvc_fake3, _rvc_cbs3, _rvc_msgs3 = _rvc_run([], [])
+    assert _rvc_cbs3 == [] and _rvc_msgs3[-1][1] == "warning", _rvc_msgs3
+
+    # 编辑器层级两拍恢复(2026-11-29 用户反馈"有时没回到当前层级"):
+    # run 前记录 pwd;模拟"跟随选择"跳进相机层级后,第二拍 setPwd
+    # 送回原层级;层级没变的编辑器不写 setPwd
+    _rvc_pwd = _rvc_Node(name="pwdnet", typename="geo")
+    _rvc_editor = _rvc_Editor(_rvc_pwd)
+    _rvc_cam4 = _rvc_Node()
+    _rvc_fake4, _rvc_cbs4, _rvc_msgs4 = _rvc_run(
+        [_rvc_cam4], [], editors=[_rvc_editor])
+    assert len(_rvc_cbs4) == 1, _rvc_cbs4
+    _rvc_editor._pwd = _rvc_cam4        # 模拟跳层(发生在第一拍之后)
+    _rvc_cbs4[0]()                      # 第一拍:还原选区并排出第二拍
+    assert len(_rvc_cbs4) == 2, _rvc_cbs4
+    _rvc_cbs4[1]()                      # 第二拍:还原层级
+    assert _rvc_editor.setpwd_calls == [_rvc_pwd], _rvc_editor.setpwd_calls
+    assert _rvc_editor._pwd is _rvc_pwd
+    assert _rvc_fake4.session._camera_pwd_restore_callback is None
+    # 层级未跳的编辑器:第二拍零写入
+    _rvc_editor5 = _rvc_Editor(_rvc_pwd)
+    _rvc_cam5 = _rvc_Node()
+    _rvc_fake5, _rvc_cbs5, _ = _rvc_run(
+        [_rvc_cam5], [], editors=[_rvc_editor5])
+    _rvc_cbs5[0]()
+    _rvc_cbs5[1]()
+    assert _rvc_editor5.setpwd_calls == [], _rvc_editor5.setpwd_calls
+    print("reset_viewport_camera restore semantics OK")
+
     # File Cache 路径转绝对:仅网络编辑器菜单注册（无独立快捷键，item id
     # 用 houtools.networkview.* 前缀、不进设置窗口快捷键区）
     assert 'id="houtools.networkview.filecache_abs_path"' in nv_xml
@@ -6083,9 +6258,34 @@ def main():
     ov5.close()
     print("RecipeLibrary snip overlay confirm bar OK")
 
-    summary = reloader.reload_all()
+    # Reload 反馈只走 toast、不打控制台（2026-11-29 用户拍板）：成功路径
+    # 零日志输出（旧 per-module debug + 汇总 info 全删），仅失败模块保留
+    # log.error 带栈（toast 只有一行摘要，控制台栈是唯一诊断现场）
+    class _rld_LogRec:
+        def __init__(self):
+            self.calls = []
+
+        def debug(self, *a, **k):
+            self.calls.append(("debug", a))
+
+        def info(self, *a, **k):
+            self.calls.append(("info", a))
+
+        def warning(self, *a, **k):
+            self.calls.append(("warning", a))
+
+        def error(self, *a, **k):
+            self.calls.append(("error", a))
+
+    _rld_rec = _rld_LogRec()
+    with patch.object(reloader, "log", _rld_rec):
+        summary = reloader.reload_all()
     print("reload_all ->", summary)
     assert "FAILED" not in summary, summary
+    _rld_levels = [c[0] for c in _rld_rec.calls]
+    assert "info" not in _rld_levels and "debug" not in _rld_levels \
+        and "warning" not in _rld_levels, _rld_rec.calls
+    assert ("error" in _rld_levels) == ("FAILED" in summary), _rld_rec.calls
 
     # Reload 开发环境闸门：dev 判据（.git 存在 / HOUTOOLS_DEV=1）。
     # env 为唯一手动入口（houdini.env 设置，os.environ 可读）；root 参数
@@ -6347,9 +6547,12 @@ def main():
             with patch.dict(sys.modules, {"houdinihelp.api": _hd_api}), \
                     patch.object(_hdidx, "FOREIGN_GRACE_S", 0.06), \
                     patch.object(_hdidx, "log", _hd_log):
-                t0 = time.perf_counter()
+                # 计时用 monotonic：wait_until_idle 的 deadline 也取自
+                # monotonic（Windows 上它和 perf_counter 不是同一时钟源，
+                # 交叉计时实测会短出 ~15ms 时钟粒度、0.055 下限偶发失守）
+                t0 = time.monotonic()
                 _hd_pacer = _hdidx.Pacer()
-                _hd_dt = time.perf_counter() - t0
+                _hd_dt = time.monotonic() - t0
                 assert 0.055 <= _hd_dt < 1.0, _hd_dt
                 t0 = time.perf_counter()
                 _hd_pacer.wait()                # 外部长任务：立即放行
@@ -7157,12 +7360,14 @@ def main():
     # 纯无头（无 QApplication）降级 logger：打桩 instance() 返回 None
     with patch.object(QApplication, "instance", return_value=None):
         assert ht_notify.info("smoke headless") is None
-    # dev.status 委托：签名不变，无头下走 notify 降级路径不抛异常
+    # dev.status 委托：签名向后兼容（新增 duration 透传，Reload 结果
+    # 摘要等调用方用），无头下走 notify 降级路径不抛异常
     # （toast 样式与渐透行为由 MCP GUI 会话实测覆盖）
     from houtools.dev import status as ht_status
     ht_status("smoke info")
     ht_status("smoke error", error=True)
     ht_status("smoke legacy", severity="important")
+    ht_status("smoke extended", duration=5000)
     print("notify module OK")
 
     # ------------------------------------------------------------------

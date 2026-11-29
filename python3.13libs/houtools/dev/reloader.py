@@ -6,6 +6,12 @@ Modules are reloaded in sys.modules insertion order, which is dependency
 order: an import is registered before the module that imports it, so
 reloading in this sequence re-executes every module against already
 refreshed dependencies (constants before settings, core before tools).
+
+反馈只走左下角 toast、不在控制台打印（2026-11 用户拍板）：成功/跳过/
+取消/失败摘要一律 toast，显示时长在默认（2s）之上略加长（成功 3s、
+失败/取消 5s——首版 5s/8s 用户反馈太久了）。唯一例外是单个模块
+reload 失败仍 log.error 带栈——toast 只有一行摘要，控制台栈是唯一
+的诊断现场（与 dispatcher 对工具崩溃的处理一致）。
 """
 
 import importlib
@@ -17,6 +23,10 @@ from pathlib import Path
 from houtools.dev import status
 
 log = logging.getLogger("houtools.dev.reloader")
+
+# Reload 结果 toast 的显示时长（总时长 ms，含渐透）
+_TOAST_MS_OK = 3000
+_TOAST_MS_FAIL = 5000
 
 
 def _is_dev_install(root=None) -> bool:
@@ -82,14 +92,12 @@ def reload_all():
     if not _is_dev_install():
         message = ("HouTools reload 已跳过：仅开发环境可用"
                    "（拷贝目录安装可在 houdini.env 设 HOUTOOLS_DEV=1 开启）")
-        status(message, severity="warning")
-        log.info(message)
+        status(message, severity="warning", duration=_TOAST_MS_FAIL)
         return message
 
     if not _close_windows():
         message = "HouTools reload 取消：有窗口拒绝关闭（未保存的编辑等），已保留现场"
-        status(message, error=True)
-        log.info(message)
+        status(message, error=True, duration=_TOAST_MS_FAIL)
         return message
 
     reloaded = []
@@ -99,7 +107,6 @@ def reload_all():
         try:
             importlib.reload(module)
             reloaded.append(name)
-            log.debug("reloaded %s", name)
         except Exception as exc:
             log.error("reload failed for %s", name, exc_info=True)
             failures.append((name, str(exc)))
@@ -110,11 +117,10 @@ def reload_all():
         message = "HouTools reload: {} ok, {} FAILED - {}".format(
             len(reloaded), len(failures), detail
         )
-        status(message, error=True)
+        status(message, error=True, duration=_TOAST_MS_FAIL)
     else:
         message = "HouTools reload OK ({} modules)".format(len(reloaded))
-        status(message)
-    log.info(message)
+        status(message, duration=_TOAST_MS_OK)
     return message
 
 

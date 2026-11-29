@@ -11,9 +11,12 @@ import logging
 _logger = logging.getLogger("houtools.dev")
 
 
-def status(message, error=False, severity=None):
+def status(message, error=False, severity=None, duration=None):
     """状态反馈：委托 toast 通知（houtools.ui.notify），签名保持不变。
 
+    duration（总时长 ms）原样透传给 notify.show_legacy → show()，
+    None 走等级默认（2s，error 4s）——需要加长显示的调用方（如
+    Reload 结果摘要）显式传值。
     全仓既有调用点零改动切换新样式；旧 severity 字符串的等级映射在
     notify.show_legacy（表只活在 notify 一处）。按调用 import_module
     取最新模块对象——dev 永不重载而 notify 会被重载，模块级 import
@@ -23,7 +26,7 @@ def status(message, error=False, severity=None):
     """
     try:
         importlib.import_module("houtools.ui.notify").show_legacy(
-            message, error=error, severity=severity)
+            message, error=error, severity=severity, duration=duration)
     except Exception as exc:
         _logger.warning("notify unavailable (%s), fallback to status bar", exc)
         try:
