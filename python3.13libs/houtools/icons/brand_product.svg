@@ -1,8 +1,157 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <g fill="none" stroke="#ff5c38" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="3.25" y="9.25" width="17.5" height="10.5" rx="2.2"/>
-    <path d="M9 9.25V7.4a3 3 0 0 1 3-3 3 3 0 0 1 3 3v1.85"/>
-    <path d="M3.25 13.6h17.5"/>
-    <path d="M10.4 13.6v1.4h3.2v-1.4"/>
+<!-- HouTools 品牌标（用户提供源稿 docs/brand/houtools-logo.svg；此处仅把 viewBox 裁到内容区，图形零改动） -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="231 235 630 630">
+  <title>HouTools Logo</title>
+  <desc>Interwoven orange orbital ribbons surrounding three translucent wireframe cubes. Editable vector artwork with a transparent background.</desc>
+  <defs>
+    <linearGradient id="outerRibbon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd18b"/>
+      <stop offset=".19" stop-color="#ff9a43"/>
+      <stop offset=".42" stop-color="#e95823"/>
+      <stop offset=".68" stop-color="#7c2c1c"/>
+      <stop offset=".84" stop-color="#f28a36"/>
+      <stop offset="1" stop-color="#ffcc75"/>
+    </linearGradient>
+    <linearGradient id="frontRibbon" x1=".02" y1=".12" x2=".94" y2=".9">
+      <stop offset="0" stop-color="#ffd08a"/>
+      <stop offset=".18" stop-color="#f97831"/>
+      <stop offset=".42" stop-color="#9f351d"/>
+      <stop offset=".60" stop-color="#f46a2a"/>
+      <stop offset=".82" stop-color="#ff9b43"/>
+      <stop offset="1" stop-color="#ffcb7d"/>
+    </linearGradient>
+    <linearGradient id="innerRibbon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9b351d"/>
+      <stop offset=".34" stop-color="#f26728"/>
+      <stop offset=".58" stop-color="#ffad55"/>
+      <stop offset=".78" stop-color="#b94320"/>
+      <stop offset="1" stop-color="#552018"/>
+    </linearGradient>
+    <linearGradient id="lowerRibbon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#351914"/>
+      <stop offset=".35" stop-color="#8c3923"/>
+      <stop offset=".68" stop-color="#f28d3d"/>
+      <stop offset="1" stop-color="#68271b"/>
+    </linearGradient>
+    <linearGradient id="ribbonHighlight" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff0c9" stop-opacity=".85"/>
+      <stop offset=".35" stop-color="#ffc17a" stop-opacity=".50"/>
+      <stop offset="1" stop-color="#fff0cf" stop-opacity=".08"/>
+    </linearGradient>
+    <radialGradient id="coreShade" cx="50%" cy="44%" r="65%">
+      <stop offset="0" stop-color="#7b4529" stop-opacity=".34"/>
+      <stop offset=".58" stop-color="#321b16" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#120c0b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glassTop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff4e7" stop-opacity=".42"/>
+      <stop offset=".55" stop-color="#e8e3df" stop-opacity=".19"/>
+      <stop offset="1" stop-color="#fff0dd" stop-opacity=".32"/>
+    </linearGradient>
+    <linearGradient id="glassLeft" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff7ee" stop-opacity=".37"/>
+      <stop offset="1" stop-color="#b9a69b" stop-opacity=".17"/>
+    </linearGradient>
+    <linearGradient id="glassRight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff8f0" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#a9948a" stop-opacity=".24"/>
+    </linearGradient>
+    <filter id="softGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="cubeGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- Back orbital ribbon: a moderately high, rounded arch. -->
+  <path d="M276 600
+           C278 492 324 398 405 342
+           C491 282 594 283 685 317
+           C779 353 836 432 841 531
+           C846 610 815 682 759 730
+           L704 681
+           C748 642 774 588 771 530
+           C768 449 720 385 648 356
+           C570 324 478 339 413 389
+           C357 432 330 502 336 568 Z"
+        fill="url(#outerRibbon)" stroke="#ffbd75" stroke-opacity=".48" stroke-width="2"/>
+  <path d="M286 572 C302 456 383 358 493 329 C601 301 716 345 770 422"
+        fill="none" stroke="url(#ribbonHighlight)" stroke-width="7" stroke-linecap="round" opacity=".8"/>
+  <path d="M335 565 C345 468 405 392 485 358 C566 324 659 340 719 388"
+        fill="none" stroke="#ffd5a1" stroke-opacity=".23" stroke-width="2"/>
+
+  <!-- Rear inner curl that creates the characteristic layered crossing. -->
+  <path d="M430 541
+           C465 475 534 423 614 405
+           C698 386 774 416 820 474
+           L779 514
+           C744 469 694 448 642 455
+           C567 464 508 505 477 566 Z"
+        fill="url(#innerRibbon)" stroke="#f6a15b" stroke-opacity=".38" stroke-width="2"/>
+  <path d="M460 526 C516 451 615 416 707 431 C756 439 793 460 814 490"
+        fill="none" stroke="#ffc17c" stroke-opacity=".34" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Front broad ribbon: sweeping across the front and curling down at right. -->
+  <path d="M246 598
+           C319 506 411 443 518 429
+           C632 414 738 458 791 544
+           C842 611 833 694 789 758
+           L729 802
+           L680 754
+           C760 711 821 659 821 602
+           C821 545 750 495 680 474
+           C593 451 512 463 449 503
+           C386 543 344 604 342 660
+           C341 699 359 730 391 757
+           L351 792
+           C286 748 251 676 246 598 Z"
+        fill="url(#frontRibbon)" stroke="#ffb66d" stroke-opacity=".58" stroke-width="2.2"/>
+  <path d="M257 591 C337 505 422 451 518 437 C624 421 716 460 765 532"
+        fill="none" stroke="#ffe0b5" stroke-opacity=".55" stroke-width="7" stroke-linecap="round"/>
+  <path d="M327 557 C411 485 496 448 582 447 C667 447 732 483 770 541"
+        fill="none" stroke="#ffb875" stroke-opacity=".23" stroke-width="2"/>
+
+  <!-- Inner dark opening and the lower returning edge of the ribbon. -->
+  <path d="M390 757 C469 809 587 817 680 777"
+        fill="none" stroke="url(#lowerRibbon)" stroke-width="13" stroke-linecap="round" opacity=".65"/>
+  <path d="M393 758 C475 805 586 813 674 776"
+        fill="none" stroke="#f8d6ae" stroke-opacity=".48" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M665 759 C711 727 739 688 750 643"
+        fill="none" stroke="#ffd59c" stroke-opacity=".68" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Soft warm depth behind the glass cubes. -->
+  
+
+  <!-- Corrected cube assembly: positions and proportions follow the supplied reference. -->
+  <!-- The cluster is shifted into the visual center of the ribbon opening. -->
+  <g transform="translate(38 160)" stroke="#fff7ed" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Lower-left cube (drawn behind the upper cube) -->
+    <g opacity=".94">
+      <path d="M418 436 L368 465 L418 493 L467 465 Z" fill="url(#glassTop)" stroke="none"/>
+      <path d="M368 465 L418 493 L418 550 L368 521 Z" fill="url(#glassLeft)" stroke="none"/>
+      <path d="M467 465 L418 493 L418 550 L467 521 Z" fill="url(#glassRight)" stroke="none"/>
+      <path d="M418 436 L368 465 L368 521 L418 550 L467 521 L467 465 Z" fill="none" stroke-width="2.5"/>
+      <path d="M418 436 V550 M368 465 L418 493 L467 465" fill="none" stroke-width="2.25"/>
+    </g>
+
+    <!-- Lower-right cube -->
+    <g opacity=".94">
+      <path d="M583 460 L534 488 L583 517 L632 488 Z" fill="url(#glassTop)" stroke="none"/>
+      <path d="M534 488 L583 517 L583 574 L534 545 Z" fill="url(#glassLeft)" stroke="none"/>
+      <path d="M632 488 L583 517 L583 574 L632 545 Z" fill="url(#glassRight)" stroke="none"/>
+      <path d="M583 460 L534 488 L534 545 L583 574 L632 545 L632 488 Z" fill="none" stroke-width="2.5"/>
+      <path d="M583 460 V574 M534 488 L583 517 L632 488" fill="none" stroke-width="2.25"/>
+    </g>
+
+    <!-- Upper cube: placed in front where the projected shapes approach. -->
+    <g opacity=".97">
+      <path d="M498 329 L441 362 L498 395 L556 362 Z" fill="url(#glassTop)" stroke="none"/>
+      <path d="M441 362 L498 395 L498 461 L441 428 Z" fill="url(#glassLeft)" stroke="none"/>
+      <path d="M556 362 L498 395 L498 461 L556 428 Z" fill="url(#glassRight)" stroke="none"/>
+      <path d="M498 329 L441 362 L441 428 L498 461 L556 428 L556 362 Z" fill="none" stroke-width="2.6"/>
+      <path d="M498 329 V461 M441 362 L498 395 L556 362" fill="none" stroke-width="2.35"/>
+    </g>
   </g>
 </svg>

@@ -66,7 +66,9 @@ class BrandHeader(QtWidgets.QWidget):
                 ink=theme.color("INK_950")))
 
         lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        # 左右 12px 呼吸感：多彩品牌标（brand_product）铺满 20px 图标格后
+        # 直贴面板边框会显得顶死（2026-11 用户反馈），右侧版本胶囊同样受益
+        lay.setContentsMargins(12, 0, 12, 0)
         lay.setSpacing(8)
 
         icon_lbl = QtWidgets.QLabel()

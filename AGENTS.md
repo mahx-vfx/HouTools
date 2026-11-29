@@ -29,7 +29,7 @@ root/
 │   ├── hdrlight/                  # HDR Library：HDR 库浏览 + 缩略图 + 双击赋给灯光
 │   ├── recipelib/                 # Recipe Library：官方 recipes 资产库（网格浏览/标签/收藏/Markdown 文档/拖入网络创建）
 │   ├── package/                   # Package Project：扫描引用（paths 纯逻辑/分类/包名 / collect 扫描/布局/统计/日志 / window 窗口/等待遮罩），按类型归入官方工程目录 + 改相对路径 + zip + package_log.txt
-│   ├── icons/                     # UI 图标（SVG，文件名不含空格；1.5px 线稿 + brand_product.svg）
+│   ├── icons/                     # UI 图标（SVG，文件名不含空格；1.5px 线稿；brand_product.svg = banner 主视觉「漩涡环+三立方」标，唯一多彩品牌标例外）
 │   ├── fonts/                     # 品牌字（DingTalk-JinBuTi.ttf）+ 历史回退（阿里妈妈数黑体/方圆体）
 │   └── tools/                     # 工具入口：<tool_id>.py 暴露 run()
 ├── tests/
@@ -43,7 +43,7 @@ root/
 │   ├── index.html               # About 离线使用手册（品牌 token / 钉钉进步体 woff2 / 真实截图，零外部资源；右栏小节导航由正文 h3[id] 运行时派生）
 │   ├── brand.md                 # 品牌手册（token / 组件 / 图标 / 文案 do&don't / 验收）
 │   ├── assets/                  # hero.jpg（AI 主视觉，换图须重采样亮边 stops + IW/IH）+ donate.png
-│   ├── brand/                   # README 品牌头图（1600×600 位图 + 配套源稿 brand/houtools-banner.svg，改图先改 SVG 再重渲染压缩，换图需 bump README ?v=N）与字标 houtools-wordmark.png（gen_brand_assets.py 生成）
+│   ├── brand/                   # README 品牌头图（1600×600 位图 + 配套源稿 brand/houtools-banner.svg，改图先改 SVG 再重渲染压缩，换图需 bump README ?v=N）+ 字标 houtools-wordmark.png（gen_brand_assets.py 生成）+ 产品标源稿 brand/houtools-logo.svg（2026-11 用户提供，brand_product.svg 的图形源，图标只裁 viewBox）
 │   ├── fonts/                   # DingTalk-JinBuTi.woff2（离线 @font-face）
 │   └── about_shots/             # 窗口截图（4 张离屏生成 + hdr.png 用户精修图固定保留）
 ├── dev-notes/                     # ★ 各功能实现细节与坑表（本文件表格巨行的拆分，改对应模块前必读；不入发行包）

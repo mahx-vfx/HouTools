@@ -101,6 +101,7 @@ OTHER_CONSUMERS = {
     "brand.md": ("README.md", "AGENTS.md"),
     "brand/houtools-banner.png": ("README.md",),
     "brand/houtools-banner.svg": ("AGENTS.md",),
+    "brand/houtools-logo.svg": ("AGENTS.md", "docs/brand.md"),
 }
 
 
