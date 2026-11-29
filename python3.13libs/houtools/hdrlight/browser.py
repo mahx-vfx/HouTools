@@ -890,10 +890,15 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
 
     STYLE_SHEET = qss.window_qss()
 
-    def __init__(self, lib_dir, parent=None, flags=None):
-        if flags is None:
-            flags = QtCore.Qt.Window
-        super().__init__(parent, flags)
+    def __init__(self, lib_dir, parent=None, flags=None, embedded=False):
+        if embedded:
+            # 页面形态：无窗口标志（QStackedWidget 子部件）
+            super().__init__(parent)
+        else:
+            if flags is None:
+                flags = QtCore.Qt.Window
+            super().__init__(parent, flags)
+        self._embedded = bool(embedded)
         self.setObjectName("htWindow")
         self.lib_dir = lib_dir
         apply_window_surface(self)
@@ -914,10 +919,12 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         self._badge = FavoriteBadge()  # 收藏角标（共享组件，见 ui.badge）
         self._placeholder = self._make_placeholder()
 
-        self.setWindowTitle("HDR Library")
-        self.resize(1080, 620)
+        if not embedded:
+            self.setWindowTitle("HDR Library")
+            self.resize(1080, 620)
         self.setStyleSheet(self.STYLE_SHEET)
-        apply_appwindow_flags(self)  # 任务栏常驻（失败静默）
+        if not embedded:
+            apply_appwindow_flags(self)  # 任务栏常驻（失败静默）
         tool_fonts.apply(self)   # 工具统一字体（子树继承）
         # ---- 顶部栏 ----
         self.target_label = QtWidgets.QLabel("灯光: (未选中)")
@@ -935,6 +942,9 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
             self.windowFlags() & QtCore.Qt.WindowStaysOnTopHint))
         self.pin_chk.setToolTip("勾选后窗口始终浮在所有软件之上；"
                                 "取消勾选或手动最小化则恢复正常")
+        if embedded:
+            # 页面没有窗口标志可设，置顶无意义——隐藏（窗口模式保留）
+            self.pin_chk.setVisible(False)
         self.size_slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
         self.size_slider.setRange(64, 256)
         self.size_slider.setValue(int(_SETTINGS.get("thumb_size")))
@@ -1031,6 +1041,12 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         self.progress_widget.setVisible(False)
 
         lay = QtWidgets.QVBoxLayout(self)
+        if self._embedded:
+            # 页面形态加页头与主页视觉融合；窗口模式不加（系统标题栏
+            # 已有工具名，独立弹窗不新增品牌头）
+            from houtools.ui.components import PageHeader
+            lay.addWidget(PageHeader(
+                "HDR Library", "HDR 环境贴图库", "home_hdr.svg"))
         lay.addLayout(top)
         lay.addWidget(self.splitter, 1)
         lay.addWidget(self.progress_widget)
@@ -1073,6 +1089,30 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         # 首次显示即自动扫描（showEvent 经 singleShot 排队，会覆盖本行
         # 占位文案）；无头/未显示环境保留提示
         self.status.setText("点击「刷新」扫描 HDR 库")
+
+        if self._embedded:
+            # 嵌入页面收不到 closeEvent（pane 关闭无否决通道）：销毁时
+            # 兜底做 closeEvent 的无损收尾（automation 同款协议）
+            self.destroyed.connect(self._on_destroyed_embedded)
+
+    def _on_destroyed_embedded(self, *_args):
+        """页面销毁（关 pane / 关主窗）兜底：存设置、停定时器、摘选中
+        回调、请求中断后台线程（不等待——线程无 parent，跑完自灭）。"""
+        try:
+            _SETTINGS.set("thumb_size", int(self.size_slider.value()))
+        except RuntimeError:
+            return
+        self._size_timer.stop()
+        self._icon_timer.stop()
+        self._unregister_selection_callback()
+        thread = self._thread
+        if thread is not None:
+            try:
+                if thread.isRunning():
+                    thread.resume()  # 暂停中的线程必须先唤醒才能响应中断
+                    thread.requestInterruption()
+            except RuntimeError:
+                pass
 
     # ---------------- 数据加载 ----------------
 
@@ -1795,6 +1835,16 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
 # --------------------------------------------------------------------------
 # 入口（tools.hdr_library.run 调用）
 # --------------------------------------------------------------------------
+
+def create_page_widget(parent=None):
+    """创建嵌入形态页面（HouTools Home 控制台路由入口）。
+
+    与独立窗口共用同一个类：embedded=True 剥离窗口壳（无窗口标志/
+    任务栏/置顶 pin），生命周期兜底走 destroyed 信号。页面实例与
+    窗口实例互不登记、状态不互通（双入口并存，2026-11 用户拍板）。
+    """
+    return _HdrLibraryWindow(get_lib_dir(), parent, embedded=True)
+
 
 def show_hdr_library():
     """打开（或置前）HDR 库窗口（window_manager 单例登记）。"""

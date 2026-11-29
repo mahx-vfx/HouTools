@@ -135,6 +135,60 @@ class BrandHeader(QtWidgets.QWidget):
         painter.end()
 
 
+class PageHeader(QtWidgets.QFrame):
+    """工具页面页头：图标瓷片 + 工具名 + 副标题（嵌入式页面专用）。
+
+    只在 Python Panel 页面形态使用（与主页视觉融合）；独立窗口不加
+    ——系统标题栏已有工具名，且约定独立弹窗不新增品牌头。样式内联、
+    全部取自 theme token。
+    """
+
+    def __init__(self, title, subtitle, icon_name=None, parent=None):
+        super().__init__(parent)
+        self.setObjectName("htPageHeader")
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(
+            "QFrame#htPageHeader {{ background: transparent; }}"
+            "QFrame#htPageIconTile {{ background: {ink}; "
+            "  border: 1px solid {line}; border-radius: 10px; }}"
+            "QLabel#htPageHeaderTitle {{ color: {text}; font-size: 15px; "
+            "  font-weight: 600; background: transparent; }}"
+            "QLabel#htPageHeaderSub {{ color: {text3}; font-size: 11px; "
+            "  background: transparent; }}".format(
+                ink=theme.color("INK_850"), line=theme.color("LINE"),
+                text=theme.color("TEXT"), text3=theme.color("TEXT_3")))
+
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(4, 0, 4, 2)
+        lay.setSpacing(12)
+
+        tile = QtWidgets.QFrame()
+        tile.setObjectName("htPageIconTile")
+        tile.setFixedSize(40, 40)
+        tile_lay = QtWidgets.QVBoxLayout(tile)
+        tile_lay.setContentsMargins(0, 0, 0, 0)
+        icon_lbl = QtWidgets.QLabel()
+        icon_lbl.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        if icon_name:
+            pm = _pixmap(icon_name, 22)
+            if pm is not None:
+                icon_lbl.setPixmap(pm)
+        tile_lay.addWidget(icon_lbl, 0, QtCore.Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(tile, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+
+        text_col = QtWidgets.QVBoxLayout()
+        text_col.setSpacing(2)
+        title_lbl = QtWidgets.QLabel(title)
+        title_lbl.setObjectName("htPageHeaderTitle")
+        fonts.apply_role(title_lbl, fonts.ROLE_UI)
+        text_col.addWidget(title_lbl)
+        sub_lbl = QtWidgets.QLabel(subtitle)
+        sub_lbl.setObjectName("htPageHeaderSub")
+        fonts.apply_role(sub_lbl, fonts.ROLE_UI)
+        text_col.addWidget(sub_lbl)
+        lay.addLayout(text_col, 1)
+
+
 class SectionHeader(QtWidgets.QWidget):
     """区块标题：13/600 + 可选 2px 品牌橙左条 + 底部 1px LINE。"""
 

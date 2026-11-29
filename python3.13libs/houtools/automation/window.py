@@ -492,15 +492,50 @@ def _iter_live_panels():
     return [widget for _, widget in alive]
 
 
+def find_live_panel():
+    """返回本会话存活的 AutomationWindow 实例；无则 None。
+
+    主页控制台用于单实例判定：已有实例时激活复用、不再往页面栈里嵌
+    第二份（2026-11 用户拍板的全局单实例不双开）。
+    """
+    panels = _iter_live_panels()
+    return panels[0] if panels else None
+
+
+def activate_existing():
+    """前置激活已存在的本工具面板；无实例/无头/激活失败返回 False。
+
+    主页控制台复用已有实例时调用（``_open_automation``）。**只有确认
+    用户能立刻看到面板才返回 True**——实例不可见且三条激活通道全部
+    落空（如残留浮动面板刚被回收、实例藏在不可达位置）时返回 False，
+    调用方须回落嵌入页面、不得弹「已定位」的提示。异常静默返回 False。
+    """
+    try:
+        import hou
+        desktop = hou.ui.curDesktop()
+    except Exception:
+        return False
+    return _activate_existing_panel(desktop)
+
+
 def _activate_existing_panel(desktop) -> bool:
     """前置激活已存在的本工具面板；回收隐藏残留。返回是否发生了激活。
 
-    两条通道:
+    返回 True 才代表用户能立刻看到面板（调用方据此提示/回落）。激活走
+    三条通道,隐藏残留一律回收:
       1. Qt 注册表 —— 本会话经 create_panel_widget 创建的实例,浮动的
-         和停靠的都算,不依赖任何 HOM 枚举;
-      2. HOM 接口名扫描 —— 兜底热重载后注册表为空的情况,按浮动面板里
+         和停靠的都算,不依赖任何 HOM 枚举;只认可见实例(isVisible),
+         不可见实例交给通道 2/3;
+      2. HOM 浮动面板扫描 —— 兜底热重载后注册表为空的情况,按浮动面板里
          PythonPanel tab 的 activeInterface 名字认领;Qt 窗口包装失败时
-         宁可不动作也绝不误关。隐藏的残留面板(关闭后仍挂桌面)在此回收。
+         宁可不动作也绝不误关;**抬前 ≠ 看得到**:多页签浮动面板里本工具
+         页签可能不是当前页(2026-11 主页定位实测踩过),抬前的同时
+         setIsCurrentTab 把页签切过来;
+      3. 停靠页签激活 —— 浮动面板被拖进布局后切换到了其他页签,实例
+         隐藏且不在浮动面板列表里(Desktop.paneTabs 只含停靠页签,
+         FloatingPanel 不从 Desktop 派生):按接口名扫停靠页签,
+         setIsCurrentTab 激活,并经注册表验活(激活后实例可见才算数,
+         防已回收残留的失效页签虚报成功)。
     """
     import hou  # Houdini-only(paneTabType 枚举);按约定放函数内,保证无头可导入
 
@@ -547,10 +582,37 @@ def _activate_existing_panel(desktop) -> bool:
                                 "an Automation instance is running")
                 else:
                     fp.close()  # 重复的浮动实例
+                    continue
+                # 抬前的同时把本工具页签切为所在浮动面板的当前页
+                if not tab.isCurrentTab():
+                    tab.setIsCurrentTab()
             else:
                 fp.close()  # 关闭后仍挂桌面的隐藏残留
         except RuntimeError:
             continue
+
+    if not activated:
+        # 停靠页签通道:实例藏在某个 pane 的非当前页签里(Qt 循环的
+        # isVisible 过滤够不着它,浮动面板循环也扫不到)。激活后经注册
+        # 表验活——已回收残留的页签对象可能尚未失效,不能只信
+        # setIsCurrentTab 的返回
+        for tab in desktop.paneTabs():
+            try:
+                if tab.type() != hou.paneTabType.PythonPanel:
+                    continue
+                iface = tab.activeInterface()
+                if iface is None or iface.name() != INTERFACE_NAME:
+                    continue
+                if tab.isCurrentTab():
+                    continue
+                tab.setIsCurrentTab()
+                widgets = _iter_live_panels()
+                if widgets and not any(w.isVisible() for w in widgets):
+                    continue  # 激活后实例仍不可见：虚命中，试下一个页签
+                activated = True
+                break
+            except RuntimeError:
+                continue
 
     return activated
 

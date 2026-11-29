@@ -1144,16 +1144,35 @@ def show_video_to_sequence_window():
     )
 
 
-class _VideoToSequenceWindow(QDialog):
-    """视频转序列图主窗口"""
+def create_page_widget(parent=None):
+    """创建嵌入形态页面（HouTools Home 控制台路由入口）。
 
-    def __init__(self, parent=None):
-        super().__init__(parent, Qt.Window)
+    与独立窗口共用同一个类：embedded=True 剥离窗口壳（无窗口标志/
+    任务栏/固定高度），生命周期兜底走 destroyed 信号（pane 子部件
+    收不到 closeEvent）。页面实例与窗口实例互不登记、状态不互通。
+    """
+    return _VideoToSequenceWindow(parent, embedded=True)
+
+
+class _VideoToSequenceWindow(QWidget):
+    """视频转序列图主窗口（窗口模式）/ 工具页（embedded=True 页面模式）"""
+
+    def __init__(self, parent=None, embedded=False):
+        if embedded:
+            # 页面形态：无窗口标志（QStackedWidget 子部件）
+            super().__init__(parent)
+        else:
+            super().__init__(parent, Qt.Window)
+        self._embedded = bool(embedded)
         self.setObjectName("htWindow")
         apply_window_surface(self)
-        self.setWindowTitle("Video to Sequence")
-        self.setMinimumSize(500, 560)
-        self.resize(540, 600)
+        if not embedded:
+            self.setWindowTitle("Video to Sequence")
+            self.setMinimumSize(500, 560)
+            self.resize(540, 600)
+        else:
+            # 面板可窄于窗口默认值；只设下限防控件挤压不可用
+            self.setMinimumSize(360, 320)
         # 点空白取消焦点：Qt 只在点击「可聚焦」控件时转移焦点，纯 QWidget
         # 容器是 NoFocus，点它上面什么都不会发生——输入框会一直保持焦点
         # （2026-11 用户反馈：只有下方空白点了不取消）。窗口与各分组框显式
@@ -1187,11 +1206,29 @@ class _VideoToSequenceWindow(QDialog):
         self._status_label.setSizePolicy(_sp)
         # 高度钉死在内容实际需要值：布局尾部只有 stretch，竖向拉高只会
         # 露出无意义空白（2026-11 用户反馈，禁下拉）；宽度仍可调（长路径
-        # 输入框受益）
-        self.setFixedHeight(self.sizeHint().height())
-        self._apply_window_flags()
+        # 输入框受益）。页面模式不钉高度（面板给定），也不调任务栏
+        if not self._embedded:
+            self.setFixedHeight(self.sizeHint().height())
+            self._apply_window_flags()
+        else:
+            # 嵌入页面收不到 closeEvent（pane 关闭无否决通道）：销毁时
+            # 兜底取消在途 worker（automation 同款协议）。worker 引用在
+            # 模块级 _LIVE_WORKERS，这里只请求取消、不等待
+            self.destroyed.connect(self._on_destroyed_embedded)
         # 整窗接收视频文件拖放（视频源分组框也单独支持，子控件未命中时兜底）
         self.setAcceptDrops(True)
+
+    def _on_destroyed_embedded(self, *_args):
+        """页面销毁（关 pane / 关主窗）兜底：取消在途探测/提取线程。"""
+        try:
+            if self._probe_worker is not None:
+                self._probe_worker.cancel()
+                self._retire_worker(self._probe_worker)
+            if self._extract_worker is not None:
+                self._extract_worker.cancel()
+                self._retire_worker(self._extract_worker)
+        except RuntimeError:
+            pass
 
     # ── Window flags (Windows) ───────────────────────────────────────
 
@@ -1207,6 +1244,13 @@ class _VideoToSequenceWindow(QDialog):
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
+
+        if self._embedded:
+            # 页面形态加页头与主页视觉融合；窗口模式不加（系统标题栏
+            # 已有工具名，独立弹窗不新增品牌头）
+            from houtools.ui.components import PageHeader
+            main_layout.addWidget(PageHeader(
+                "Video to Sequence", "视频转序列图", "home_media.svg"))
 
         self._build_source_section(main_layout)
         self._build_info_section(main_layout)

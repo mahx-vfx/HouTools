@@ -26,7 +26,7 @@ import os
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QHBoxLayout, QKeySequenceEdit, QLabel,
+    QDialogButtonBox, QHBoxLayout, QKeySequenceEdit, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QPushButton, QStackedWidget,
     QVBoxLayout, QTableWidget, QTableWidgetItem, QAbstractItemView,
     QFileDialog, QWidget,
@@ -62,9 +62,12 @@ def run():
                                lambda: _HouToolsSettingsDialog(parent))
 
 
-class _HouToolsSettingsDialog(QDialog):
+class _HouToolsSettingsDialog(QWidget):
     """设置面板：左分类列表 + 右内容页（与 Recipe Library 设置同构）。
 
+    窗口模式（菜单入口）/ 页面模式（embedded=True，HouTools Home 控制台
+    路由入口）共用同一个类：页面模式去掉底部关闭按钮盒并加页头——页面
+    由 Houdini 面板托管、没有「关闭」语义。
     三类：配置目录 / 快捷键 / Automation。快捷键区按 hotkeys.ASSIGNABLE
     登记表渲染，新增可改键无需改本窗口；Automation 页的 dw_exe_path 与
     apps 共用 app_settings 的 JsonStore，两个保存入口各写自己的脏键。
@@ -73,13 +76,19 @@ class _HouToolsSettingsDialog(QDialog):
 
     _PAGES = ("配置目录", "快捷键", "Automation")
 
-    def __init__(self, parent=None):
-        super().__init__(parent, Qt.Window)
+    def __init__(self, parent=None, embedded=False):
+        if embedded:
+            # 页面形态：无窗口标志（QStackedWidget 子部件）
+            super().__init__(parent)
+        else:
+            super().__init__(parent, Qt.Window)
+        self._embedded = bool(embedded)
         self.setObjectName("htWindow")
         apply_window_surface(self)
-        self.setWindowTitle("HouTools Settings")
-        self.setMinimumWidth(640)
-        self.resize(720, 460)
+        if not embedded:
+            self.setWindowTitle("HouTools Settings")
+            self.setMinimumWidth(640)
+            self.resize(720, 460)
         self.setStyleSheet(qss.dialog_qss(qss.table_qss()))
 
         # ---- 左分类列表 + 右内容页（照 recipelib._SettingsDialog） ----
@@ -109,16 +118,23 @@ class _HouToolsSettingsDialog(QDialog):
             "color: {}; font-size: 11px; background: transparent;".format(
                 theme.color("TEXT_3")))
 
-        bbox = QDialogButtonBox(QDialogButtonBox.Close)
-        bbox.rejected.connect(self.reject)
-
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 16, 16, 16)
         lay.setSpacing(10)
+        if self._embedded:
+            # 页面形态加页头与主页视觉融合；窗口模式不加（系统标题栏
+            # 已有工具名，独立弹窗不新增品牌头）
+            from houtools.ui.components import PageHeader
+            lay.addWidget(PageHeader(
+                "HouTools Settings", "快捷键与应用级配置", "home_settings.svg"))
         lay.addLayout(body, 1)
         lay.addWidget(self._hint)
-        lay.addWidget(bbox)
-        localize_buttons(self)   # Close → 关闭（须在按钮盒挂进布局之后）
+        if not self._embedded:
+            bbox = QDialogButtonBox(QDialogButtonBox.Close)
+            # QWidget 没有 reject：关闭按钮直接关窗口
+            bbox.rejected.connect(self.close)
+            lay.addWidget(bbox)
+            localize_buttons(self)   # Close → 关闭（须在按钮盒挂进布局之后）
         self.cats.setCurrentRow(0)
         tool_fonts.apply(self)   # 工具统一字体（子树继承 + ChildAdded 兜底）
 
@@ -428,3 +444,13 @@ class _HouToolsSettingsDialog(QDialog):
             return
         self._load_apps_table()
         self._set_hint("已恢复出厂默认。")
+
+
+def create_page_widget(parent=None):
+    """创建嵌入形态页面（HouTools Home 控制台路由入口）。
+
+    与独立窗口共用同一个类：embedded=True 剥离窗口壳（无窗口标志/
+    关闭按钮盒），页面实例与窗口实例互不登记、状态不互通（双入口
+    并存，2026-11 用户拍板）。
+    """
+    return _HouToolsSettingsDialog(parent, embedded=True)

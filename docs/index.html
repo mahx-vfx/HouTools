@@ -885,7 +885,7 @@ body.ds{ font-size:15px; }
     <div class="ds-side-t">工具目录</div>
     <nav>
 <div class="tree-group"><div class="tree-gt">工具</div>
-<a href="#home" data-k="home 工具图谱 主页 home"><span class="tree-dot"></span><span class="tree-lb"><b>Home</b><em>工具图谱主页</em></span></a>
+<a href="#home" data-k="home 工具图谱 主页 home 控制台"><span class="tree-dot"></span><span class="tree-lb"><b>Home</b><em>控制台主页</em></span></a>
 <a href="#automation" data-k="automation 自动化批处理 automation"><span class="tree-dot"></span><span class="tree-lb"><b>Automation</b><em>自动化批处理</em></span></a>
 <a href="#paste-as-object-merge" data-k="paste as object merge 粘贴为 Object Merge paste-as-object-merge"><span class="tree-dot"></span><span class="tree-lb"><b>Paste as Object Merge</b><em>粘贴为 Object Merge</em></span></a>
 <a href="#copy-output-path" data-k="copy output path 复制输出路径 copy-output-path"><span class="tree-dot"></span><span class="tree-lb"><b>Copy Output Path</b><em>复制输出路径</em></span></a>
@@ -921,7 +921,7 @@ body.ds{ font-size:15px; }
   <div class="car-track">
 
     <a class="slide" href="#home">
-      <img src="about_shots/home.png" alt="Home 界面截图:工具图谱卡片与节点快捷操作">
+      <img src="about_shots/home.png" alt="Home 界面截图:侧边栏导航控制台与工具图谱卡片">
       <div class="slide-cap"><strong>Home</strong><span>工具图谱:搜索、分类与一键打开</span></div>
     </a>
 
@@ -1243,18 +1243,22 @@ body.ds{ font-size:15px; }
     </div>
 
 <section id="home" class="ds-sec">
-  <h2>Home<span class="zh">工具图谱主页</span><a class="h2-anchor" href="#home" aria-label="链接到此节">#</a></h2>
-  <div class="ds-sec-body"><p class="entry">入口:面板栏 <code>+</code>(New Pane Tab Type)菜单底部的 <code>HouTools Home</code>(也可在面板标签下拉菜单里找)——在当前面板嵌入主页标签页,可拖拽停靠、随布局保存</p>
-  <p>把插件工具收进一个按工作场景组织的入口页:搜索、分类筛选、点卡片即打开对应工具;面板本身是 Houdini 托管的 Python Panel,可拖进任意面板布局长期停靠。</p>
-  <h3 id="home-h3-0">工具卡片<a class="h3-anchor" href="#home-h3-0" aria-label="链接到此小节">#</a></h3>
+  <h2>Home<span class="zh">控制台主页</span><a class="h2-anchor" href="#home" aria-label="链接到此节">#</a></h2>
+  <div class="ds-sec-body"><p class="entry">入口:面板栏 <code>+</code>(New Pane Tab Type)菜单底部的 <code>HouTools Home</code>(也可在面板标签下拉菜单里找)——在当前面板嵌入控制台标签页,可拖拽停靠、随布局保存</p>
+  <p>左侧边栏导航 + 右侧工具图谱的控制台:点卡片或侧栏项,工具<strong>在当前面板内</strong>切入自己的页面(不是弹窗);侧栏「总览」随时返回主页。</p>
+  <h3 id="home-h3-0">导航与工具卡片<a class="h3-anchor" href="#home-h3-0" aria-label="链接到此小节">#</a></h3>
   <ul>
-    <li><strong>一键打开</strong> — Automation / HDR Library / Recipe Library / Package Project / Video to Sequence / HouTools Settings / 使用手册,点击卡片即打开对应窗口或面板。</li>
+    <li><strong>侧边栏导航</strong> — 按分类分组列出 6 个工具(Automation / HDR Library / Recipe Library / Package Project / Video to Sequence / HouTools Settings),底部显示环境状态;顶栏「‹」可把侧栏收成图标列。</li>
+    <li><strong>页面跳转</strong> — 点卡片或侧栏项,工具在当前面板内进入自己的页面;页面带与主页同语言的页头,随时从侧栏「总览」返回;使用手册保持浏览器打开。</li>
+    <li><strong>最近使用</strong> — 侧栏记录最近打开过的 4 个工具,点击直达。</li>
     <li><strong>搜索与分类</strong> — 顶部搜索框按名称/副标题/标签过滤;分类胶囊在 全部 / 自动化 / 资源库 / 工程 / 媒体 / 系统 之间切换,并实时显示命中数量。</li>
     <li><strong>节点快捷操作</strong> — 列出网络编辑器 / 节点右键里的操作与键位(Paste as Object Merge、Copy Output Path、Capture Viewport 等),主页只做提示,不替代节点上下文。</li>
-    <li><strong>环境信息</strong> — 页脚显示当前 Houdini 版本、工程路径与 Python 版本。</li>
+    <li><strong>环境信息</strong> — hero 状态条显示当前 Houdini 版本、工程路径与 Python 版本,并提供「打开使用手册」。</li>
   </ul>
-  <h3 id="home-h3-1">嵌入方式<a class="h3-anchor" href="#home-h3-1" aria-label="链接到此小节">#</a></h3>
+  <h3 id="home-h3-1">双入口与嵌入方式<a class="h3-anchor" href="#home-h3-1" aria-label="链接到此小节">#</a></h3>
   <ul>
+    <li><strong>双入口并存</strong> — 主页页面之外,顶部菜单 <code>HouTools → …</code> 仍打开独立窗口(HDR/Recipe 的「全局置顶」等窗口能力保留);两个入口是独立实例,状态不互通。</li>
+    <li><strong>Automation 单实例</strong> — 主页点 Automation 时,若已有面板(停靠/浮动)就只激活定位、不重复开;没有才嵌入主页页面。</li>
     <li>主页不是弹出窗口:在面板栏点 <code>+</code>,在菜单底部选 <code>HouTools Home</code>,主页就嵌进当前面板成为标签页;标签下拉菜单(Toolbar Menu)里也有同名项。</li>
     <li>标签可拖到任意布局停靠、随桌面布局一起保存;界面定义随插件包加载,菜单提示让它出现在上述两个菜单里(若你自建过 Python Panel 菜单定义,需要在那个定义里手动加入本界面)。</li>
   </ul>

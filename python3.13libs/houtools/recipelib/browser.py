@@ -1191,16 +1191,23 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
 
     STYLE_SHEET = qss.window_qss(_EXTRA_QSS)
 
-    def __init__(self, parent=None, flags=None):
-        if flags is None:
-            flags = QtCore.Qt.Window
-        super().__init__(parent, flags)
+    def __init__(self, parent=None, flags=None, embedded=False):
+        if embedded:
+            # 页面形态：无窗口标志（QStackedWidget 子部件）
+            super().__init__(parent)
+        else:
+            if flags is None:
+                flags = QtCore.Qt.Window
+            super().__init__(parent, flags)
+        self._embedded = bool(embedded)
         self.setObjectName("htWindow")
-        self.setWindowTitle("Recipe Library")
+        if not embedded:
+            self.setWindowTitle("Recipe Library")
         apply_window_surface(self)
-        self.resize(1240, 680)
         self.setStyleSheet(self.STYLE_SHEET)
-        apply_appwindow_flags(self)
+        if not embedded:
+            self.resize(1240, 680)
+            apply_appwindow_flags(self)
         tool_fonts.apply(self)   # 工具统一字体（子树继承，delegate 度量随之）
 
         self._recipes = []          # 全量 RecipeInfo（store.list_recipes）
@@ -1240,6 +1247,9 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         self.search.setContextMenuPolicy(QtCore.Qt.NoContextMenu)
         self.pin_chk = QtWidgets.QCheckBox("全局置顶")
         self.pin_chk.setChecked(bool(_UI_SETTINGS.get("pin_on_top")))
+        if embedded:
+            # 页面没有窗口标志可设，置顶无意义——隐藏（窗口模式保留）
+            self.pin_chk.setVisible(False)
         self.size_slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
         self.size_slider.setRange(64, 256)
         self.size_slider.setValue(int(_UI_SETTINGS.get("grid_size")))
@@ -1568,6 +1578,12 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         self.splitter.setSizes([190, 740, 300])
 
         lay = QtWidgets.QVBoxLayout(self)
+        if self._embedded:
+            # 页面形态加页头与主页视觉融合；窗口模式不加（系统标题栏
+            # 已有工具名，独立弹窗不新增品牌头）
+            from houtools.ui.components import PageHeader
+            lay.addWidget(PageHeader(
+                "Recipe Library", "节点配方与代码资产", "home_recipe.svg"))
         lay.addLayout(top)
         lay.addWidget(self.splitter, 1)
 
@@ -1595,6 +1611,40 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         # 实测），表现为"预览显示第一卡但卡片无高亮"；侧栏在 rebuild
         # 时已静默 setCurrentItem（KEY_ALL），焦点落上去零副作用
         self.sidebar.setFocus()
+
+        if self._embedded:
+            # 嵌入页面收不到 closeEvent（pane 关闭无否决通道）：销毁时
+            # 兜底做 closeEvent 的尽力收尾（automation 同款协议）
+            self.destroyed.connect(self._on_destroyed_embedded)
+
+    def _on_destroyed_embedded(self, *_args):
+        """页面销毁（关 pane / 关主窗）兜底：尽力收尾，不弹任何确认。
+
+        文档编辑器未保存的草稿会随页面销毁丢失——切回主页不销毁页面、
+        草稿保留；只有关闭整个 pane 才走到这里（automation 同款边界）。
+        """
+        try:
+            _UI_SETTINGS.set("grid_size", int(self.size_slider.value()))
+        except RuntimeError:
+            return
+        if self._doc_dialog is not None:
+            try:
+                self._doc_dialog.close()
+                self._doc_dialog.deleteLater()
+            except RuntimeError as exc:
+                log.debug("destroyed-time close doc dialog failed: %s", exc)
+            self._doc_dialog = None
+        media = MediaDialog._current()
+        if media is not None:
+            try:
+                media.close()
+                media.deleteLater()
+            except RuntimeError as exc:
+                log.debug("destroyed-time close media dialog failed: %s", exc)
+        self._stop_preview_movie()
+        if self._drag_state is not None:
+            self._teardown_drag()
+        self._teardown_snip_overlay()
 
     # ---------------- 数据加载与过滤 ----------------
 
@@ -3886,6 +3936,16 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
 # --------------------------------------------------------------------------
 # 入口（tools.recipe_library.run 调用）
 # --------------------------------------------------------------------------
+
+def create_page_widget(parent=None):
+    """创建嵌入形态页面（HouTools Home 控制台路由入口）。
+
+    与独立窗口共用同一个类：embedded=True 剥离窗口壳（无窗口标志/
+    任务栏/置顶 pin），生命周期兜底走 destroyed 信号。页面实例与
+    窗口实例互不登记、状态不互通（双入口并存，2026-11 用户拍板）。
+    """
+    return _RecipeLibraryWindow(parent, embedded=True)
+
 
 def show_recipe_library():
     """打开（或置前）Recipe Library 窗口（window_manager 单例登记）。"""

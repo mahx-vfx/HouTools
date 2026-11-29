@@ -63,7 +63,7 @@ Houdini 生效。当前生效位置可随时在 `HouTools → HouTools Settings.
 
 | 工具 | 菜单项 / 键位 | 说明 |
 |------|--------|------|
-| Home | 面板栏 `+`（New Pane Tab Type）菜单底部的 `HouTools Home`（嵌入标签页） | 工具图谱主页：按工作场景组织的工具卡片（Automation / HDR / Recipe / Package / Video / Settings / 使用手册），搜索框 + 分类胶囊过滤，点卡片即打开对应窗口；节点快捷操作区列出网络编辑器/右键操作与键位（只做提示）；浮动面板单实例，也可作为 `HouTools Home` Python Panel 标签停靠进任意布局 |
+| Home | 面板栏 `+`（New Pane Tab Type）菜单底部的 `HouTools Home`（嵌入标签页） | 控制台主页：左侧边栏导航（总览 + 按分类分组的 6 个工具 + 最近使用 + 环境状态，可手动收成图标列），右侧工具图谱卡片（Automation / HDR / Recipe / Package / Video / Settings / 使用手册），搜索框 + 分类胶囊过滤；**点卡片在当前面板内切入工具页**，侧栏「总览」随时返回；节点快捷操作区列出网络编辑器/右键操作与键位（只做提示）；也可作为 `HouTools Home` Python Panel 标签停靠进任意布局 |
 | Automation | `HouTools → Automation`（Python Panel） | 自动化批处理：节点按钮点击 / Flipbook 拍屏 / HomeAssistant Webhook / 打开DW / 跨应用执行（用指定版本 Houdini 打开别的工程跑它的配置，多个工程可排队顺序执行；版本在 `Documents/HouTools/settings/Automation_Config.json` 的 `apps` 键自定义） |
 | 重置视口相机 | `HouTools → Reset Viewport Camera`（主菜单与网络编辑器菜单，均置顶） | 修复 H22 偶发 bug：三维视口的相机下拉列表丢失。临时选中 `/obj` 子树全部相机触发视口重绘（列表随之重建），随后两拍自动还原：先恢复原选区，再把因"跟随选择"跳走层级的网络编辑器送回原处——等效于手动在视口里点选一下相机，选区不留痕、不改参数；场景无相机时黄色提示 |
 | 粘贴为 Object Merge | 网络编辑器 `HouTools` 菜单 / `Ctrl+Shift+V` | 复制节点后，按"目标上下文 × 源类别"在鼠标位置粘贴引用节点；键位在 `HouTools → HouTools Settings...` 修改 |
@@ -82,11 +82,13 @@ Houdini 生效。当前生效位置可随时在 `HouTools → HouTools Settings.
 
 ### Home
 
-- 入口：Houdini 面板栏的 `+`（**New Pane Tab Type**）菜单底部的 **HouTools Home**，以及面板标签下拉菜单（Toolbar Menu）里的同名项——点它就在当前面板嵌入一个主页标签页（不是菜单弹窗）；标签可拖到任意布局停靠、随布局保存。界面定义随包放在 `python_panels/`（在 `$HOUDINI_PATH` 上，启动自动加载），文件内的 `includeInPaneTabMenu` / `includeInToolbarMenu` 菜单提示负责让它出现在这两个菜单里。
-- 卡片：点卡片打开对应工具（Automation / HDR Library / Recipe Library / Package Project / Video to Sequence / HouTools Settings / 使用手册）。
-- 搜索与分类：搜索框按名称/副标题/标签过滤（多词 AND）；分类胶囊切换 全部 / 自动化 / 资源库 / 工程 / 媒体 / 系统，右侧实时显示命中数量。
+- 入口：Houdini 面板栏的 `+`（**New Pane Tab Type**）菜单底部的 **HouTools Home**，以及面板标签下拉菜单（Toolbar Menu）里的同名项——点它就在当前面板嵌入一个控制台标签页（不是菜单弹窗）；标签可拖到任意布局停靠、随布局保存。界面定义随包放在 `python_panels/`（在 `$HOUDINI_PATH` 上，启动自动加载），文件内的 `includeInPaneTabMenu` / `includeInToolbarMenu` 菜单提示负责让它出现在这两个菜单里。
+- 控制台导航（2026-11 改版）：左侧边栏按分类分组列出 6 个工具（Automation / HDR Library / Recipe Library / Package Project / Video to Sequence / HouTools Settings）+ **最近使用**（最多 4 条，随打开自动记录）+ 底部环境状态行；顶栏「‹」可把侧栏收成图标列。
+- 页面跳转：点卡片或侧栏项，工具**在当前面板内**切入自己的页面（不是弹窗），页面带与主页同语言的页头；侧栏「总览」随时返回主页。使用手册保持浏览器打开。
+- **双入口并存**：顶部菜单 `HouTools → …` 仍打开独立窗口（HDR/Recipe 的「全局置顶」等窗口能力保留），与主页页面是两个独立实例、状态不互通。Automation 全局单实例：主页点它时若已有面板（停靠/浮动）就只激活定位、不重复开。
+- 卡片：工具图谱卡片（Automation / HDR Library / Recipe Library / Package Project / Video to Sequence / HouTools Settings / 使用手册），搜索框按名称/副标题/标签过滤（多词 AND）；分类胶囊切换 全部 / 自动化 / 资源库 / 工程 / 媒体 / 系统，右侧实时显示命中数量。
 - 节点快捷操作：列出网络编辑器 / 节点右键里的操作与键位（Paste as Object Merge、Copy Output Path、Capture Viewport、File Cache 转绝对、Paste Bounding Box、Paste Center）——主页只做提示，不替代节点上下文。
-- 页脚：当前 Houdini 版本 / 工程路径 / Python 版本，以及「打开使用手册」。
+- 环境信息：hero 状态条（当前 Houdini 版本 / 工程路径 / Python 版本 + 「打开使用手册」）+ 侧栏底部状态行。
 
 ### Automation
 
@@ -449,7 +451,7 @@ HouTools/
 │       ├── ui/                    # theme / qss / components / fonts / qtcompat + window_manager / taskbar
 │       │                          # + dialogs / notify / reveal / networknav / sidebar / badge / status_flash
 │       ├── automation/            # Automation（任务类型/持久化/执行引擎/路径跟随/样式/窗口 + 应用级设置 JsonStore/跨应用执行逻辑/子实例启动脚本）
-│       ├── home/                  # Home 主页（工具图谱卡片/搜索分类/节点快捷提示，Python Panel 界面）
+│       ├── home/                  # Home 控制台主页（侧边栏导航 + 工具页面路由 + 工具图谱卡片，Python Panel 界面）
 │       ├── dragdrop.py            # 外部拖放导入 .abc / .fbx / .usd*
 │       ├── videoseq/              # 视频转序列图（ffmpeg 查找 + 窗口）
 │       ├── hdrlight/              # HDR Library（HDR 库浏览 + 缩略图 + 灯光赋值）

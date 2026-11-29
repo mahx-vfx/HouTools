@@ -3155,32 +3155,188 @@ def main():
     vs_win.deleteLater()
     print("VideoseqWindow instantiation OK")
 
-    # Home 主页（Python Panel 界面）：卡片网格 + 搜索/分类过滤。
-    # 纯 UI 断言，不点卡片（会 import 工具 run()，无 hou 不跑）
+    # Home 控制台（Python Panel 界面）：侧边栏导航 + 页面栈路由 +
+    # 卡片网格搜索/分类过滤。纯 UI 断言，about 卡不真点（浏览器）。
+    from unittest import mock
+
+    from PySide6.QtWidgets import QDialogButtonBox as _DBox, QWidget as _QW
+
+    from houtools.home.window import HOME_KEY as _home_key
     from houtools.home.window import HomeWindow as _HomeWindow
     home_win = _HomeWindow()
     home_win.resize(900, 640)
     home_win.show()
     app.processEvents()
-    assert len(home_win._grid._cards) == 7, "Home 应登记 7 张工具卡"
-    assert home_win._count_lbl.text() == "7 / 7 个工具"
-    home_win._on_search("video")
+    assert len(home_win._home_page._grid._cards) == 7, "Home 应登记 7 张工具卡"
+    assert home_win._home_page._count_lbl.text() == "7 / 7 个工具"
+    home_win._home_page._on_search("video")
     app.processEvents()
-    assert home_win._count_lbl.text() == "1 / 7 个工具"
-    home_win._on_category("资源库")
+    assert home_win._home_page._count_lbl.text() == "1 / 7 个工具"
+    home_win._home_page._on_category("资源库")
     app.processEvents()
-    assert home_win._count_lbl.text() == "0 / 7 个工具"
-    assert home_win._empty.isVisible(), "无结果时应显示空状态"
-    home_win._on_category("全部")
-    home_win._on_search("")
+    assert home_win._home_page._count_lbl.text() == "0 / 7 个工具"
+    assert home_win._home_page._empty.isVisible(), "无结果时应显示空状态"
+    home_win._home_page._on_category("全部")
+    home_win._home_page._on_search("")
     app.processEvents()
-    assert home_win._count_lbl.text() == "7 / 7 个工具"
-    assert not home_win._empty.isVisible()
+    assert home_win._home_page._count_lbl.text() == "7 / 7 个工具"
+    assert not home_win._home_page._empty.isVisible()
+
+    # ---- 侧边栏结构：总览 + 6 个可嵌入工具（about 不进侧栏）
+    side_keys = [i.key for i in home_win._sidebar._items]
+    assert side_keys[0] == _home_key and len(side_keys) == 7, \
+        "侧栏应为 总览 + 6 个可嵌入工具"
+    assert "about_houtools" not in side_keys
+    assert home_win._sidebar._items[0].property("active"), "初始激活总览"
+    assert home_win._stack.currentWidget() is home_win._home_page
+
+    # ---- 侧栏收起/展开（手动收成图标列）
+    home_win._toggle_sidebar()
+    app.processEvents()
+    assert home_win._collapsed and home_win._sidebar.width() == 44
+    assert not home_win._sidebar._items[0]._label.isVisible()
+    home_win._toggle_sidebar()
+    app.processEvents()
+    assert not home_win._collapsed
+    assert home_win._sidebar._items[0]._label.isVisible()
+
+    # ---- 路由：真实页面工厂懒加载进 stack（无头可实例化）
+    home_win.navigate("video_to_sequence")
+    app.processEvents()
+    assert home_win._stack.count() == 2
+    assert home_win._active_key == "video_to_sequence"
+    assert home_win._stack.currentWidget() is not home_win._home_page
+    assert home_win._recent_store.get("recent") == ["video_to_sequence"]
+    # 侧栏激活态同步：总览取消、工具项点亮
+    active_flags = {i.key: bool(i.property("active"))
+                    for i in home_win._sidebar._items}
+    assert not active_flags[_home_key] and active_flags["video_to_sequence"]
+    # 再点同 key：复用缓存实例，不重复建页
+    page_first = home_win._stack.currentWidget()
+    home_win.navigate("video_to_sequence")
+    assert home_win._stack.count() == 2
+    assert home_win._stack.currentWidget() is page_first
+    # 回主页
+    home_win.navigate(_home_key)
+    app.processEvents()
+    assert home_win._stack.currentWidget() is home_win._home_page
+    assert home_win._active_key == _home_key
+
+    # ---- about 走浏览器（外部一次性动作），不切页、不记 recent
+    import houtools.tools.about_houtools as _about_mod
+    with mock.patch.object(_about_mod, "run") as _about_run:
+        home_win.navigate("about_houtools")
+        _about_run.assert_called_once_with()
+    assert home_win._stack.currentWidget() is home_win._home_page
+    assert "about_houtools" not in home_win._recent_store.get("recent")
+
+    # ---- automation 单实例去重：已有实例 → 激活复用，不嵌入不切页；
+    # 只有定位成功（activate_existing 返回 True）才弹「已为您定位」提示
+    import houtools.automation.window as _aw
+    from houtools.home.window import notify as _home_notify
+    with mock.patch.object(_aw, "find_live_panel",
+                           return_value=object()) as _flp, \
+         mock.patch.object(_aw, "activate_existing",
+                           return_value=True) as _aex, \
+         mock.patch.object(_home_notify, "info") as _toast_ok:
+        home_win.navigate("automation")
+        _flp.assert_called_once()
+        _aex.assert_called_once()
+        _toast_ok.assert_called_once()
+    assert home_win._stack.count() == 2   # 仍是 home + video 页
+    assert "automation" not in home_win._recent_store.get("recent")
+
+    # ---- 激活失败（残留浮动面板刚被回收/实例藏在不可达位置）→ 回落
+    # 嵌入为页面，点击必有可见结果；不得弹误导 toast（2026-11 用户实测：
+    # toast 弹了、面板没出现——根因是无视 activate_existing 返回值）
+    home_win3 = _HomeWindow()
+    _fake_auto2 = _QW()
+    with mock.patch.object(_aw, "find_live_panel",
+                           return_value=object()) as _flp3, \
+         mock.patch.object(_aw, "activate_existing",
+                           return_value=False) as _aex3, \
+         mock.patch.object(_aw, "create_panel_widget",
+                           return_value=_fake_auto2) as _cpw3, \
+         mock.patch.object(_home_notify, "info") as _toast_fail:
+        home_win3.navigate("automation")
+        _flp3.assert_called_once()
+        _aex3.assert_called_once()
+        _cpw3.assert_called_once()
+        _toast_fail.assert_not_called()
+    assert home_win3._stack.currentWidget() is _fake_auto2
+    home_win3.deleteLater()
+
+    # ---- automation 无实例 → 经 create_panel_widget 嵌入为页面
+    _fake_auto = _QW()
+    with mock.patch.object(_aw, "find_live_panel", return_value=None), \
+         mock.patch.object(_aw, "create_panel_widget",
+                           return_value=_fake_auto):
+        home_win.navigate("automation")
+    assert home_win._stack.currentWidget() is _fake_auto
+    assert home_win._active_key == "automation"
+    assert home_win._recent_store.get("recent") == ["automation",
+                                                    "video_to_sequence"]
+
+    # ---- 最近使用持久化：新实例从 JsonStore 恢复侧栏条目
+    from houtools.core.settings import JsonStore as _JS
+    from houtools.home.window import RECENT_FILE as _home_recent_file
+    store2 = _JS(_home_recent_file, {"recent": []})
+    assert store2.get("recent") == ["automation", "video_to_sequence"]
+    home_win2 = _HomeWindow()
+    recent_keys = [i.key for i in home_win2._sidebar._recent_items]
+    assert recent_keys == ["automation", "video_to_sequence"], \
+        "新实例应从 JsonStore 恢复最近使用"
+    home_win2.deleteLater()
+
     home_win.deleteLater()
     # 界面注册入口：无头会话静默跳过（不抛）；有假 hou 也只记录日志
     from houtools.home.window import ensure_installed as _home_ensure
     _home_ensure()
-    print("HomeWindow instantiation OK")
+    print("HomeWindow (console) instantiation OK")
+
+    # ---- 五个工具的嵌入页面（create_page_widget，双入口的页面形态）。
+    # 逐个 show/hide 一次：嵌入形态的生命周期断言（pin 隐藏等）要在
+    # 可见状态下验证；window 模式既有段保持原样回归
+    from houtools.hdrlight.browser import create_page_widget as _hdr_page
+    from houtools.package.window import create_page_widget as _pkg_page
+    from houtools.recipelib.browser import create_page_widget as _rcp_page
+    from houtools.tools.houtools_settings import (
+        create_page_widget as _set_page)
+    from houtools.videoseq.window import create_page_widget as _vseq_page
+
+    _ht_page = _vseq_page()
+    assert _ht_page.objectName() == "htWindow"
+    # 页面模式不钉高度（窗口模式 setFixedHeight → maximum 有限）
+    assert _ht_page.maximumHeight() == 16777215, "嵌入页不得钉死高度"
+    assert _ht_page.minimumWidth() == 360, "嵌入页放宽最小宽度以适配窄面板"
+    _ht_page.show()
+    _ht_page.hide()
+    _ht_page.deleteLater()
+
+    _hd_page = _hdr_page()
+    _hd_page.show()
+    assert not _hd_page.pin_chk.isVisible(), "嵌入页隐藏置顶 pin"
+    _hd_page.hide()
+    _hd_page.deleteLater()
+
+    _rc_page = _rcp_page()
+    _rc_page.show()
+    assert not _rc_page.pin_chk.isVisible(), "嵌入页隐藏置顶 pin"
+    _rc_page.hide()
+    _rc_page.deleteLater()
+
+    _pk_page = _pkg_page()
+    assert _pk_page.objectName() == "htWindow"
+    _pk_page.show()
+    _pk_page.hide()
+    _pk_page.deleteLater()
+
+    _st_page = _set_page()
+    assert _st_page.findChild(_DBox) is None, "嵌入页无关闭按钮盒"
+    _st_page.show()
+    _st_page.hide()
+    _st_page.deleteLater()
+    print("Embedded tool pages instantiation OK")
 
     # 相机行「匹配素材分辨率」：无相机/素材未加载走提示；假 hou 注入下
     # 把 resx/resy 直写为素材宽高并同步宽/高两框与状态栏

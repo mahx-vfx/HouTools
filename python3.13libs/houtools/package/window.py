@@ -44,7 +44,7 @@ import zipfile
 from PySide6.QtCore import Qt, QEvent, QThread, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QComboBox, QDialog, QFileDialog, QHBoxLayout,
+    QAbstractItemView, QApplication, QComboBox, QFileDialog, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMenu, QPlainTextEdit, QProgressBar,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -442,15 +442,25 @@ class _ZipWorker(QThread):
             pass
 
 
-class PackageProjectWindow(QDialog):
-    """工程打包对话框。"""
+class PackageProjectWindow(QWidget):
+    """工程打包主窗口（窗口模式）/ 工具页（embedded=True 页面模式）。"""
 
-    def __init__(self, parent=None):
-        super().__init__(parent, Qt.Window)
+    def __init__(self, parent=None, embedded=False):
+        if embedded:
+            # 页面形态：无窗口标志（QStackedWidget 子部件）
+            super().__init__(parent)
+        else:
+            super().__init__(parent, Qt.Window)
+        self._embedded = bool(embedded)
         self.setObjectName("htWindow")
-        self.setWindowTitle("Package Project")
-        self.setMinimumSize(1040, 680)
-        self.resize(1260, 840)
+        components.apply_window_surface(self)
+        if not embedded:
+            self.setWindowTitle("Package Project")
+            self.setMinimumSize(1040, 680)
+            self.resize(1260, 840)
+        else:
+            # 面板可窄于窗口默认值；只设下限防控件挤压不可用
+            self.setMinimumSize(520, 420)
 
         self._refs = []
         self._targets = []
@@ -490,7 +500,12 @@ class PackageProjectWindow(QDialog):
         self._build_ui()
         self.setStyleSheet(STYLE_SHEET)
         tool_fonts.apply(self)
-        taskbar.apply_appwindow_flags(self)
+        if not self._embedded:
+            taskbar.apply_appwindow_flags(self)
+        else:
+            # 嵌入页面收不到 closeEvent（pane 关闭无否决通道）：销毁时
+            # 兜底取消在途 worker（automation 同款协议）
+            self.destroyed.connect(self._on_destroyed_embedded)
         # 表格字号缩放基线（2026-11-20 用户要求：长列表可放大缩小查看）
         self._table_default_pt = self._table.font().pointSize() or 9
         self._scan_busy = _ScanBusyOverlay(self)   # 扫描等待遮罩（最后加，置顶）
@@ -499,6 +514,18 @@ class PackageProjectWindow(QDialog):
         self._set_status("—")
         self._log("等待扫描…")
         self._scene_poll.start()
+
+    def _on_destroyed_embedded(self, *_args):
+        """页面销毁（关 pane / 关主窗）兜底：取消在途扫描/复制/压缩线程。"""
+        for attr in ("_scan_worker", "_copy_worker", "_zip_worker"):
+            worker = getattr(self, attr, None)
+            if worker is None:
+                continue
+            try:
+                worker.cancel()
+                self._retire_worker(worker)
+            except RuntimeError:
+                pass
 
     def _current_scene_sig(self):
         """当前场景指纹（未保存 / hip 路径）——new/open 后用于清空残留。"""
@@ -622,6 +649,13 @@ class PackageProjectWindow(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(8)
+
+        if self._embedded:
+            # 页面形态加页头与主页视觉融合；窗口模式不加（系统标题栏
+            # 已有工具名，独立弹窗不新增品牌头）
+            from houtools.ui.components import PageHeader
+            layout.addWidget(PageHeader(
+                "Package Project", "工程打包与依赖收集", "home_package.svg"))
 
         # 包根 + 输出目录 + 包名
         top = QHBoxLayout()
@@ -1839,3 +1873,13 @@ class PackageProjectWindow(QDialog):
             # is_close_deferred 的窗口移入 _closing 持引用、不再兜底
             # deleteLater（防 GC 析构运行中的 QThread），收尾在这里销毁
             self.deleteLater()
+
+
+def create_page_widget(parent=None):
+    """创建嵌入形态页面（HouTools Home 控制台路由入口）。
+
+    与独立窗口共用同一个类：embedded=True 剥离窗口壳（无窗口标志/
+    任务栏），生命周期兜底走 destroyed 信号。页面实例与窗口实例互不
+    登记、状态不互通（双入口并存，2026-11 用户拍板）。
+    """
+    return PackageProjectWindow(parent, embedded=True)
