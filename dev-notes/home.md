@@ -8,23 +8,119 @@
 
 ```
 HomeWindow(QWidget)                     # 根：htWindow + apply_window_surface + paintEvent 对角渐变
-├─ BrandHeader("Home", version, right_widgets=[收起钮「‹」])
-├─ _SidebarNav                          # 左侧栏（176px / 收起 44px）
+├─ BrandHeader("Home", version)
+├─ QSplitter（horizontal, handleWidth 4）# 侧栏与内容区之间的可拖动分界线
+│   └─ _SidebarNav                      # 左侧栏（sizeHint 176 / 收起 44px 图标列）
 │   ├─ 工作空间: 总览(HOME_KEY)
 │   ├─ 按 CATEGORIES 分组的 6 个可嵌入工具（about 不进侧栏）
 │   ├─ 最近使用（JsonStore home.json / recent，上限 4）
 │   └─ 底部：分割线 + StatusDot + 环境状态两行
 └─ QStackedWidget
-    ├─ _HomePage（index 0）              # 原 Home 内容整体搬入：标题搜索 + hero 状态条 +
+    ├─ _HomePage（index 0）              # 原 Home 内容整体搬入：标题搜索 + hero 状态条（只放 $HIP 可点击段）+
     │                                   # 分类 chips + 卡片网格 + 节点快捷操作
     └─ 工具页面（navigate 时懒创建缓存）
 ```
 
 - 原页脚（环境信息 + 手册按钮）上移为 hero 状态条 + 侧栏底部状态行。
+- **hero 的 $HIP 段可点击复制**（2026-11 用户拍板）：`_CopyPathLabel`（htHomeHip）
+  三段拆分 env/hip/py；有有效路径 = 链接态（INFO 电光蓝 + hover 提亮 + 手型光标
+  + Enter/Space 键触发），点击 `QGuiApplication.clipboard().setText(path)` +
+  `notify.success`；未保存（hip 空 / `untitled.hip` 归一为空）= TEXT_4 置灰、
+  箭头光标、NoFocus，点击 `notify.warning`、剪贴板不动。
+- **单行 + 中段省略**（2026-11 用户反馈折行难看）：`_CopyPathLabel` 不开
+  wordWrap；超长路径 paintEvent `elidedText(ElideMiddle)`，完整路径在
+  tooltip；颜色 token 直绘（自绘 paintEvent 里 QSS 颜色不可靠，htHomeHip
+  QSS 规则已删）。
+- **body 最小宽四连坑（窄面板内容区被滚动区裁掉右缘的完整根因链，逐个
+  实测）**：① wordWrap 标签的 minimumSizeHint 仍是全文单行宽（换行不改
+  最小宽，note/sub 的 wordWrap 救不了）；② sizePolicy 用 **Expanding 没
+  收缩**——Expanding 不带 ShrinkFlag，qSmartMinSize 直接取 sizeHint，布局
+  禁收缩，必须 Preferred；③ 显式 minimumWidth 必须 **> 0** 才被登记
+  （qSmartMinSize 对 0 视为未设置、回落 sizeHint）；④ minimumSizeHint 的
+  Python 虚函数 override 在布局收缩计算里不可靠，用显式 setMinimumWidth。
+  结论：可收缩标签 = `_ElidedLabel`（paintEvent 右侧省略 + token 直绘 +
+  setMinimumWidth(24)），`_CopyPathLabel` 中段省略 + setMinimumWidth(100)。
+  修完 620px 仍溢出的最后一环是快捷操作瓦片行（三列 ~666px），同款处理。
+- **窄面板响应**（`_sync_narrow`，viewport < 500px 触发）：隐藏工具计数、
+  快捷操作瓦片 3 列→2 列
+  （`_fill_shortcuts`，tile 引用保留在 `self._shortcut_tiles`，takeAt 后
+  立即重挂、无事件循环间隙）。520px 极限下 chips 行仍可能裁最后一枚
+  （chips min ~366px 是 body 下限），可接受。
+- **hero 只放 $HIP 路径**（2026-11 用户拍板）：Houdini/Python 版本不再
+  在 hero 重复展示——侧栏底部状态行已有；hero = StatusDot + `_CopyPathLabel`
+  + 「打开使用手册」ghost 按钮，`set_hip(hip)` 单参数。
+- **$HIP 跟随场景刷新**（2026-11 用户反馈开新工程不刷新）：构造记录
+  `_env_hip` 基线，`showEvent` + `navigate(home)` + 可见期 2s 轮询
+  （`_poll_env` 不可见即 return）三处触发 `_refresh_env`，hip 变了才重写
+  hero。**不用全局 hipFile 事件回调**——Reload 后回调会引用已删 Qt 对象
+  （package 的 `_scene_poll` 同款决策）。
 - `_PANEL_REFS`（weakref + NameError 守卫）登记 `create_panel_widget` 产物，
   供测试/调试枚举；**面板部件禁入 window_manager**（AGENTS 约定不变）。
 - paintEvent 直绘渐变的实测结论不变：QSS qlineargradient 在实机 Python Panel
   根 QWidget 上不渲染。
+
+## 侧栏收拢/展开（两段式连续翻态：停滞 → 推越滞后带 → 翻态，一次按住可往复）
+
+- 2026-11 用户拍板：**删除原 BrandHeader 右侧手动收起钮「‹」**，改为侧栏与
+  内容区之间的 `QSplitter` 分界线（handleWidth 4；QSS 手柄 LINE_SOFT、
+  hover ACCENT_LINE）；**收起后保留 44px 简略版图标列**。
+- **最终机制（连续翻态状态机，2026-11-30 三次拍板「同一次按住中反复
+  收拢↔展开」；停滞参照 Recipe 侧栏 min 150 的原生钳制）**：
+  - 展开态：`_SidebarNav.set_width_mode(False)` → min 150 / max 200 自由
+    拖、原生 1:1 跟手；拖到 150 被 min 钳制**停滞**；带内松手原样停留，
+    **无松手吸附**；收拢态：`set_width_mode(True)` min=max=44 钉死（右拉
+    同样停滞在 44）；`setChildrenCollapsible(False)` 禁拖到 0；
+  - **desired 与 QSplitterHandle.moveSplitter 同源**：`光标全局 x −
+    splitter.mapToGlobal(0,0).x()`（绝对映射、无按下锚点偏移）——自由段
+    两者相等、钳制停滞时 desired 仍随光标走，与基准线的差值即停滞过冲量；
+  - **相对滞后带（连续翻态的核心）**：手势开始（手柄 press）基准
+    `_split_fire_desired` = 当前钳制线（展开 150 / 收拢 44）；desired 过
+    基准 ±`SIDEBAR_BREAK_PX(40)` 即翻态，**基准重置为翻态点**——反方向须
+    再推满 40px 才回翻。必须相对、不能绝对：绝对阈值（110/84）在收拢后
+    光标已在 84~110 区间，下一拍即误回翻（瞬间抖动）；相对滞后让往复的
+    每一段都是"再推一下"，`tests/probe_sidebar_pull.py` D 场景实测一次
+    按住 收拢(98)→展开(140)→跟手(160)→再收拢(100)→松手→再展开(170)；
+  - **翻态落点**：收拢=44；展开=`max(150, 光标位)`——落点与光标同源，
+    翻态后 setSizes 跟手不会与原生旧锚点互拽（固定落 176 会在下一拍被
+    原生 moveSplitter 的旧目标拽回 min）；
+  - **首次翻态后接管跟手（`_split_tracking`）**：此后该手势的 MouseMove
+    全部吞掉（返回 True），由状态机自绘——展开态随光标 150~200、收拢态
+    钉 44（`_split_track` 每次 setSizes，pos==当前宽时零开销 no-op）。
+    必须吞：原生 moveSplitter 持按下旧锚点，放行会用旧目标把栏宽拽回；
+    翻态前不吞（原生自由跟手段保留，Move 不达过滤器时兜底不受影响）；
+  - **松手兜底补完（2026-11-30「合拢后拉不开」修复）**：拖动流里没翻过态
+    （`_split_tracking` False）时，MouseButtonRelease 的松手位推越阈值即
+    补翻态。背景：无头探针（忠实链序=过滤器先行→未消费才交 handle.event）
+    全周期正确，但真机展开方向拖动流翻态曾不触发且无法远程定位；探针同时
+    实证 **QApplication.sendEvent 的 MouseMove 不走对象过滤器而
+    Press/Release 走**（合成投递失真），而 release 在最坏情形下必达手柄
+    过滤器——兜底选在松手点即最稳完成点。带内松手是 no-op（自由拖日常
+    路径不受影响）；smoke 用合成事件直喂 eventFilter 固化连续往复五段/
+    兜底收拢/带内松手不翻/自由宽松手不翻；
+  - 手柄过滤器 showEvent 懒安装（手柄首次布局后才存在）；**MouseMove 必须
+    `buttons() & LeftButton` 过滤**——光标悬停手柄也会来 MouseMove；
+  - 形态仍由 `_SidebarNav.resizeEvent` 按栏宽驱动（`width() < 150` →
+    `_apply_form(True)` 简略版图标列：条目 `set_compact`：`setFixedWidth(44)`
+    + 边距 14/14 居中 16px 图标 + body 边距归零 + `setAlignment(AlignHCenter)`
+    + 文字/分组/最近使用/状态行隐藏）——栏宽只驻留 44 与 150~200，中间态
+    不驻留（翻态是一次原子 relayout，resizeEvent 只落在终宽上）；44 图标列
+    原生不可达（展开 min 钉 150），只能经翻态到达。
+- **废弃方案（教训保留，勿复活）**：①吸附挂 splitterMoved——与手上拖拽互抢
+  setSizes 来回闪烁；②「松手吸附 + 拖动预览」——收起方向需拖拽锁才稳，
+  展开方向 setSizes 弹 176 与光标互抢 →「合拢后拉不开」，两方向不对称补丁
+  治标不治本；③「松手定宽」（MouseButtonRelease → `_snap_after_drag`：
+  <150 吸附 44）——松手跳变破坏连续手感，2026-11-30 用户否决，smoke 断言
+  `not hasattr(_snap_after_drag)` 防复活；④「纯落哪算哪（无停滞无翻态）」
+  ——44~149 尴尬中间态可驻留、没有决定性收拢手势，同日被两段式取代；
+  ⑤「一次手势单翻态锁（`_split_swallow` 吞到松手）」——用户要连续往复，
+  锁死导致「只能松开鼠标再次拖动才能翻回」（2026-11-30 三次拍板废弃），
+  由相对滞后带状态机取代（smoke 断言 `not hasattr(_split_swallow)` 防复活）；
+  展开翻态落 176 也一并废弃（会被原生旧锚点拽回，落点改与光标同源）。
+- **布局四连坑（教训保留）**：可收缩标签必须「Preferred 策略 + 显式
+  setMinimumWidth(>0)」——Expanding 无 ShrinkFlag 禁收缩、minimumWidth
+  0 视为未设置、wordWrap 标签 minimumSizeHint 仍是全文宽、minimumSizeHint
+  的 Python override 在布局收缩计算里不可靠；compact 态 body 边距必须归零
+  （展开态左 12px 会把条目推出 44 视口）+ QSS `compact` 态去激活橙左条。
 
 ## 路由协议 `HomeWindow.navigate(key)`
 

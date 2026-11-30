@@ -3190,15 +3190,121 @@ def main():
     assert home_win._sidebar._items[0].property("active"), "初始激活总览"
     assert home_win._stack.currentWidget() is home_win._home_page
 
-    # ---- 侧栏收起/展开（手动收成图标列）
-    home_win._toggle_sidebar()
+    # ---- 侧栏两段式连续翻态（2026-11-30 三次拍板「同一次按住中反复
+    # 收拢↔展开」）：展开态 150~200 原生跟手（Recipe 侧栏同款），拖到 150
+    # 停滞；推越滞后带（40px）收拢成 44px 图标列；收拢态钉 44，右推越滞后带
+    # 展开（落点=光标位 ≥150）并继续跟手；翻态基准=翻态点（相对滞后，
+    # 原地不误回翻）
+    assert home_win._sidebar.minimumWidth() == 150, "展开态 min=停滞线"
+    assert home_win._sidebar.maximumWidth() == 200, "侧栏不应能扩太大"
+    assert not hasattr(home_win, "_snap_after_drag"), \
+        "松手吸附已废弃（手感由停滞+滞后带承担），勿复活"
+    assert not hasattr(home_win, "_split_swallow"), \
+        "一次手势单翻态锁已废弃（用户要连续翻态），勿复活"
+    # 展开态自由宽：176 完整形态
+    home_win._splitter.setSizes([176, 700])
     app.processEvents()
-    assert home_win._collapsed and home_win._sidebar.width() == 44
-    assert not home_win._sidebar._items[0]._label.isVisible()
-    home_win._toggle_sidebar()
-    app.processEvents()
-    assert not home_win._collapsed
+    assert not home_win._sidebar._compact
     assert home_win._sidebar._items[0]._label.isVisible()
+    # 拖窄越过停滞线（setSizes 模拟拖到 100）→ 原生钳制停 150，不进中间态；
+    # 44 图标列原生不可达（min 钉 150），只能经收拢翻态到达——状态机序列①固化
+    home_win._splitter.setSizes([100, 800])
+    app.processEvents()
+    assert home_win._sidebar.width() == 150, "展开态 min 停滞，44~149 不驻留"
+    assert not home_win._sidebar._compact, "停滞带仍是完整形态"
+    home_win._splitter.setSizes([176, 700])
+    app.processEvents()
+    assert not home_win._sidebar._compact
+    assert home_win._sidebar._items[0]._label.isVisible()
+
+    # ---- 连续翻态状态机（真实 eventFilter 路径，合成事件直喂过滤器）
+    from PySide6.QtCore import (
+        QEvent as _hev, QPoint as _hp, QPointF as _hpf, Qt as _hqt)
+    from PySide6.QtGui import QMouseEvent as _hme
+    _shandle = home_win._splitter.handle(1)
+    assert _shandle is not None, "手柄未创建（未布局）"
+    _hgx = _shandle.mapToGlobal(_hp(0, 0))
+    _sox = home_win._splitter.mapToGlobal(_hp(0, 0)).x()
+
+    def _split_event(etype, gx, pressed):
+        _buttons = (_hqt.MouseButton.LeftButton if pressed
+                    else _hqt.MouseButton.NoButton)
+        _btn = (_hqt.MouseButton.LeftButton
+                if etype == _hev.Type.MouseButtonPress
+                else _hqt.MouseButton.NoButton)
+        return _hme(etype, _hpf(gx - _hgx.x(), 8 - _hgx.y()),
+                    _hpf(gx, 8), _btn, _buttons,
+                    _hqt.KeyboardModifier.NoModifier)
+
+    def _split_moves(*gxs):
+        for _gx in gxs:
+            home_win.eventFilter(
+                _shandle, _split_event(_hev.Type.MouseMove, _sox + _gx, True))
+
+    # ① 同一次按住：左推收拢（≤110）→ 右推展开（≥150）→ 跟手 → 再收拢
+    # → 再展开（每次翻态后基准=翻态点，反向须再推满 40px）
+    home_win.eventFilter(_shandle,
+                         _split_event(_hev.Type.MouseButtonPress,
+                                      _sox + 178, True))
+    _split_moves(166, 154, 142, 130, 118, 110)
+    app.processEvents()
+    assert home_win._sidebar.width() == 44, "推越滞后带应收拢"
+    assert home_win._split_tracking, "翻态后应接管跟手"
+    assert home_win._sidebar._compact
+    assert not home_win._sidebar._items[0]._label.isVisible()
+    assert home_win._sidebar._items[0].width() == 44, "图标列条目按栏宽居中"
+    assert home_win._sidebar.maximumWidth() == 44, "收拢态钉死图标列宽"
+    _split_moves(120, 130, 140, 150)
+    app.processEvents()
+    assert home_win._sidebar.width() == 150, "同手势应连续展开（落点=光标位）"
+    _split_moves(170)
+    assert home_win._sidebar.width() == 170, "接管后应随光标 1:1 跟手"
+    _split_moves(160, 130, 110)
+    app.processEvents()
+    assert home_win._sidebar.width() == 44, "同手势应连续再收拢（相对滞后）"
+    _split_moves(130, 150)
+    app.processEvents()
+    assert home_win._sidebar.width() == 150, "同手势应连续再展开"
+    _split_moves(165)
+    home_win.eventFilter(_shandle,
+                         _split_event(_hev.Type.MouseButtonRelease,
+                                      _sox + 165, False))
+    app.processEvents()
+    assert home_win._sidebar.width() == 165, "松手应停在跟手位"
+    assert not home_win._split_tracking
+    assert home_win._sidebar.minimumWidth() == 150
+    assert home_win._sidebar.maximumWidth() == 200
+
+    # ② 松手兜底（"拉不开"修复）：拖动流没翻过态而松手位推越阈值 → 补翻态
+    home_win.eventFilter(_shandle,
+                         _split_event(_hev.Type.MouseButtonPress,
+                                      _sox + 176, True))
+    _split_moves(130)
+    home_win.eventFilter(_shandle,
+                         _split_event(_hev.Type.MouseButtonRelease,
+                                      _sox + 100, False))
+    app.processEvents()
+    assert home_win._sidebar.width() == 44, "松手兜底应补完成收拢"
+    # ③ 兜底不误触发：带内松手原样停留（自由拖日常路径）
+    home_win.eventFilter(_shandle,
+                         _split_event(_hev.Type.MouseButtonPress,
+                                      _sox + 46, True))
+    home_win.eventFilter(_shandle,
+                         _split_event(_hev.Type.MouseButtonRelease,
+                                      _sox + 60, False))
+    app.processEvents()
+    assert home_win._sidebar.width() == 44, "带内松手不应翻态"
+    # ④ 展开态自由拖、带内松手原样停留
+    home_win.eventFilter(_shandle,
+                         _split_event(_hev.Type.MouseButtonPress,
+                                      _sox + 46, True))
+    _split_moves(150, 165)
+    home_win.eventFilter(_shandle,
+                         _split_event(_hev.Type.MouseButtonRelease,
+                                      _sox + 165, False))
+    app.processEvents()
+    assert home_win._sidebar.width() == 165, "自由宽松手不应翻态"
+    assert not home_win._sidebar._compact
 
     # ---- 路由：真实页面工厂懒加载进 stack（无头可实例化）
     home_win.navigate("video_to_sequence")
@@ -3221,6 +3327,41 @@ def main():
     app.processEvents()
     assert home_win._stack.currentWidget() is home_win._home_page
     assert home_win._active_key == _home_key
+
+    # ---- hero 状态条：$HIP 路径点击复制到剪贴板 + 左下角 toast
+    # （离屏平台的 QClipboard 是 no-op 存根，setText 打桩验证调用参数）
+    from PySide6.QtGui import QGuiApplication as _QGui
+    from houtools.home.window import notify as _home_notify
+    hip_lbl = home_win._home_page._hip_lbl
+    hip_lbl.set_path("X:/proj/demo.hip")
+    assert hip_lbl.property("clickable"), "有路径 = 可点击链接态"
+    assert hip_lbl.text() == "$HIP: X:/proj/demo.hip"
+    _clip = _QGui.clipboard()
+    with mock.patch.object(_home_notify, "success") as _ok, \
+         mock.patch.object(_clip, "setText") as _set:
+        home_win._home_page._copy_hip("X:/proj/demo.hip")
+        _ok.assert_called_once()
+        _set.assert_called_once_with("X:/proj/demo.hip")
+    # 未保存：置灰退化纯文本；点击只告警、剪贴板不动
+    hip_lbl.set_path("")
+    assert not hip_lbl.property("clickable")
+    assert hip_lbl.text() == "$HIP: （未保存）"
+    with mock.patch.object(_home_notify, "warning") as _warn, \
+         mock.patch.object(_clip, "setText") as _set2:
+        home_win._home_page._copy_hip("")
+        _warn.assert_called_once()
+        _set2.assert_not_called()
+
+    # ---- 场景切换后 hero 路径刷新：轮询触发、hip 变了才重写
+    with mock.patch.object(home_win, "_env_parts",
+                           return_value=("Houdini 22.0", "Y:/new/b.hip",
+                                         "Python 3.13")):
+        home_win._poll_env()
+    assert home_win._home_page._hip_lbl.text() == "$HIP: Y:/new/b.hip"
+    assert home_win._env_hip == "Y:/new/b.hip"
+    # 回主页同样触发刷新（patch 解除后 hip 回到真实值=空，重写回未保存）
+    home_win.navigate(_home_key)
+    assert home_win._env_hip == ""
 
     # ---- about 走浏览器（外部一次性动作），不切页、不记 recent
     import houtools.tools.about_houtools as _about_mod

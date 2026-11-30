@@ -35,11 +35,12 @@ import importlib
 import platform
 import weakref
 
-from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QLinearGradient, QPainter
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-    QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QVBoxLayout,
+    QWidget,
 )
 
 from houtools import __version__
@@ -107,8 +108,12 @@ HOME_KEY = "home"
 RECENT_FILE = "home.json"
 RECENT_MAX = 4
 
-SIDEBAR_W = 176
-SIDEBAR_COLLAPSED_W = 44
+SIDEBAR_W = 176                # 初始/恢复宽（sizeHint，展开翻态落点）
+SIDEBAR_RAIL_W = 44            # 收起图标列宽
+SIDEBAR_MIN_W = 150            # 展开态停滞线（min 钳制）= 收拢翻态基准 = 形态切分
+SIDEBAR_MAX_W = 200            # 展开态上限（2026-11 用户反馈 280 太宽）
+SIDEBAR_BREAK_PX = 40          # 翻态滞后带：过基准线再推这么多 px 才翻态
+                               # （同一次按住中可反复 收拢↔展开）
 
 _TOOL_MAP = {t[0]: t for t in TOOLS}
 
@@ -144,7 +149,6 @@ QFrame#htHomeHero {
     border: 1px solid {LINE};
     border-radius: 8px;
 }
-QLabel#htHomeHeroEnv { color: {TEXT_3}; font-size: 11px; }
 
 QFrame#htHomeCard {
     background-color: {INK_900};
@@ -230,10 +234,16 @@ QFrame#htNavItem[active="true"] {
     background: {ACCENT_SOFT};
     border-left: 3px solid {ACCENT};
 }
+QFrame#htNavItem[compact="true"] {
+    border-left: none;
+}
 QLabel#htNavItemLabel { color: {TEXT_2}; font-size: 11.5px; }
 QFrame#htNavItem[active="true"] QLabel#htNavItemLabel { color: {TEXT}; }
 QLabel#htSideStatus { color: {TEXT_4}; font-size: 10px; }
 QFrame#htSideDivider { background: {LINE_SOFT}; border: none; }
+
+QSplitter::handle:horizontal { background: {LINE_SOFT}; }
+QSplitter::handle:horizontal:hover { background: {ACCENT_LINE}; }
 """
 
 STYLE_SHEET = qss.window_qss(qss.render(_EXTRA_QSS))
@@ -276,13 +286,18 @@ class _NavItem(QFrame):
         _repolish(self)
 
     def set_compact(self, compact):
-        """收起形态：只留图标居中。"""
+        """收起形态：只留图标，水平居中于 44px 图标列。"""
         self._label.setVisible(not compact)
+        self.setProperty("compact", bool(compact))
+        _repolish(self)
         lay = self.layout()
-        lay.setContentsMargins(7 if compact else 9, 0, 7 if compact else 6, 0)
         if compact:
-            self.setFixedWidth(30)
+            # 16px 图标居中于 44px 图标列 → 左右各 14；QSS compact 态
+            # 去掉激活橙左条（避免把居中图标顶偏）
+            lay.setContentsMargins(14, 0, 14, 0)
+            self.setFixedWidth(SIDEBAR_RAIL_W)
         else:
+            lay.setContentsMargins(9, 0, 6, 0)
             self.setMinimumWidth(0)
             self.setMaximumWidth(16777215)
 
@@ -310,7 +325,11 @@ class _SidebarNav(QWidget):
         self.setObjectName("htSideBar")
         self._items = []
         self._recent_items = []
-        self._collapsed = False
+        self._compact = False
+        # 宽度交给 QSplitter 分界线两段式拖拽（HomeWindow 切换钳制模式）：
+        # 展开态 150~200 原生跟手（min 150 即停滞线，Recipe 侧栏同款原生
+        # 钳制手感），收拢态钉死 44px 图标列
+        self.set_width_mode(False)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -329,6 +348,7 @@ class _SidebarNav(QWidget):
         lay = QVBoxLayout(body)
         lay.setContentsMargins(12, 8, 6, 8)
         lay.setSpacing(2)
+        self._body_lay = lay   # compact 态边距归零（44 栏内由条目自身居中）
 
         self._sections = []
         self._add_section(lay, "工作空间")
@@ -412,30 +432,197 @@ class _SidebarNav(QWidget):
                 continue
             item = _NavItem(key, tool[1], tool[5], self._recent_body)
             item.activated.connect(self.navigate)
-            item.set_compact(self._collapsed)
+            item.set_compact(self._compact)
+            if self._compact:
+                self._body_lay.setAlignment(
+                    item, Qt.AlignmentFlag.AlignHCenter)
             self._recent_lay.addWidget(item)
             self._recent_items.append(item)
         has = bool(self._recent_items)
-        self._recent_section.setVisible(has and not self._collapsed)
-        self._recent_body.setVisible(has and not self._collapsed)
+        self._recent_section.setVisible(has and not self._compact)
+        self._recent_body.setVisible(has and not self._compact)
 
-    def set_collapsed(self, collapsed):
-        self._collapsed = bool(collapsed)
-        self.setFixedWidth(SIDEBAR_COLLAPSED_W if self._collapsed
-                           else SIDEBAR_W)
+    def _apply_form(self, compact):
+        """按栏宽切换完整/图标列形态（宽度驱动，随拖动即时切换）。
+
+        body 边距一并切换——展开态的左 12px 边距在 44px 栏里会把条目推出
+        视口右缘（图标跑偏 + body 最小宽 62 > 视口 44，实测踩过）；compact
+        条目经 setAlignment 居中于任意栏宽。"""
+        if compact == self._compact:
+            return
+        self._compact = compact
+        if compact:
+            self._body_lay.setContentsMargins(0, 8, 0, 8)
+        else:
+            self._body_lay.setContentsMargins(12, 8, 6, 8)
         for item in self._items + self._recent_items:
-            item.set_compact(self._collapsed)
+            item.set_compact(compact)
+            self._body_lay.setAlignment(
+                item, Qt.AlignmentFlag.AlignHCenter if compact
+                else Qt.AlignmentFlag.AlignLeft)
         for lbl in self._sections:
-            lbl.setVisible(not self._collapsed)
+            lbl.setVisible(not compact)
         has_recent = bool(self._recent_items)
-        self._recent_section.setVisible(has_recent and not self._collapsed)
-        self._recent_body.setVisible(has_recent and not self._collapsed)
-        self._divider.setVisible(not self._collapsed)
-        self._status_box.setVisible(not self._collapsed)
+        self._recent_section.setVisible(has_recent and not compact)
+        self._recent_body.setVisible(has_recent and not compact)
+        self._divider.setVisible(not compact)
+        self._status_box.setVisible(not compact)
+
+    def resizeEvent(self, event):  # noqa: N802 — Qt 命名约定
+        self._apply_form(self.width() < SIDEBAR_MIN_W)
+        super().resizeEvent(event)
+
+    def set_width_mode(self, collapsed):
+        """分界线拖拽钳制模式（两段式收拢/展开）。
+
+        展开态 min 150 / max 200 自由拖，左缘 150 由原生钳制产生停滞；
+        收拢态 min=max=44 钉死图标列，右拉同样停滞在 44——两个方向都要
+        再推过 SIDEBAR_BREAK_PX 才由 HomeWindow 一次性翻态。"""
+        if collapsed:
+            self.setMinimumWidth(SIDEBAR_RAIL_W)
+            self.setMaximumWidth(SIDEBAR_RAIL_W)
+        else:
+            self.setMinimumWidth(SIDEBAR_MIN_W)
+            self.setMaximumWidth(SIDEBAR_MAX_W)
 
     def set_status(self, houdini_line, python_line):
         self._status_hip.setText(houdini_line)
         self._status_py.setText(python_line)
+
+    def sizeHint(self):  # noqa: N802 — Qt 命名约定
+        """固定建议宽：初始分布与拖回恢复都回到 176。"""
+        return QSize(SIDEBAR_W, super().sizeHint().height())
+
+
+# ---------------------------------------------------------------------------
+# 可点击的 $HIP 路径（hero 状态条内）
+# ---------------------------------------------------------------------------
+class _CopyPathLabel(QLabel):
+    """$HIP 路径标签：点击复制到剪贴板（2026-11 用户拍板交互）。
+
+    单行不换行（换行标签的 sizeHint 会主动收窄导致诡异地折行，实测踩
+    过）：超长路径在 paintEvent 里做中段省略（C:/Users/…/xxx.hip），
+    完整路径在 tooltip。有有效路径 = 可点击链接态（INFO 电光蓝 + 悬停
+    提亮 + 手型光标，符合「电光蓝只做链接」的品牌约定；颜色走 token
+    直绘，不走 QSS——自绘 paintEvent 里 QSS 颜色不可靠）；未保存 =
+    退化纯文本（TEXT_4 置灰、箭头光标、NoFocus），点击只发空路径由
+    调用方告警。
+    """
+
+    clicked = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("htHomeHip")
+        self._path = ""
+        self._display = ""
+        self.setProperty("clickable", False)
+        # 横向可被布局压缩：显式 minimumWidth(100) + Preferred（**不能**
+        # 用 Expanding——它不带 ShrinkFlag，布局禁收缩，长路径会把 hero
+        # 行撑出滚动区，实测踩过）；空间不足时压缩自己，paintEvent 中段
+        # 省略接管
+        self.setMinimumWidth(100)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred,
+                           QSizePolicy.Policy.Preferred)
+
+    def set_path(self, path):
+        self._path = (path or "").strip()
+        clickable = bool(self._path)
+        self.setProperty("clickable", clickable)
+        self.setCursor(Qt.CursorShape.PointingHandCursor if clickable
+                       else Qt.CursorShape.ArrowCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus if clickable
+                            else Qt.FocusPolicy.NoFocus)
+        self._display = f"$HIP: {self._path}" if clickable \
+            else "$HIP: （未保存）"
+        # 完整文字存入 label（text() 可查、读屏可读），绘制时才省略
+        self.setText(self._display)
+        self.setToolTip(f"{self._path}\n点击复制工程路径" if clickable
+                        else "工程尚未保存，保存后可点击复制")
+        _repolish(self)
+        self.update()
+
+    def _emit_copy(self):
+        self.clicked.emit(self._path)
+
+    def enterEvent(self, event):  # noqa: N802 — Qt 命名约定
+        self.setProperty("hover", True)
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):  # noqa: N802 — Qt 命名约定
+        self.setProperty("hover", False)
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event):  # noqa: N802 — Qt 命名约定
+        from houtools.ui import theme
+        if not self._path:
+            color = theme.color("TEXT_4")
+        elif self.property("hover"):
+            color = theme.color("INFO_HOVER")
+        else:
+            color = theme.color("INFO")
+        painter = QPainter(self)
+        try:
+            painter.setFont(self.font())
+            painter.setPen(QColor(color))
+            elided = painter.fontMetrics().elidedText(
+                self._display, Qt.TextElideMode.ElideMiddle,
+                max(self.width(), 60))
+            painter.drawText(
+                self.rect(),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                elided)
+        finally:
+            painter.end()
+
+    def mouseReleaseEvent(self, event):  # noqa: N802 — Qt 命名约定
+        if (event.button() == Qt.MouseButton.LeftButton
+                and self.rect().contains(event.position().toPoint())):
+            self._emit_copy()
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):  # noqa: N802 — Qt 命名约定
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter,
+                           Qt.Key.Key_Space):
+            self._emit_copy()
+            return
+        super().keyPressEvent(event)
+
+
+class _ElidedLabel(QLabel):
+    """单行省略标签：超宽时 paintEvent 右侧省略、tooltip 存全文。
+
+    不开 wordWrap（换行标签的 sizeHint 会主动收窄，宽面板也诡异地折行，
+    实测踩过）；显式 minimumWidth=0——body 的最小宽不再被一字排开的长
+    文本撑死（窄面板整个内容区被滚动区裁掉右缘的元凶之一）。
+    """
+
+    def __init__(self, text, token="TEXT_3", parent=None):
+        super().__init__(text, parent)
+        self._color_token = token
+        # 显式最小宽必须 > 0 才会被布局登记（qSmartMinSize 对 0 视为未设
+        # 置、回落到 sizeHint/minimumSizeHint——实测踩过）
+        self.setMinimumWidth(24)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred,
+                           QSizePolicy.Policy.Preferred)
+
+    def paintEvent(self, event):  # noqa: N802 — Qt 命名约定
+        from houtools.ui import theme
+        painter = QPainter(self)
+        try:
+            painter.setFont(self.font())
+            painter.setPen(QColor(theme.color(self._color_token)))
+            elided = painter.fontMetrics().elidedText(
+                self.text(), Qt.TextElideMode.ElideRight,
+                max(self.width(), 20))
+            painter.drawText(
+                self.rect(),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                elided)
+        finally:
+            painter.end()
 
 
 # ---------------------------------------------------------------------------
@@ -476,7 +663,8 @@ class _HomePage(QWidget):
         kicker.setObjectName("htHomeKicker")
         title = QLabel("工具图谱")
         title.setObjectName("htHomeTitle")
-        sub = QLabel("点卡片在当前面板内进入工具页，侧栏可随时返回。")
+        sub = _ElidedLabel("点卡片在当前面板内进入工具页，侧栏可随时返回。",
+                           token="TEXT_3")
         sub.setObjectName("htHomeSub")
         title_col.addWidget(kicker)
         title_col.addWidget(title)
@@ -487,12 +675,16 @@ class _HomePage(QWidget):
         self._search.setObjectName("htHomeSearch")
         self._search.setPlaceholderText("搜索工具…")
         self._search.setClearButtonEnabled(True)
-        self._search.setFixedWidth(240)
+        # 140~240 可伸缩（窄面板收缩自己、宽面板封顶），整行最小宽不被撑死
+        self._search.setMinimumWidth(140)
+        self._search.setMaximumWidth(240)
         self._search.textChanged.connect(self._on_search)
         head.addWidget(self._search, 0, Qt.AlignmentFlag.AlignBottom)
         lay.addLayout(head)
 
-        # ---- hero 状态条（环境信息 + 使用手册；由页脚上移而来）
+        # ---- hero 状态条：只放 $HIP 可点击路径 + 使用手册入口。
+        # Houdini/Python 版本在侧栏底部状态行（2026-11 用户拍板：hero 不
+        # 重复展示）；$HIP 段点击复制到剪贴板 + 左下角 toast
         hero = QFrame()
         hero.setObjectName("htHomeHero")
         hero_lay = QHBoxLayout(hero)
@@ -500,10 +692,9 @@ class _HomePage(QWidget):
         hero_lay.setSpacing(8)
         dot = components.StatusDot()
         hero_lay.addWidget(dot, 0, Qt.AlignmentFlag.AlignVCenter)
-        self._env_lbl = QLabel("")
-        self._env_lbl.setObjectName("htHomeHeroEnv")
-        self._env_lbl.setWordWrap(True)
-        hero_lay.addWidget(self._env_lbl, 1)
+        self._hip_lbl = _CopyPathLabel()
+        self._hip_lbl.clicked.connect(self._copy_hip)
+        hero_lay.addWidget(self._hip_lbl, 1)
         manual = components.GhostButton("打开使用手册 →")
         manual.setAutoDefault(False)
         manual.clicked.connect(lambda: self._on_navigate("about_houtools"))
@@ -557,11 +748,12 @@ class _HomePage(QWidget):
         shortcuts = QGridLayout()
         shortcuts.setHorizontalSpacing(10)
         shortcuts.setVerticalSpacing(10)
-        for i, (name, key, note) in enumerate(SHORTCUTS):
-            tile = _ShortcutTile(name, key, note, self._hint_node_tools)
-            shortcuts.addWidget(tile, i // 3, i % 3)
-        for c in range(3):
-            shortcuts.setColumnStretch(c, 1)
+        self._shortcut_grid = shortcuts
+        self._shortcut_cols = 0
+        self._shortcut_tiles = [
+            _ShortcutTile(name, key, note, self._hint_node_tools)
+            for name, key, note in SHORTCUTS]
+        self._fill_shortcuts(3)
         lay.addLayout(shortcuts)
 
         lay.addStretch(1)
@@ -587,6 +779,7 @@ class _HomePage(QWidget):
                 and event.type() == QEvent.Type.Resize):
             avail = event.size().width() - 40
             self._grid.setFixedWidth(max(avail, CARD_W))
+            self._sync_narrow()
         return super().eventFilter(obj, event)
 
     def _on_category(self, name):
@@ -620,8 +813,38 @@ class _HomePage(QWidget):
             shown = total
         self._count_lbl.setText(f"{shown} / {total} 个工具")
 
-    def set_env_text(self, text):
-        self._env_lbl.setText(text)
+    def set_hip(self, hip):
+        """hero 只承载 $HIP 可点击路径（版本信息在侧栏底部，不重复展示）。"""
+        self._hip_lbl.set_path(hip)
+        self._sync_narrow()
+
+    def _sync_narrow(self):
+        """窄面板响应：可用宽 < 500px 时隐藏工具计数、快捷瓦片 3 列→2 列
+        （瓦片三列的最小宽 ~660px 会把 body 撑出滚动区、右缘被裁）。"""
+        wide = self._scroll.viewport().width() >= 500
+        self._count_lbl.setVisible(wide)
+        self._fill_shortcuts(3 if wide else 2)
+
+    def _fill_shortcuts(self, cols):
+        """快捷操作瓦片按列数重排（列数不变时零操作）。"""
+        if cols == self._shortcut_cols:
+            return
+        self._shortcut_cols = cols
+        grid = self._shortcut_grid
+        while grid.count():
+            grid.takeAt(0)
+        for i, tile in enumerate(self._shortcut_tiles):
+            grid.addWidget(tile, i // cols, i % cols)
+        for c in range(cols):
+            grid.setColumnStretch(c, 1)
+
+    def _copy_hip(self, path):
+        """点击 $HIP 路径：复制到系统剪贴板 + 左下角 toast（用户拍板）。"""
+        if not path:
+            notify.warning("工程尚未保存，暂无路径可复制。")
+            return
+        QGuiApplication.clipboard().setText(path)
+        notify.success("已复制 $HIP 工程路径到剪贴板")
 
     def _hint_node_tools(self):
         notify.info("这是网络编辑器 / 节点右键里的操作，请到对应位置使用。")
@@ -727,7 +950,9 @@ class _ShortcutTile(QFrame):
 
         top = QHBoxLayout()
         top.setSpacing(8)
-        name_lbl = QLabel(name)
+        # 名称用单行省略（窄面板可压缩）——瓦片 min 宽不被「名称+键位」
+        # 一字排开撑死（三列 ~665px 会把整个 body 撑爆、右缘被裁，实测踩过）
+        name_lbl = _ElidedLabel(name, token="TEXT_2")
         name_lbl.setObjectName("htHomeShortcutName")
         top.addWidget(name_lbl)
         top.addStretch(1)
@@ -736,8 +961,9 @@ class _ShortcutTile(QFrame):
         top.addWidget(key_lbl)
         lay.addLayout(top)
 
-        note_lbl = QLabel(note)
+        note_lbl = _ElidedLabel(note, token="TEXT_4")
         note_lbl.setObjectName("htHomeShortcutNote")
+        note_lbl.setToolTip(note)   # 窄面板说明被省略时悬停看全文
         lay.addWidget(note_lbl)
 
     def mouseReleaseEvent(self, event):  # noqa: N802 — Qt 命名约定
@@ -812,39 +1038,56 @@ class HomeWindow(QWidget):
 
         self._pages = {}          # key → 页面实例（控制台生命周期内缓存复用）
         self._active_key = HOME_KEY
-        self._collapsed = False
         self._recent_store = JsonStore(RECENT_FILE, {"recent": []})
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        # 品牌顶栏（Home 面板豁免约定）；右侧挂侧栏收起钮
-        self._collapse_btn = components.GhostButton("‹")
-        self._collapse_btn.setFixedSize(24, 24)
-        self._collapse_btn.setToolTip("收起侧栏")
-        self._collapse_btn.setAutoDefault(False)
-        self._collapse_btn.clicked.connect(self._toggle_sidebar)
-        outer.addWidget(components.BrandHeader(
-            "Home", version=__version__, right_widgets=[self._collapse_btn]))
+        # 品牌顶栏（Home 面板豁免约定）；侧栏收起改由分界线拖动
+        outer.addWidget(components.BrandHeader("Home", version=__version__))
 
-        body = QHBoxLayout()
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(0)
+        # 侧栏 + 页面栈之间是可拖动的分界线（两段式连续翻态，停滞参照
+        # Recipe 侧栏原生 min 钳制手感）：展开态 150~200 原生跟手，拖到
+        # 150 停滞；推越滞后带（40px）收拢成 44px 图标列；收拢态钉 44，
+        # 右推越滞后带展开——落点=光标位（≥150）并继续跟手；同一次按住
+        # 中可反复收拢↔展开（相对滞后带防原地误回翻），带内松手原样停留。
+        # 首次翻态后吞掉手势剩余 Move、由状态机接管跟手（原生 moveSplitter
+        # 持按下旧锚点，放行会用旧目标把栏宽拽回）
+        self._splitter = QSplitter(Qt.Orientation.Horizontal)
+        self._splitter.setHandleWidth(4)
+        self._splitter.setChildrenCollapsible(False)
+        # 手柄控件首次布局后才存在：拖拽意图过滤器的安装 showEvent 懒装
+        self._split_handle = None
+        # 两段式连续翻态状态机（_split_begin 在每次手柄按下时重置）
+        self._split_regime = "expanded"       # 当前形态（翻态判定的正反面）
+        self._split_fire_desired = SIDEBAR_MIN_W  # 翻态基准线（每次翻态后=翻态点）
+        self._split_tracking = False          # 已接管跟手（首次翻态后 True）
 
         self._sidebar = _SidebarNav()
         self._sidebar.navigate.connect(self.navigate)
-        body.addWidget(self._sidebar)
+        self._splitter.addWidget(self._sidebar)
 
         self._stack = QStackedWidget()
         self._home_page = _HomePage(self.navigate)
         self._stack.addWidget(self._home_page)
-        body.addWidget(self._stack, 1)
-        outer.addLayout(body, 1)
+        self._splitter.addWidget(self._stack)
+        self._splitter.setStretchFactor(0, 0)
+        self._splitter.setStretchFactor(1, 1)
+        outer.addWidget(self._splitter, 1)
 
-        self._home_page.set_env_text(self._env_text())
-        houdini_line, python_line = self._env_status_lines()
+        houdini_line, hip, python_line = self._env_parts()
+        self._home_page.set_hip(hip)
         self._sidebar.set_status(houdini_line, python_line)
+        # hero 的 $HIP 跟随场景刷新（2026-11 用户反馈：开新工程后不刷新）：
+        # showEvent + 回主页 + 可见期 2s 轮询，hip 变了才重写 hero。不用
+        # 全局 hipFile 事件回调——Reload 后回调会引用已删 Qt 对象（package
+        # 的 _scene_poll 同款决策）
+        self._env_hip = hip
+        self._env_poll = QTimer(self)
+        self._env_poll.setInterval(2000)
+        self._env_poll.timeout.connect(self._poll_env)
+        self._env_poll.start()
         # 只保留可嵌入的 key（旧版本 recent 里可能残留 about 等不可嵌入项）
         recent = [k for k in self._recent_store.get("recent", [])
                   if k in EMBEDDABLE_KEYS]
@@ -859,6 +1102,7 @@ class HomeWindow(QWidget):
         automation 已有实例时只激活复用（不切页、不记）。
         """
         if not key or key == HOME_KEY:
+            self._refresh_env()   # 回主页即重读 $HIP（开新工程后路径跟随）
             self._stack.setCurrentWidget(self._home_page)
             self._set_active(HOME_KEY)
             return
@@ -955,12 +1199,110 @@ class HomeWindow(QWidget):
         self._recent_store.set("recent", recent)
         self._sidebar.set_recent(recent)
 
-    def _toggle_sidebar(self):
-        self._collapsed = not self._collapsed
-        self._sidebar.set_collapsed(self._collapsed)
-        self._collapse_btn.setText("›" if self._collapsed else "‹")
-        self._collapse_btn.setToolTip("展开侧栏" if self._collapsed
-                                      else "收起侧栏")
+    # ---- 分界线两段式拖拽（连续翻态）：停滞 → 推越滞后带 → 翻态，
+    # 同一次按住中可反复 收拢↔展开（2026-11-30 三次拍板）
+    def _split_begin(self):
+        """手势开始：按当前停驻形态初始化滞后带基准。
+
+        翻态基准 = 当前钳制线（展开 150 / 收拢 44）；每次翻态后基准重置为
+        翻态点——反向须再推满一个滞后带才回翻（相对滞后：原地不误回翻）。"""
+        collapsed = self._sidebar.maximumWidth() == SIDEBAR_RAIL_W
+        self._split_regime = "collapsed" if collapsed else "expanded"
+        self._split_fire_desired = (SIDEBAR_RAIL_W if collapsed
+                                    else SIDEBAR_MIN_W)
+        self._split_tracking = False
+
+    def _split_fire(self, regime, desired):
+        """翻态并接管跟手（此后该手势的 Move 全部吞掉、由状态机自绘）。
+
+        收拢落 44 图标列；展开落 max(150, 光标位)——落点与光标同源，翻态
+        后 setSizes 跟手不会与原生旧锚点互拽。"""
+        self._split_regime = regime
+        self._split_fire_desired = desired
+        self._split_tracking = True
+        if regime == "collapsed":
+            self._sidebar.set_width_mode(True)
+            pos = SIDEBAR_RAIL_W
+        else:
+            self._sidebar.set_width_mode(False)
+            pos = max(SIDEBAR_MIN_W, min(SIDEBAR_MAX_W, int(desired)))
+        total = max(sum(self._splitter.sizes()), pos + 100)
+        self._splitter.setSizes([pos, total - pos])
+
+    def _split_step(self, desired):
+        """推进翻态判定（相对滞后带 SIDEBAR_BREAK_PX）；返回是否翻态。
+
+        desired 与 QSplitterHandle.moveSplitter 同源（光标全局 x − splitter
+        原点，无按下锚点偏移）：自由段两者相等，原生钳制停滞时 desired
+        仍随光标走、与基准线的差值即停滞过冲量。"""
+        if self._split_regime == "collapsed":
+            if desired >= self._split_fire_desired + SIDEBAR_BREAK_PX:
+                self._split_fire("expanded", desired)
+                return True
+        elif desired <= self._split_fire_desired - SIDEBAR_BREAK_PX:
+            self._split_fire("collapsed", desired)
+            return True
+        return False
+
+    def _split_track(self, desired):
+        """接管后的连续跟手：展开态随光标 150~200，收拢态钉 44。"""
+        if self._split_regime == "collapsed":
+            pos = SIDEBAR_RAIL_W
+        else:
+            pos = max(SIDEBAR_MIN_W, min(SIDEBAR_MAX_W, int(desired)))
+        if pos != self._sidebar.width():
+            total = max(sum(self._splitter.sizes()), pos + 100)
+            self._splitter.setSizes([pos, total - pos])
+
+    def eventFilter(self, obj, event):  # noqa: N802 — Qt 命名约定
+        if obj is self._split_handle:
+            etype = event.type()
+            if etype == QEvent.Type.MouseButtonPress:
+                self._split_begin()
+            elif etype == QEvent.Type.MouseButtonRelease:
+                if not self._split_tracking:
+                    # 松手兜底：拖动流里没翻过态（个别环境 MouseMove 不达
+                    # 手柄过滤器——真机"拉不开"实测）而松手位已推越阈值，
+                    # 补翻态完成手势；带内松手是 no-op
+                    desired = (event.globalPosition().x()
+                               - self._splitter.mapToGlobal(QPoint(0, 0)).x())
+                    self._split_step(desired)
+                self._split_tracking = False  # 手势结束
+            elif etype == QEvent.Type.MouseMove:
+                if event.buttons() & Qt.MouseButton.LeftButton:
+                    desired = (event.globalPosition().x()
+                               - self._splitter.mapToGlobal(QPoint(0, 0)).x())
+                    fired = self._split_step(desired)
+                    if self._split_tracking:
+                        if not fired:
+                            self._split_track(desired)
+                        # 已接管：吞掉本事件——原生 moveSplitter 仍持按下
+                        # 旧锚点，放行会用旧目标把栏宽拽回
+                        return True
+        return super().eventFilter(obj, event)
+
+    # ---- 环境行刷新（hero 的 $HIP 跟随场景）
+    def showEvent(self, event):  # noqa: N802 — Qt 命名约定
+        self._refresh_env()
+        if self._split_handle is None:
+            self._split_handle = self._splitter.handle(1)
+            if self._split_handle is not None:
+                self._split_handle.installEventFilter(self)
+        super().showEvent(event)
+
+    def _poll_env(self):
+        """可见期轮询：不弹窗的轻量刷新（面板常驻可见时也能感知换工程）。"""
+        if not self.isVisible():
+            return
+        self._refresh_env()
+
+    def _refresh_env(self):
+        """重读环境：$HIP 变了才重写 hero，避免无谓重绘。"""
+        _houdini, hip, _py = self._env_parts()
+        if hip == self._env_hip:
+            return
+        self._env_hip = hip
+        self._home_page.set_hip(hip)
 
     # ---- 环境信息
     @staticmethod
@@ -973,6 +1315,8 @@ class HomeWindow(QWidget):
                             + ".".join(str(v)
                                        for v in hou.applicationVersion()))
             hip = hou.hipFile.path()
+            if hip == "untitled.hip":
+                hip = ""   # 未保存场景无真实路径（hero 路径段退化为置灰）
         except Exception:
             pass
         python_line = "Python " + platform.python_version()
@@ -982,15 +1326,6 @@ class HomeWindow(QWidget):
     def _env_status_lines(cls):
         houdini_line, _hip, python_line = cls._env_parts()
         return houdini_line, python_line
-
-    @classmethod
-    def _env_text(cls):
-        houdini_line, hip, python_line = cls._env_parts()
-        parts = [houdini_line]
-        parts.append("$HIP: " + (hip if hip and hip != "untitled.hip"
-                                 else "（未保存）"))
-        parts.append(python_line)
-        return " · ".join(parts)
 
     def paintEvent(self, event):
         """根背景直绘对角渐变（WINDOW_TOP → INK_950）。
