@@ -24,6 +24,15 @@ try:
 except Exception as e:
     _log_failure("安装默认键位失败", e)
 
+# 外观主题：启动即按磁盘配置（appearance.json）提交 theme.TOKENS 并重绑
+# 固化常量——必须先于任何工具窗口构建（窗口构造期读 token），否则首开
+# 的窗口会用源码默认色。幂等；失败回落品牌默认色，只记录不阻塞启动。
+try:
+    from houtools.ui import appearance as _ht_appearance
+    _ht_appearance.ensure_applied()
+except Exception as e:
+    _log_failure("应用外观主题失败", e)
+
 # Recipe Library 的用户库（settings/recipelib.json 的 lib_dirs）在 UI 启动
 # 时即挂入装库链条：面板打开前 Tab 菜单里就能出现这些 recipe 的 session
 # tool。链条由事件循环驱动、主线程零阻塞——装一个库就把控制权还给主循环，

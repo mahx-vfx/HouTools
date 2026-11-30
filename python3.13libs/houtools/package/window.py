@@ -29,8 +29,8 @@
 边界阻塞，「中断」或关窗取消会唤醒等待；窗口底部与扫描遮罩上都有
 「暂停 / 中断」按钮。参数改写与保存仍在主线程，这段很短、不可暂停。
 
-样式：品牌 token 体系——`qss.window_qss(_EXTRA_QSS)`（表格/表头等基础
-表没有的控件在 _EXTRA_QSS 里按 token 补），根 objectName=`htWindow`，
+样式：品牌 token 体系——`qss.window_qss(_EXTRA_QSS_TEMPLATE)`（表格/表头等基础
+表没有的控件在 _EXTRA_QSS_TEMPLATE 里按 token 补），根 objectName=`htWindow`，
 主按钮走 components.PrimaryButton（htRole=primary）。
 """
 
@@ -79,7 +79,7 @@ _SKIP_LABELS = {
 # ---------------------------------------------------------------------------
 # 样式：基础表（qss.window_qss）没有的控件按 token 补在这里
 # ---------------------------------------------------------------------------
-_EXTRA_QSS = """
+_EXTRA_QSS_TEMPLATE = """
 QTableWidget {{
     background-color: {FIELD};
     alternate-background-color: {INK_900};
@@ -108,9 +108,20 @@ QLabel#pkgHintLabel, QLabel#pkgStatusLbl {{
 QPlainTextEdit#pkgLogView {{
     font-family: "Consolas", "Courier New", monospace;
 }}
-""".format(**theme.TOKENS)
+"""
 
-STYLE_SHEET = qss.window_qss(_EXTRA_QSS)
+
+def build_style_sheet():
+    """重建窗口 QSS（appearance.refresh_windows 主题重刷的回放入口）。
+
+    _EXTRA_QSS_TEMPLATE 按 str.format 语义书写（CSS 花括号 {{}} 转义），
+    必须走 format 而非 qss.render；名字在模块全局解析，Reload 后自动
+    取新代码。
+    """
+    return qss.window_qss(_EXTRA_QSS_TEMPLATE.format(**theme.TOKENS))
+
+
+STYLE_SHEET = build_style_sheet()
 
 
 def _repolish(widget):
@@ -453,7 +464,7 @@ class PackageProjectWindow(QWidget):
             super().__init__(parent, Qt.Window)
         self._embedded = bool(embedded)
         self.setObjectName("htWindow")
-        components.apply_window_surface(self)
+        components.apply_window_surface(self, qss_builder=build_style_sheet)
         if not embedded:
             self.setWindowTitle("Package Project")
             self.setMinimumSize(1040, 680)

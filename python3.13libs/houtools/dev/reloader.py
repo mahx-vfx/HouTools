@@ -112,6 +112,14 @@ def reload_all():
             failures.append((name, str(exc)))
             sys.modules.pop(name, None)
 
+    # theme.py 被重载重执行后 TOKENS 回到源码默认——按磁盘配置重放外观
+    # 主题（幂等；失败不影响 reload 本身的成败汇报）
+    try:
+        from houtools.ui import appearance as _appearance
+        _appearance.ensure_applied()
+    except Exception as exc:
+        log.warning("appearance re-apply after reload failed: %s", exc)
+
     if failures:
         detail = "; ".join("{} ({})".format(n, e) for n, e in failures)
         message = "HouTools reload: {} ok, {} FAILED - {}".format(

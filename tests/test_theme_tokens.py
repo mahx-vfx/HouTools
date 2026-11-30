@@ -67,6 +67,37 @@ def check_tokens():
     print("tokens OK (%d)" % len(theme.TOKENS))
 
 
+def check_themes():
+    """外观主题注册表（theme.THEMES）：预设键/值合法 + 默认主题恒等。
+
+    默认主题（墨青橙，colors 空）经 build_tokens 合成必须与源码默认
+    逐字节一致——派生引擎只在基础色被改时才重算，不得污染默认路径
+    （手工精调的 ACCENT_HOVER 等不被算法近似值冲掉）。
+    """
+    assert getattr(theme, "DEFAULT_THEME_ID", None) in theme.THEMES, \
+        "default theme id missing from THEMES"
+    for theme_id, preset in theme.THEMES.items():
+        assert isinstance(preset.get("name"), str) and preset["name"], \
+            "preset %s missing display name" % theme_id
+        for key, value in (preset.get("colors") or {}).items():
+            assert key in theme.TOKENS, \
+                "unknown token in preset %s: %s" % (theme_id, key)
+            assert re.fullmatch(r"#[0-9a-fA-F]{6}", value), \
+                "invalid color in preset %s: %s=%r" % (theme_id, key, value)
+    built = theme.build_tokens(theme.DEFAULT_THEME_ID, {})
+    assert built == theme.DEFAULT_TOKENS, \
+        "default theme build must be byte-identical to source defaults"
+    # 每个内置预设的完整合成表也必须过对比度（预设是我们交付的一部分；
+    # 用户自定义的即时提示走 ui/appearance.py 的同一组配对）
+    from houtools.ui import appearance as _appearance
+    for theme_id in theme.THEMES:
+        failures = _appearance.contrast_report(
+            theme.build_tokens(theme_id, {}))
+        assert not failures, \
+            "preset %s contrast failures: %s" % (theme_id, failures)
+    print("themes OK (%d)" % len(theme.THEMES))
+
+
 def check_python_hex():
     pkg = ROOT / "python3.13libs" / "houtools"
     theme_path = pkg / "ui" / "theme.py"
@@ -127,6 +158,7 @@ def check_contrast():
 
 def main():
     check_tokens()
+    check_themes()
     check_python_hex()
     check_docs()
     check_contrast()

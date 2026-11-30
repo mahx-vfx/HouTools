@@ -288,7 +288,7 @@ except NameError:
 
 from houtools.ui import qss as _ui_qss, theme as _theme
 
-_EXTRA_QSS = """
+_EXTRA_QSS_TEMPLATE = """
 QPushButton#presetBtn {{
     background-color: {INK_850};
     color: {TEXT};
@@ -327,9 +327,20 @@ QSlider#qualitySlider::handle:horizontal:hover {{ background: {INFO}; }}
 QSlider#qualitySlider::handle:horizontal:pressed {{
     background: {INFO_HOVER};
 }}
-""".format(**_theme.TOKENS)
+"""
 
-STYLE_SHEET = _ui_qss.window_qss(_EXTRA_QSS)
+
+def build_style_sheet():
+    """重建窗口 QSS（appearance.refresh_windows 主题重刷的回放入口）。
+
+    _EXTRA_QSS_TEMPLATE 按 str.format 语义书写（CSS 花括号 {{}} 转义），
+    必须走 format 而非 qss.render；名字在模块全局解析，Reload 后自动
+    取新代码。
+    """
+    return _ui_qss.window_qss(_EXTRA_QSS_TEMPLATE.format(**_theme.TOKENS))
+
+
+STYLE_SHEET = build_style_sheet()
 
 # QGroupBox 内联样式，确保覆盖 Houdini 全局样式，消除标题下划线。
 # 2026-11 用户定稿：分组不再是圆角卡片——整窗一个表面，分组只用
@@ -1165,7 +1176,7 @@ class _VideoToSequenceWindow(QWidget):
             super().__init__(parent, Qt.Window)
         self._embedded = bool(embedded)
         self.setObjectName("htWindow")
-        apply_window_surface(self)
+        apply_window_surface(self, qss_builder=build_style_sheet)
         if not embedded:
             self.setWindowTitle("Video to Sequence")
             self.setMinimumSize(500, 560)

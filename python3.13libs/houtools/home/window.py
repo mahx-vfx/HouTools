@@ -248,7 +248,17 @@ QSplitter::handle:horizontal { background: {LINE_SOFT}; }
 QSplitter::handle:horizontal:hover { background: {ACCENT_LINE}; }
 """
 
-STYLE_SHEET = qss.window_qss(qss.render(_EXTRA_QSS))
+def build_style_sheet():
+    """重建主页 QSS（appearance.refresh_windows 主题重刷的回放入口）。
+
+    _EXTRA_QSS 是 qss.render 语义（{TOKEN} 占位、CSS 花括号原样），
+    render 每次现读 theme.TOKENS；名字在模块全局解析，Reload 后自动
+    取新代码。
+    """
+    return qss.window_qss(qss.render(_EXTRA_QSS))
+
+
+STYLE_SHEET = build_style_sheet()
 
 
 # ---------------------------------------------------------------------------
@@ -1034,7 +1044,7 @@ class HomeWindow(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("htWindow")
-        components.apply_window_surface(self)
+        components.apply_window_surface(self, qss_builder=build_style_sheet)
         self.setStyleSheet(STYLE_SHEET)
         fonts.apply(self)
 

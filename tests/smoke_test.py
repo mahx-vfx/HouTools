@@ -7118,10 +7118,10 @@ def main():
     assert _set_win.windowTitle() == "HouTools Settings"
     # 布局照 Recipe 设置面板：左分类列表 + 右内容页 + 底部关闭按钮盒
     from PySide6.QtWidgets import QDialogButtonBox as _SBB
-    assert _set_win.cats.count() == 3
+    assert _set_win.cats.count() == 4
     assert [_set_win.cats.item(i).text()
             for i in range(_set_win.cats.count())] \
-        == ["配置目录", "快捷键", "Automation"]
+        == ["配置目录", "快捷键", "Automation", "外观"]
     assert _set_win.stack.count() == _set_win.cats.count()
     assert _set_win.cats.currentRow() == 0
     assert _set_win.stack.currentIndex() == 0
@@ -7187,6 +7187,93 @@ def main():
             _apps_file.unlink(missing_ok=True)
         else:
             _apps_file.write_bytes(_apps_before)
+    # 外观页（下拉即选即生效版）：内置预设（墨青橙/曜黑橙）+ 用户命名
+    # 主题 + 自定义草稿；下拉点选立即提交 TOKENS 并落盘；色卡编辑落
+    # 自定义项并即时生效（派生别名跟随）
+    from houtools.ui import appearance as _ap_mod
+    from houtools.ui import theme as _ap_theme
+    _set_win.cats.setCurrentRow(3)
+    assert _set_win.stack.currentIndex() == 3
+    _ap_page = _set_win.stack.currentWidget()
+    assert isinstance(_ap_page, _hts._AppearancePage)
+    # 22 个可编辑色块与 EDIT_GROUPS 键一致；下拉清单 = 内置×2 + 自定义
+    _ap_tokens = {t for _g, entries in _ap_mod.EDIT_GROUPS
+                  for t, _l in entries}
+    assert len(_ap_tokens) == 22
+    assert set(_ap_page._swatches) == _ap_tokens
+    assert [_ap_page._combo.itemData(i)
+            for i in range(_ap_page._combo.count())]         == ["moqingcheng", "yaobeicheng", "custom"]
+    assert isinstance(_ap_page._mock, _hts._PreviewMock)
+    assert _ap_page._badge.text() == "● 对比度校验全部通过"
+    assert _ap_theme.TOKENS == _ap_theme.DEFAULT_TOKENS
+
+    # 下拉点选「曜黑橙」→ 立即提交 TOKENS + 落盘 + 色块 hex 跟随
+    _ap_page._on_theme_activated(1)
+    assert _ap_theme.TOKENS["INK_900"] == "#0a1116"
+    assert _ap_page._combo.itemData(_ap_page._combo.currentIndex())         == "yaobeicheng"
+    _ap_cfg_file = Path(_ap_mod.store().path)
+    assert json.loads(_ap_cfg_file.read_text(encoding="utf-8"))["theme"]         == "yaobeicheng"
+    assert _ap_page._swatches["INK_900"][1].text() == "#0a1116"
+    assert _ap_page._mock.styleSheet()
+
+    # 色卡编辑（取色确认后的落点）：自动落自定义草稿、派生别名跟随、
+    # 底色仍来自 base 曜黑橙
+    _ap_page._apply_overrides("yaobeicheng", {"ACCENT": "#00ff00"})
+    assert _ap_page._active_id == "custom"
+    assert _ap_theme.TOKENS["ACCENT"] == "#00ff00"
+    assert _ap_theme.TOKENS["ERROR"] == "#00ff00"
+    assert _ap_theme.TOKENS["INK_900"] == "#0a1116"
+    assert _ap_page._swatches["ACCENT"][1].text() == "#00ff00"
+    _cfg = json.loads(_ap_cfg_file.read_text(encoding="utf-8"))
+    assert _cfg["theme"] == "custom"
+    assert _cfg["custom"] == {"base": "yaobeicheng",
+                              "overrides": {"ACCENT": "#00ff00"}}
+
+    # 命名保存（跳过弹窗走内部入口）→ user_themes 落盘 + 下拉多一项
+    _tokens, _entry = _ap_mod.save_custom_as("冒烟主题")
+    _ap_page._active_id = _entry["id"]
+    _ap_page._reload_combo()
+    _ap_page._sync_from_active()
+    assert [_ap_page._combo.itemData(i)
+            for i in range(_ap_page._combo.count())]         == ["moqingcheng", "yaobeicheng", _entry["id"], "custom"]
+    _cfg = json.loads(_ap_cfg_file.read_text(encoding="utf-8"))
+    assert _cfg["theme"] == _entry["id"]
+    assert len(_cfg["user_themes"]) == 1
+    assert _cfg["user_themes"][0]["colors"] == {"ACCENT": "#00ff00"}
+
+    # 删除激活主题 → 回落 base（曜黑橙），下拉恢复三项
+    _ap_page._active_id = _ap_mod.delete_theme(_entry["id"])
+    _ap_page._reload_combo()
+    _ap_page._sync_from_active()
+    assert _ap_page._active_id == "yaobeicheng"
+    assert _ap_theme.TOKENS["ACCENT"] == "#ff5c38"
+    assert _ap_theme.TOKENS["INK_900"] == "#0a1116"
+    assert [_ap_page._combo.itemData(i)
+            for i in range(_ap_page._combo.count())]         == ["moqingcheng", "yaobeicheng", "custom"]
+
+    # 自定义态「恢复默认」→ 清覆盖、按 base 立即生效
+    _ap_page._apply_overrides("yaobeicheng", {"ACCENT": "#00ff00"})
+    _ap_page._on_reset_custom()
+    assert _ap_mod.load_config()["custom"]["overrides"] == {}
+    assert _ap_theme.TOKENS["ACCENT"] == "#ff5c38"
+
+    # 对比度未达标：仍即时生效（用户拍板下拉即选即生效模型），但提示
+    _ap_page._apply_overrides("yaobeicheng", {"TEXT": "#111111"})
+    assert _ap_theme.TOKENS["TEXT"] == "#111111"
+    assert "对比度未达标" in _set_win._hint.text()
+    # 清理：删配置 + 默认重放（后续用例依赖品牌默认色）
+    _ap_cfg_file.unlink(missing_ok=True)
+    _ap_mod.ensure_applied()
+    assert _ap_theme.TOKENS == _ap_theme.DEFAULT_TOKENS
+    # refresh_windows 对失效登记项安全跳过（weakref 失效不抛、摘除条目）
+    import gc as _gc
+    _dead = QPushButton()
+    _ap_mod.register_qss_source(_dead, None)
+    _dead.deleteLater()
+    _dead = None
+    _gc.collect()
+    _ap_mod.refresh_windows()
+    assert _set_win.styleSheet()
     _set_win.close()
     print("houtools settings window OK")
 

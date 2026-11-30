@@ -21,29 +21,56 @@ def _pixmap(name, size, dpr=2.0):
     return pm
 
 
-def apply_window_surface(widget):
+# apply_window_surface 的 qss_builder 缺省哨兵：以基础 window_qss 登记
+# 重刷构建器；显式传 callable 按它登记；显式传 None 跳过登记（预览
+# mock / appearance.refresh_windows 内部调用，避免覆盖定制 builder）。
+_REGISTER_AUTO = object()
+
+
+def apply_window_palette(widget, tokens=None):
+    """品牌暗色 palette（apply_window_surface 的配色半体，可单独重打）。
+
+    tokens=None 读全局 theme.TOKENS（主题提交后的重刷路径）；外观页
+    预览传候选 token 表渲染（与 qss.render_with 同源候选）。
+    """
+    src = theme.TOKENS if tokens is None else tokens
+    widget.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+    widget.setAutoFillBackground(True)
+    pal = widget.palette()
+    pal.setColor(QtGui.QPalette.ColorRole.Window, QtGui.QColor(src["INK_950"]))
+    pal.setColor(QtGui.QPalette.ColorRole.Base, QtGui.QColor(src["INK_950"]))
+    pal.setColor(QtGui.QPalette.ColorRole.AlternateBase, QtGui.QColor(src["INK_900"]))
+    pal.setColor(QtGui.QPalette.ColorRole.WindowText, QtGui.QColor(src["TEXT"]))
+    pal.setColor(QtGui.QPalette.ColorRole.Text, QtGui.QColor(src["TEXT"]))
+    pal.setColor(QtGui.QPalette.ColorRole.Button, QtGui.QColor(src["INK_850"]))
+    pal.setColor(QtGui.QPalette.ColorRole.ButtonText, QtGui.QColor(src["TEXT"]))
+    pal.setColor(QtGui.QPalette.ColorRole.PlaceholderText,
+                 QtGui.QColor(src["TEXT_4"]))
+    pal.setColor(QtGui.QPalette.ColorRole.Highlight, QtGui.QColor(src["ACCENT"]))
+    pal.setColor(QtGui.QPalette.ColorRole.HighlightedText,
+                 QtGui.QColor(src["INK_1000"]))
+    widget.setPalette(pal)
+
+
+def apply_window_surface(widget, tokens=None, qss_builder=_REGISTER_AUTO):
     """工具窗口/面板根部件统一暗色表面。
 
     Houdini 的 pane 底色（灰色）会从透明区域透出；QWidget 子类还要
     ``WA_StyledBackground`` 才画 QSS 背景。这里同时设置 palette 兜底，
     让未写样式的子控件也落在品牌暗色上（Python Panel 尤其需要）。
+
+    qss_builder 同时是 QSS 重刷登记入口（主题切换时由
+    ``appearance.refresh_windows`` 回放）：默认以基础 window_qss 登记；
+    带 extra QSS 的窗口传自己的构建器（如
+    ``lambda: qss.window_qss(_EXTRA_QSS)``——闭包内运行时取 qss 函数，
+    Reload 后自动用新代码）；传 None 只打表面不登记。
     """
-    widget.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
-    widget.setAutoFillBackground(True)
-    pal = widget.palette()
-    pal.setColor(QtGui.QPalette.ColorRole.Window, QtGui.QColor(theme.color("INK_950")))
-    pal.setColor(QtGui.QPalette.ColorRole.Base, QtGui.QColor(theme.color("INK_950")))
-    pal.setColor(QtGui.QPalette.ColorRole.AlternateBase, QtGui.QColor(theme.color("INK_900")))
-    pal.setColor(QtGui.QPalette.ColorRole.WindowText, QtGui.QColor(theme.color("TEXT")))
-    pal.setColor(QtGui.QPalette.ColorRole.Text, QtGui.QColor(theme.color("TEXT")))
-    pal.setColor(QtGui.QPalette.ColorRole.Button, QtGui.QColor(theme.color("INK_850")))
-    pal.setColor(QtGui.QPalette.ColorRole.ButtonText, QtGui.QColor(theme.color("TEXT")))
-    pal.setColor(QtGui.QPalette.ColorRole.PlaceholderText,
-                 QtGui.QColor(theme.color("TEXT_4")))
-    pal.setColor(QtGui.QPalette.ColorRole.Highlight, QtGui.QColor(theme.color("ACCENT")))
-    pal.setColor(QtGui.QPalette.ColorRole.HighlightedText,
-                 QtGui.QColor(theme.color("INK_1000")))
-    widget.setPalette(pal)
+    apply_window_palette(widget, tokens)
+    if qss_builder is None:
+        return
+    from houtools.ui import appearance
+    appearance.register_qss_source(
+        widget, None if qss_builder is _REGISTER_AUTO else qss_builder)
 
 
 class BrandHeader(QtWidgets.QWidget):

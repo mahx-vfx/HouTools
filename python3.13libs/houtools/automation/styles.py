@@ -11,7 +11,7 @@
 
 from houtools.ui import qss, theme
 
-_EXTRA = """
+_EXTRA_TEMPLATE = """
 QWidget#taskSlot {{
     background-color: {INK_900};
     border: 1px solid {LINE};
@@ -54,6 +54,18 @@ QLabel#taskCountLabel {{
     color: {TEXT_2};
     background: transparent;
 }}
-""".format(**theme.TOKENS)
+"""
 
-STYLE_SHEET = qss.window_qss(_EXTRA)
+
+def build_style_sheet(tokens=None):
+    """重建面板 QSS（appearance.refresh_windows 主题重刷的回放入口）。
+
+    tokens=None 取当前全局 theme.TOKENS（重刷路径）；外观/测试可传候选
+    表预渲染。_EXTRA_TEMPLATE 按 str.format 语义书写（CSS 花括号
+    ``{{}}`` 转义），必须走 format 而非 qss.render。
+    """
+    src = theme.TOKENS if tokens is None else tokens
+    return qss.window_qss(_EXTRA_TEMPLATE.format(**src))
+
+
+STYLE_SHEET = build_style_sheet()

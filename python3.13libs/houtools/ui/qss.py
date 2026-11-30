@@ -50,6 +50,26 @@ def render(template):
     return _TOKEN_RE.sub(_sub, template)
 
 
+def render_with(tokens, template):
+    """按传入 token 表填充 ``{TOKEN}``（预览/候选态专用，不碰全局）。
+
+    与 ``render`` 的差别：token 来源是调用方合成的完整表（外观页预览
+    传 ``theme.build_tokens`` 产物），未登记的 token 同样 KeyError
+    （防拼错静默落成字面量选择器）；CHECK_*_ICON 缺失时自动补。
+    """
+    mapping = dict(tokens)
+    mapping.setdefault("CHECK_OFF_ICON", _CHECK_OFF_ICON)
+    mapping.setdefault("CHECK_ON_ICON", _CHECK_ON_ICON)
+
+    def _sub(match):
+        name = match.group(1)
+        if name not in mapping:
+            raise KeyError("unknown qss token: %s" % name)
+        return mapping[name]
+
+    return _TOKEN_RE.sub(_sub, template)
+
+
 # ---------------------------------------------------------------------------
 # 基础窗口
 # ---------------------------------------------------------------------------

@@ -1138,7 +1138,7 @@ def _run_with_progress(parent, label, work):
 
 
 # Recipe Library 专用 QSS（品牌 token）：侧栏树/开关条与卡片面板。
-_EXTRA_QSS = """
+_EXTRA_QSS_TEMPLATE = """
 QTreeWidget#sidebarTree {{
     background-color: {FIELD};
     border: none;
@@ -1181,7 +1181,18 @@ QLineEdit:focus {{
     border: 2px solid {INFO};
     padding: 3px 7px;
 }}
-""".format(**theme.TOKENS)
+"""
+
+
+def build_style_sheet():
+    """重建主窗口 QSS（appearance.refresh_windows 主题重刷的回放入口）。
+
+    _EXTRA_QSS_TEMPLATE 按 str.format 语义书写（CSS 花括号 {{}} 转义），
+    现做 format 而非烤死成品——名字在模块全局解析，Reload 后自动取
+    新代码。
+    """
+    return qss.window_qss(_EXTRA_QSS_TEMPLATE.format(**theme.TOKENS))
+
 
 class _RecipeLibraryWindow(QtWidgets.QWidget):
     """Recipe Library 主窗口（window_manager 单例登记）。"""
@@ -1189,7 +1200,7 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
     PREVIEW_W = 272
     PREVIEW_H = 190
 
-    STYLE_SHEET = qss.window_qss(_EXTRA_QSS)
+    STYLE_SHEET = build_style_sheet()
 
     def __init__(self, parent=None, flags=None, embedded=False):
         if embedded:
@@ -1203,7 +1214,7 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         self.setObjectName("htWindow")
         if not embedded:
             self.setWindowTitle("Recipe Library")
-        apply_window_surface(self)
+        apply_window_surface(self, qss_builder=build_style_sheet)
         self.setStyleSheet(self.STYLE_SHEET)
         if not embedded:
             self.resize(1240, 680)

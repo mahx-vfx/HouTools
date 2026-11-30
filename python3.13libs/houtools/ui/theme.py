@@ -12,6 +12,8 @@
 - 状态不能只靠颜色：必须同时有图标或文字
 """
 
+import re
+
 # ---------------------------------------------------------------------------
 # 色彩
 # ---------------------------------------------------------------------------
@@ -224,3 +226,148 @@ DOC_LINK_COLOR = TOKENS["INFO"]
 DOC_CODE_BG = TOKENS["INK_850"]
 DOC_QUOTE_BG = TOKENS["INK_900"]
 DOC_QUOTE_BAR = TOKENS["LINE_STRONG"]
+
+
+# ---------------------------------------------------------------------------
+# 主题预设（外观设置）。raw hex 只允许出现在本文件；预设放独立注册表、
+# 不往 TOKENS 增删键——docs/index.html 的 :root 变量集与 TOKENS 键集
+# 同步被 tests/test_about_sync.py 锁死，动键集会破坏该契约。
+# ---------------------------------------------------------------------------
+THEMES = {
+    # 墨青橙（默认）：当前品牌配色本体，colors 留空 = 逐 token 取源码
+    # 默认值；后续预设往此注册表追加 {"name": 显示名, "colors": 覆盖表}
+    "moqingcheng": {
+        "name": "墨青橙",
+        "colors": {},
+    },
+    # 曜黑橙：源自用户提供的 Studio Console 设计稿（A_Studio_Console.svg，
+    # 2026-12）——深靛蓝黑底 + 暖褐线条（冷底暖线签名）+ 同款品牌橙/电光蓝
+    # + 薄荷绿成功色 + 冷白文字。SUCCESS/GRID_LINE 等为显式给出、不走派生
+    "yaobeicheng": {
+        "name": "曜黑橙",
+        "colors": {
+            "INK_1000": "#02070a",
+            "INK_950": "#070e13",
+            "INK_900": "#0a1116",
+            "INK_850": "#0e171e",
+            "INK_800": "#1e2d38",
+            "WINDOW_TOP": "#050c11",
+            "FIELD": "#050b0f",
+            "DISABLED": "#0c151b",
+            "LINE": "#2b2421",
+            "LINE_SOFT": "#201a18",
+            "LINE_STRONG": "#34434d",
+            "TEXT": "#e8f0f5",
+            "TEXT_2": "#9aa8b2",
+            "TEXT_3": "#8b9aa5",
+            "TEXT_4": "#52616c",
+            "SUCCESS": "#70c9a0",
+            "SUCCESS_TEXT": "#8fe0b8",
+            "GRID_LINE": "#253642",
+        },
+    },
+}
+
+DEFAULT_THEME_ID = "moqingcheng"
+
+
+def _is_hex6(value):
+    return (isinstance(value, str)
+            and bool(re.fullmatch(r"#[0-9a-fA-F]{6}", value)))
+
+
+def _mix_hex(hex_color, target_rgb, ratio):
+    """``#rrggbb`` 向 target_rgb 线性混合 ratio（0-1），返回 ``#rrggbb``。
+
+    仅用于派生：用户改 ACCENT 时按亮/暗推导 hover/pressed，默认主题
+    的手工精调值不走这里（默认路径保持源码值逐字节一致）。
+    """
+    value = hex_color.lstrip("#")
+    parts = []
+    for i in range(3):
+        c = int(value[i * 2:i * 2 + 2], 16)
+        parts.append(round(c + (target_rgb[i] - c) * ratio))
+    return "#{:02x}{:02x}{:02x}".format(*parts)
+
+
+def _derive_on_override(tokens, explicit):
+    """基础色被预设/覆盖改掉时重算派生 token（未被显式给出才动）。
+
+    派生关系与源码默认值一一对应：
+    - ACCENT → ACCENT_SOFT/_STRONG/_LINE（rgba 变体）、ACCENT_HOVER
+      （混白 10%）、ACCENT_PRESSED（混黑 12%）、ERROR（别名）
+    - INFO → INFO_SOFT/_LINE、FOCUS_RING、SUCCESS、GRID_DOT（别名）
+    explicit = 被预设/覆盖显式给出过的键集合；派生键若也被显式给出，
+    以显式值为准（预设作者想精确控制 hover/pressed 就直接写进 colors）。
+    """
+    def _recompute(key, value):
+        if key not in explicit:
+            tokens[key] = value
+
+    if "ACCENT" in explicit:
+        accent = tokens["ACCENT"]
+        _recompute("ACCENT_HOVER", _mix_hex(accent, (255, 255, 255), 0.10))
+        _recompute("ACCENT_PRESSED", _mix_hex(accent, (0, 0, 0), 0.12))
+        _recompute("ACCENT_SOFT", with_alpha(accent, 0.12))
+        _recompute("ACCENT_SOFT_STRONG", with_alpha(accent, 0.22))
+        _recompute("ACCENT_LINE", with_alpha(accent, 0.35))
+        _recompute("ERROR", accent)
+    if "INFO" in explicit:
+        info = tokens["INFO"]
+        _recompute("INFO_SOFT", with_alpha(info, 0.14))
+        _recompute("INFO_LINE", with_alpha(info, 0.42))
+        _recompute("FOCUS_RING", info)
+        _recompute("SUCCESS", info)
+        _recompute("GRID_DOT", info)
+
+
+def build_tokens(theme_id, overrides=None):
+    """按主题 id + 用户覆盖合成完整 token 表（纯函数，不改全局）。
+
+    合并顺序：DEFAULT_TOKENS ← 预设 colors ← overrides。未知 token 键
+    与非法色值静默丢弃（合法性提示在外观层做，本文件保持零依赖）。
+    返回新 dict，可直接交给 :func:`commit_tokens` 提交。
+    """
+    preset = THEMES.get(theme_id) or THEMES[DEFAULT_THEME_ID]
+    tokens = dict(DEFAULT_TOKENS)
+    explicit = set()
+    for source in (preset.get("colors"), overrides):
+        if not source:
+            continue
+        for key, value in source.items():
+            if key in DEFAULT_TOKENS and _is_hex6(value):
+                tokens[key] = value
+                explicit.add(key)
+    _derive_on_override(tokens, explicit)
+    return tokens
+
+
+def commit_tokens(tokens):
+    """把合成好的 token 表原地提交进 TOKENS（dict 对象身份不变）。
+
+    原地更新保住两类活引用：``qss._tokens()`` 每次调用现读 TOKENS；
+    ``recipelib/docs.py`` 的 ``_HEAD_STYLES = theme.DOC_HEADINGS`` 持有
+    dict 引用——DOC_HEADINGS 用条目赋值原地重建（1-3 色位跟随 token，
+    4-6 是固定内容色不动），引用不失效。
+    """
+    TOKENS.clear()
+    TOKENS.update(tokens)
+    DOC_HEADINGS[1] = (15.0, TOKENS["ACCENT"], 700, 10, 4)
+    DOC_HEADINGS[2] = (12.5, TOKENS["WARNING"], 600, 8, 3)
+    DOC_HEADINGS[3] = (11.25, TOKENS["SUCCESS"], 500, 7, 2)
+    # import 期固化的模块级字符串别名：重绑到新值（docs/capture 等的
+    # 活引用由 ui.appearance._rebind_frozen 处理，这里只管 theme 自身）
+    globals()["FOCUS_RING"] = TOKENS["FOCUS_RING"]
+    globals()["NEUTRAL_CONTENT"] = TOKENS["TEXT_3"]
+    globals()["DOC_BOLD_COLOR"] = TOKENS["WARNING"]
+    globals()["DOC_ITALIC_COLOR"] = TOKENS["SUCCESS_TEXT"]
+    globals()["DOC_LINK_COLOR"] = TOKENS["INFO"]
+    globals()["DOC_CODE_BG"] = TOKENS["INK_850"]
+    globals()["DOC_QUOTE_BG"] = TOKENS["INK_900"]
+    globals()["DOC_QUOTE_BAR"] = TOKENS["LINE_STRONG"]
+
+
+# 进程内原始默认快照：build_tokens 永远从这里出发合并（commit_tokens
+# 原地改 TOKENS 不影响本快照）。模块被 Reload 重执行时随模块体重建，
+# 仍是源码默认——重放由 ui.appearance.ensure_applied 负责。
+DEFAULT_TOKENS = dict(TOKENS)

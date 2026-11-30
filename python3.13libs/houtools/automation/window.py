@@ -53,7 +53,7 @@ from houtools.automation.execution_engine import (
     ExecutionEngine,
     _mask_webhook_url,
 )
-from houtools.automation.styles import STYLE_SHEET
+from houtools.automation.styles import STYLE_SHEET, build_style_sheet
 
 from houtools.core.constants import PROJECT_ROOT
 from houtools.dev import status
@@ -1057,6 +1057,10 @@ class AutomationWindow(QWidget):
         self.setMinimumSize(600, 450)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setStyleSheet(STYLE_SHEET)
+        # 登记主题重刷（appearance.refresh_windows 回放 build_style_sheet；
+        # 面板不经 apply_window_surface，palette 在上方手工设置）
+        from houtools.ui import appearance as _appearance
+        _appearance.register_qss_source(self, build_style_sheet)
         tool_fonts.apply(self)   # 工具统一字体（子树继承，Panel/浮窗共用本类）
         self.logDirWriteFailed.connect(self._on_log_dir_failed)
         # 日志锁在构造期单线程创建：原惰性创建是 check-then-act，两线程
