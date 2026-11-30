@@ -65,26 +65,29 @@ HomeWindow(QWidget)                     # 根：htWindow + apply_window_surface 
   内容区之间的 `QSplitter` 分界线（handleWidth 4；QSS 手柄 LINE_SOFT、
   hover ACCENT_LINE）；**收起后保留 44px 简略版图标列**。
 - **最终机制（连续翻态状态机，2026-11-30 三次拍板「同一次按住中反复
-  收拢↔展开」；停滞参照 Recipe 侧栏 min 150 的原生钳制）**：
-  - 展开态：`_SidebarNav.set_width_mode(False)` → min 150 / max 200 自由
-    拖、原生 1:1 跟手；拖到 150 被 min 钳制**停滞**；带内松手原样停留，
-    **无松手吸附**；收拢态：`set_width_mode(True)` min=max=44 钉死（右拉
-    同样停滞在 44）；`setChildrenCollapsible(False)` 禁拖到 0；
+  收拢↔展开」；停滞参照 Recipe 侧栏原生 min 钳制）**：
+  - 展开态：`_SidebarNav.set_width_mode(False)` → min 160 / max 200 自由
+    拖、原生 1:1 跟手；拖到 160 被 min 钳制**停滞**（2026-11-30 四次拍板，
+    用户参考面板截图绿线「不希望有太宽的活动感觉」提高下限——176 过头
+    回退 160，只保留 160~200 少量收窄余量）；带内松手原样停留，
+    **无松手吸附**；
+    收拢态：`set_width_mode(True)` min=max=44 钉死（右拉同样停滞在 44）；
+    `setChildrenCollapsible(False)` 禁拖到 0；
   - **desired 与 QSplitterHandle.moveSplitter 同源**：`光标全局 x −
     splitter.mapToGlobal(0,0).x()`（绝对映射、无按下锚点偏移）——自由段
     两者相等、钳制停滞时 desired 仍随光标走，与基准线的差值即停滞过冲量；
   - **相对滞后带（连续翻态的核心）**：手势开始（手柄 press）基准
-    `_split_fire_desired` = 当前钳制线（展开 150 / 收拢 44）；desired 过
+    `_split_fire_desired` = 当前钳制线（展开 160 / 收拢 44）；desired 过
     基准 ±`SIDEBAR_BREAK_PX(40)` 即翻态，**基准重置为翻态点**——反方向须
     再推满 40px 才回翻。必须相对、不能绝对：绝对阈值（110/84）在收拢后
     光标已在 84~110 区间，下一拍即误回翻（瞬间抖动）；相对滞后让往复的
     每一段都是"再推一下"，`tests/probe_sidebar_pull.py` D 场景实测一次
     按住 收拢(98)→展开(140)→跟手(160)→再收拢(100)→松手→再展开(170)；
-  - **翻态落点**：收拢=44；展开=`max(150, 光标位)`——落点与光标同源，
+  - **翻态落点**：收拢=44；展开=`max(160, 光标位)`——落点与光标同源，
     翻态后 setSizes 跟手不会与原生旧锚点互拽（固定落 176 会在下一拍被
     原生 moveSplitter 的旧目标拽回 min）；
   - **首次翻态后接管跟手（`_split_tracking`）**：此后该手势的 MouseMove
-    全部吞掉（返回 True），由状态机自绘——展开态随光标 150~200、收拢态
+    全部吞掉（返回 True），由状态机自绘——展开态随光标 160~200、收拢态
     钉 44（`_split_track` 每次 setSizes，pos==当前宽时零开销 no-op）。
     必须吞：原生 moveSplitter 持按下旧锚点，放行会用旧目标把栏宽拽回；
     翻态前不吞（原生自由跟手段保留，Move 不达过滤器时兜底不受影响）；
@@ -99,12 +102,12 @@ HomeWindow(QWidget)                     # 根：htWindow + apply_window_surface 
     兜底收拢/带内松手不翻/自由宽松手不翻；
   - 手柄过滤器 showEvent 懒安装（手柄首次布局后才存在）；**MouseMove 必须
     `buttons() & LeftButton` 过滤**——光标悬停手柄也会来 MouseMove；
-  - 形态仍由 `_SidebarNav.resizeEvent` 按栏宽驱动（`width() < 150` →
+  - 形态仍由 `_SidebarNav.resizeEvent` 按栏宽驱动（`width() < 160` →
     `_apply_form(True)` 简略版图标列：条目 `set_compact`：`setFixedWidth(44)`
     + 边距 14/14 居中 16px 图标 + body 边距归零 + `setAlignment(AlignHCenter)`
-    + 文字/分组/最近使用/状态行隐藏）——栏宽只驻留 44 与 150~200，中间态
+    + 文字/分组/最近使用/状态行隐藏）——栏宽只驻留 44 与 160~200，中间态
     不驻留（翻态是一次原子 relayout，resizeEvent 只落在终宽上）；44 图标列
-    原生不可达（展开 min 钉 150），只能经翻态到达。
+    原生不可达（展开 min 钉 160），只能经翻态到达。
 - **废弃方案（教训保留，勿复活）**：①吸附挂 splitterMoved——与手上拖拽互抢
   setSizes 来回闪烁；②「松手吸附 + 拖动预览」——收起方向需拖拽锁才稳，
   展开方向 setSizes 弹 176 与光标互抢 →「合拢后拉不开」，两方向不对称补丁

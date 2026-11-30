@@ -83,7 +83,7 @@ Houdini 生效。当前生效位置可随时在 `HouTools → HouTools Settings.
 ### Home
 
 - 入口：Houdini 面板栏的 `+`（**New Pane Tab Type**）菜单底部的 **HouTools Home**，以及面板标签下拉菜单（Toolbar Menu）里的同名项——点它就在当前面板嵌入一个控制台标签页（不是菜单弹窗）；标签可拖到任意布局停靠、随布局保存。界面定义随包放在 `python_panels/`（在 `$HOUDINI_PATH` 上，启动自动加载），文件内的 `includeInPaneTabMenu` / `includeInToolbarMenu` 菜单提示负责让它出现在这两个菜单里。
-- 控制台导航（2026-11 改版）：左侧边栏按分类分组列出 6 个工具（Automation / HDR Library / Recipe Library / Package Project / Video to Sequence / HouTools Settings）+ **最近使用**（最多 4 条，随打开自动记录）+ 底部环境状态行；拖动侧栏与内容区之间的分界线可收拢/展开侧栏：拖到最窄会停滞，再推一下整列收成 44px 图标列，从图标列向右推一下即展开（展开宽度 150~200 随意调）。
+- 控制台导航（2026-11 改版）：左侧边栏按分类分组列出 6 个工具（Automation / HDR Library / Recipe Library / Package Project / Video to Sequence / HouTools Settings）+ **最近使用**（最多 4 条，随打开自动记录）+ 底部环境状态行；拖动侧栏与内容区之间的分界线可收拢/展开侧栏：拖到最窄会停滞，再推一下整列收成 44px 图标列，从图标列向右推一下即展开（展开宽度 160~200）。
 - 页面跳转：点卡片或侧栏项，工具**在当前面板内**切入自己的页面（不是弹窗），页面带与主页同语言的页头；侧栏「总览」随时返回主页。使用手册保持浏览器打开。
 - **双入口并存**：顶部菜单 `HouTools → …` 仍打开独立窗口（HDR/Recipe 的「全局置顶」等窗口能力保留），与主页页面是两个独立实例、状态不互通。Automation 全局单实例：主页点它时若已有面板（停靠/浮动）就只激活定位、不重复开。
 - 卡片：工具图谱卡片（Automation / HDR Library / Recipe Library / Package Project / Video to Sequence / HouTools Settings / 使用手册），搜索框按名称/副标题/标签过滤（多词 AND）；分类胶囊切换 全部 / 自动化 / 资源库 / 工程 / 媒体 / 系统，右侧实时显示命中数量。

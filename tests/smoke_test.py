@@ -3191,26 +3191,29 @@ def main():
     assert home_win._stack.currentWidget() is home_win._home_page
 
     # ---- 侧栏两段式连续翻态（2026-11-30 三次拍板「同一次按住中反复
-    # 收拢↔展开」）：展开态 150~200 原生跟手（Recipe 侧栏同款），拖到 150
-    # 停滞；推越滞后带（40px）收拢成 44px 图标列；收拢态钉 44，右推越滞后带
-    # 展开（落点=光标位 ≥150）并继续跟手；翻态基准=翻态点（相对滞后，
-    # 原地不误回翻）
-    assert home_win._sidebar.minimumWidth() == 150, "展开态 min=停滞线"
+    # 收拢↔展开」）：展开态 160~200 原生跟手，拖到 160 停滞（四次拍板参考
+    # 截图绿线提高下限、176 过头回退 160：只保留少量收窄余量）；推越滞后带
+    # （40px）收拢成 44px 图标列；收拢态钉 44，右推越滞后带展开（落点=光标
+    # 位 ≥160）并继续跟手；翻态基准=翻态点（相对滞后，原地不误回翻）
+    assert home_win._sidebar.minimumWidth() == 160, "展开态 min=停滞线"
     assert home_win._sidebar.maximumWidth() == 200, "侧栏不应能扩太大"
     assert not hasattr(home_win, "_snap_after_drag"), \
         "松手吸附已废弃（手感由停滞+滞后带承担），勿复活"
     assert not hasattr(home_win, "_split_swallow"), \
         "一次手势单翻态锁已废弃（用户要连续翻态），勿复活"
-    # 展开态自由宽：176 完整形态
+    # 展开态自由宽：176~200
     home_win._splitter.setSizes([176, 700])
     app.processEvents()
     assert not home_win._sidebar._compact
     assert home_win._sidebar._items[0]._label.isVisible()
-    # 拖窄越过停滞线（setSizes 模拟拖到 100）→ 原生钳制停 150，不进中间态；
-    # 44 图标列原生不可达（min 钉 150），只能经收拢翻态到达——状态机序列①固化
+    # 拖窄越过停滞线（setSizes 模拟拖到 100/150）→ 原生钳制停 160；
+    # 44 图标列原生不可达（min 钉 160），只能经收拢翻态到达——状态机序列①固化
     home_win._splitter.setSizes([100, 800])
     app.processEvents()
-    assert home_win._sidebar.width() == 150, "展开态 min 停滞，44~149 不驻留"
+    assert home_win._sidebar.width() == 160, "窄于停滞线一律钳回 160"
+    home_win._splitter.setSizes([150, 846])
+    app.processEvents()
+    assert home_win._sidebar.width() == 160, "150 也钳回停滞线 160"
     assert not home_win._sidebar._compact, "停滞带仍是完整形态"
     home_win._splitter.setSizes([176, 700])
     app.processEvents()
@@ -3241,12 +3244,12 @@ def main():
             home_win.eventFilter(
                 _shandle, _split_event(_hev.Type.MouseMove, _sox + _gx, True))
 
-    # ① 同一次按住：左推收拢（≤110）→ 右推展开（≥150）→ 跟手 → 再收拢
+    # ① 同一次按住：左推收拢（≤120）→ 右推展开（≥160）→ 跟手 → 再收拢
     # → 再展开（每次翻态后基准=翻态点，反向须再推满 40px）
     home_win.eventFilter(_shandle,
                          _split_event(_hev.Type.MouseButtonPress,
                                       _sox + 178, True))
-    _split_moves(166, 154, 142, 130, 118, 110)
+    _split_moves(166, 154, 142, 130, 120)
     app.processEvents()
     assert home_win._sidebar.width() == 44, "推越滞后带应收拢"
     assert home_win._split_tracking, "翻态后应接管跟手"
@@ -3254,31 +3257,33 @@ def main():
     assert not home_win._sidebar._items[0]._label.isVisible()
     assert home_win._sidebar._items[0].width() == 44, "图标列条目按栏宽居中"
     assert home_win._sidebar.maximumWidth() == 44, "收拢态钉死图标列宽"
-    _split_moves(120, 130, 140, 150)
+    _split_moves(130, 160)
     app.processEvents()
-    assert home_win._sidebar.width() == 150, "同手势应连续展开（落点=光标位）"
-    _split_moves(170)
-    assert home_win._sidebar.width() == 170, "接管后应随光标 1:1 跟手"
-    _split_moves(160, 130, 110)
+    assert home_win._sidebar.width() == 160, "同手势应连续展开（落点=光标位）"
+    _split_moves(180)
+    assert home_win._sidebar.width() == 180, "接管后应随光标 1:1 跟手"
+    _split_moves(170, 100)
     app.processEvents()
     assert home_win._sidebar.width() == 44, "同手势应连续再收拢（相对滞后）"
-    _split_moves(130, 150)
+    # 快甩使翻态点偏离典型阈值（100 ≠ 120）：再展开须以 100+40=140 为准，
+    # 120 处不翻——证明基准随翻态点重置（绝对阈值设计会在此误翻）
+    _split_moves(120, 140)
     app.processEvents()
-    assert home_win._sidebar.width() == 150, "同手势应连续再展开"
-    _split_moves(165)
+    assert home_win._sidebar.width() == 160, "同手势应连续再展开（相对基准 140）"
+    _split_moves(190)
     home_win.eventFilter(_shandle,
                          _split_event(_hev.Type.MouseButtonRelease,
-                                      _sox + 165, False))
+                                      _sox + 190, False))
     app.processEvents()
-    assert home_win._sidebar.width() == 165, "松手应停在跟手位"
+    assert home_win._sidebar.width() == 190, "松手应停在跟手位"
     assert not home_win._split_tracking
-    assert home_win._sidebar.minimumWidth() == 150
+    assert home_win._sidebar.minimumWidth() == 160
     assert home_win._sidebar.maximumWidth() == 200
 
     # ② 松手兜底（"拉不开"修复）：拖动流没翻过态而松手位推越阈值 → 补翻态
     home_win.eventFilter(_shandle,
                          _split_event(_hev.Type.MouseButtonPress,
-                                      _sox + 176, True))
+                                      _sox + 180, True))
     _split_moves(130)
     home_win.eventFilter(_shandle,
                          _split_event(_hev.Type.MouseButtonRelease,
@@ -3298,12 +3303,12 @@ def main():
     home_win.eventFilter(_shandle,
                          _split_event(_hev.Type.MouseButtonPress,
                                       _sox + 46, True))
-    _split_moves(150, 165)
+    _split_moves(100, 180)
     home_win.eventFilter(_shandle,
                          _split_event(_hev.Type.MouseButtonRelease,
-                                      _sox + 165, False))
+                                      _sox + 180, False))
     app.processEvents()
-    assert home_win._sidebar.width() == 165, "自由宽松手不应翻态"
+    assert home_win._sidebar.width() == 180, "自由宽松手不应翻态"
     assert not home_win._sidebar._compact
 
     # ---- 路由：真实页面工厂懒加载进 stack（无头可实例化）

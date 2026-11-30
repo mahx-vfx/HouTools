@@ -108,9 +108,11 @@ HOME_KEY = "home"
 RECENT_FILE = "home.json"
 RECENT_MAX = 4
 
-SIDEBAR_W = 176                # 初始/恢复宽（sizeHint，展开翻态落点）
+SIDEBAR_W = 176                # 初始/恢复宽（sizeHint）
 SIDEBAR_RAIL_W = 44            # 收起图标列宽
-SIDEBAR_MIN_W = 150            # 展开态停滞线（min 钳制）= 收拢翻态基准 = 形态切分
+SIDEBAR_MIN_W = 160            # 展开态停滞线 = 收拢翻态基准（2026-11-30 用户
+                               # 拍板参考截图绿线提高下限减少收窄活动量；
+                               # 176 过头回退 160，保留 160~200 少量余量）
 SIDEBAR_MAX_W = 200            # 展开态上限（2026-11 用户反馈 280 太宽）
 SIDEBAR_BREAK_PX = 40          # 翻态滞后带：过基准线再推这么多 px 才翻态
                                # （同一次按住中可反复 收拢↔展开）
@@ -327,8 +329,8 @@ class _SidebarNav(QWidget):
         self._recent_items = []
         self._compact = False
         # 宽度交给 QSplitter 分界线两段式拖拽（HomeWindow 切换钳制模式）：
-        # 展开态 150~200 原生跟手（min 150 即停滞线，Recipe 侧栏同款原生
-        # 钳制手感），收拢态钉死 44px 图标列
+        # 展开态 160~200 原生跟手（min 160 即停滞线——收窄到 160 即停滞，
+        # 只保留少量拖动余量），收拢态钉死 44px 图标列
         self.set_width_mode(False)
 
         outer = QVBoxLayout(self)
@@ -1048,12 +1050,13 @@ class HomeWindow(QWidget):
         outer.addWidget(components.BrandHeader("Home", version=__version__))
 
         # 侧栏 + 页面栈之间是可拖动的分界线（两段式连续翻态，停滞参照
-        # Recipe 侧栏原生 min 钳制手感）：展开态 150~200 原生跟手，拖到
-        # 150 停滞；推越滞后带（40px）收拢成 44px 图标列；收拢态钉 44，
-        # 右推越滞后带展开——落点=光标位（≥150）并继续跟手；同一次按住
-        # 中可反复收拢↔展开（相对滞后带防原地误回翻），带内松手原样停留。
-        # 首次翻态后吞掉手势剩余 Move、由状态机接管跟手（原生 moveSplitter
-        # 持按下旧锚点，放行会用旧目标把栏宽拽回）
+        # Recipe 侧栏原生 min 钳制手感）：展开态 160~200 原生跟手，拖到
+        # 160 停滞（下限已提高，只保留少量余量）；推越滞后带（40px）
+        # 收拢成 44px 图标列；收拢态钉 44，右推越滞后带展开——落点=光标位
+        # （≥160）并继续跟手；同一次按住中可反复收拢↔展开（相对滞后带防
+        # 原地误回翻），带内松手原样停留。首次翻态后吞掉手势剩余 Move、
+        # 由状态机接管跟手（原生 moveSplitter 持按下旧锚点，放行会用旧
+        # 目标把栏宽拽回）
         self._splitter = QSplitter(Qt.Orientation.Horizontal)
         self._splitter.setHandleWidth(4)
         self._splitter.setChildrenCollapsible(False)
