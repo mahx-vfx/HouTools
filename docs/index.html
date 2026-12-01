@@ -1260,6 +1260,7 @@ body.ds{ font-size:15px; }
     <li><strong>双入口并存</strong> — 主页页面之外,顶部菜单 <code>HouTools → …</code> 仍打开独立窗口(HDR/Recipe 的「全局置顶」等窗口能力保留);两个入口是独立实例,状态不互通。</li>
     <li><strong>Automation 单实例</strong> — 主页点 Automation 时,若已有面板(停靠/浮动)就只激活定位、不重复开;没有才嵌入主页页面。</li>
     <li>主页不是弹出窗口:在面板栏点 <code>+</code>,在菜单底部选 <code>HouTools Home</code>,主页就嵌进当前面板成为标签页;标签下拉菜单(Toolbar Menu)里也有同名项。</li>
+    <li><strong>顶部菜单入口</strong> — <code>HouTools → HouTools Home</code>(About 上方)直接把主页嵌进当前三维视窗所在面板:已有 Home 页签(停靠/浮动)只定位激活、不重复开;场景里没有三维视窗时退回浮动面板打开并黄色提示。</li>
     <li>标签可拖到任意布局停靠、随桌面布局一起保存;界面定义随插件包加载,菜单提示让它出现在上述两个菜单里(若你自建过 Python Panel 菜单定义,需要在那个定义里手动加入本界面)。</li>
   </ul>
   </div>

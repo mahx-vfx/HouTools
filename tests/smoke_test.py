@@ -1275,6 +1275,272 @@ def main():
     assert _rvc_editor5.setpwd_calls == [], _rvc_editor5.setpwd_calls
     print("reset_viewport_camera restore semantics OK")
 
+    # HouTools Home 顶部菜单入口（2026-12 用户要求，About 上方）：
+    # 嵌进当前三维视窗所在 pane；单例激活按 activeInterface().name()
+    # 认领（automation 通道③同款），无视窗时退回浮动页签。
+    # 打桩固化 open_pane_tab 的定位/激活/兜底分支（HOM 无头不可跑）。
+    assert 'id="houtools.home"' in main_xml
+    assert 'id="houtools.home"' not in nv_xml
+    assert '_houtools_dispatcher.run("houtools_home")' in main_xml
+    assert main_xml.index('id="houtools.home"') \
+        < main_xml.index('id="houtools.about"')
+
+    from houtools.tools import houtools_home as _hth_mod
+    from houtools.home import window as _hth_home
+
+    _hth_enum = _rvc_types.SimpleNamespace(
+        PythonPanel="PythonPanel", SceneViewer="SceneViewer",
+        NetworkEditor="NetworkEditor")
+    _hth_PythonPanel = _hth_enum.PythonPanel
+    _hth_SceneViewer = _hth_enum.SceneViewer
+    _hth_NetworkEditor = _hth_enum.NetworkEditor
+
+    class _hth_Interface:
+        def __init__(self, name):
+            self._name = name
+
+        def name(self):
+            return self._name
+
+    class _hth_Pane:
+        def __init__(self, label):
+            self.label = label
+            self.created = []
+
+        def createTab(self, kind, python_panel_interface=None):
+            self.created.append((kind, python_panel_interface))
+            return _hth_Tab(kind, name="panetabnew", pane=self, current=True)
+
+    class _hth_Tab:
+        def __init__(self, kind, name="panetab1", interface=None,
+                     pane=None, current=False, floating=False, panel=None):
+            self.kind = kind
+            self._name = name
+            self._interface = interface
+            self._pane = pane
+            self._current = current
+            self._floating = floating
+            self._panel = panel
+            self.activated = 0
+
+        def type(self):
+            return self.kind
+
+        def name(self):
+            return self._name
+
+        def activeInterface(self):
+            return self._interface
+
+        def isFloating(self):
+            return self._floating
+
+        def isCurrentTab(self):
+            return self._current
+
+        def setIsCurrentTab(self, on=True):
+            self.activated += 1
+            self._current = bool(on)
+
+        def pane(self):
+            return self._pane
+
+        def floatingPanel(self):
+            return self._panel
+
+    class _hth_Desktop:
+        def __init__(self, docked=(), floaters=(), floating_pane_tabs=()):
+            self._docked = docked
+            self._floaters = floaters
+            self._fpt = floating_pane_tabs
+            self.floater_created = []
+
+        def paneTabs(self):
+            return list(self._docked)
+
+        def floatingPanels(self):
+            return list(self._floaters)
+
+        def floatingPaneTabs(self):
+            return list(self._fpt)
+
+        def createFloatingPaneTab(self, kind, position=(), size=(),
+                                  python_panel_interface=None,
+                                  immediate=False):
+            self.floater_created.append((kind, python_panel_interface))
+
+    class _hth_Hou:
+        def __init__(self, desktop, focused=None, registered=True):
+            self.paneTabType = _hth_enum
+            self.ui = _rvc_types.SimpleNamespace(
+                curDesktop=lambda: desktop,
+                currentPaneTab=lambda: focused)
+            self.pypanel = _rvc_types.SimpleNamespace(
+                interfaceByName=lambda name: _hth_Interface(name)
+                if registered and name == "HouToolsHome" else None,
+                installFile=lambda path: None)
+
+    class _hth_Notify:
+        def __init__(self):
+            self.calls = []
+
+        def info(self, msg):
+            self.calls.append(("info", msg))
+
+        def success(self, msg):
+            self.calls.append(("success", msg))
+
+        def warning(self, msg):
+            self.calls.append(("warning", msg))
+
+        def error(self, msg):
+            self.calls.append(("error", msg))
+
+    class _hth_Win:
+        def __init__(self, visible):
+            self._visible = visible
+            self.raised = 0
+
+        def isVisible(self):
+            return self._visible
+
+        def isMinimized(self):
+            return False
+
+        def showNormal(self):
+            pass
+
+        def raise_(self):
+            self.raised += 1
+
+        def activateWindow(self):
+            self.raised += 1
+
+    class _hth_Panel:
+        def __init__(self, win):
+            self._win = win
+            self.closed = 0
+
+        def qtParentWindow(self):
+            return self._win
+
+        def close(self):
+            self.closed += 1
+
+    class _hth_Widget:
+        def objectName(self):
+            return "fakeHome"
+
+        def isVisible(self):
+            return False
+
+    def _hth_run(docked, focused, floaters=(), floating_pane_tabs=(),
+                 panel_refs=(), registered=True):
+        desktop = _hth_Desktop(docked, floaters, floating_pane_tabs)
+        recorder = _hth_Notify()
+        with _rvc_patch.dict(sys.modules, {"hou": _hth_Hou(desktop, focused,
+                                                           registered)}), \
+                _rvc_patch.object(_hth_home, "notify", recorder), \
+                _rvc_patch.object(_hth_home, "_PANEL_REFS", list(panel_refs)):
+            _hth_home.open_pane_tab()
+        return desktop, recorder
+
+    # 停靠单例激活：已有 Home 页签只切页不新开
+    _hth_paneA = _hth_Pane("A")
+    _hth_tab1 = _hth_Tab(_hth_PythonPanel, name="panetabH1",
+                         interface=_hth_Interface("HouToolsHome"))
+    _hth_desk1, _hth_rec1 = _hth_run(
+        [_hth_Tab(_hth_SceneViewer, name="panetabV1", pane=_hth_paneA),
+         _hth_tab1], None)
+    assert _hth_tab1.activated == 1 and _hth_paneA.created == []
+    assert _hth_desk1.floater_created == []
+    assert _hth_rec1.calls[-1][0] == "info", _hth_rec1.calls
+
+    # 聚焦视口优先于可见视口：focused=B（非当前页）也选 B 所在 pane
+    _hth_paneA2, _hth_paneB2 = _hth_Pane("A"), _hth_Pane("B")
+    _hth_vB2 = _hth_Tab(_hth_SceneViewer, name="panetabV2",
+                        pane=_hth_paneB2, current=False)
+    _hth_desk2, _hth_rec2 = _hth_run(
+        [_hth_Tab(_hth_SceneViewer, name="panetabV1", pane=_hth_paneA2,
+                  current=True), _hth_vB2], _hth_vB2)
+    assert _hth_paneA2.created == []
+    assert _hth_paneB2.created == [("PythonPanel", "HouToolsHome")]
+    assert _hth_rec2.calls[-1][0] == "success", _hth_rec2.calls
+
+    # 聚焦页签非视口 → 可见（所在 pane 当前页）的视口优先
+    _hth_paneA3, _hth_paneB3 = _hth_Pane("A"), _hth_Pane("B")
+    _hth_net3 = _hth_Tab(_hth_NetworkEditor, name="panetabN")
+    _hth_desk3, _hth_rec3 = _hth_run(
+        [_hth_Tab(_hth_SceneViewer, name="panetabV1", pane=_hth_paneA3,
+                  current=False),
+         _hth_Tab(_hth_SceneViewer, name="panetabV2", pane=_hth_paneB3,
+                  current=True), _hth_net3], _hth_net3)
+    assert _hth_paneA3.created == []
+    assert _hth_paneB3.created == [("PythonPanel", "HouToolsHome")]
+
+    # 无停靠视窗（精简浮动视口 pane() None 不入列、他人接口的
+    # PythonPanel 页签不认领）→ 浮动兜底 + 黄色提示
+    _hth_desk4, _hth_rec4 = _hth_run(
+        [_hth_Tab(_hth_PythonPanel, name="panetabP",
+                  interface=_hth_Interface("OtherTool")),
+         _hth_Tab(_hth_SceneViewer, name="panetabF", pane=None)], None)
+    assert _hth_desk4.floater_created == [("PythonPanel", "HouToolsHome")]
+    assert _hth_rec4.calls[-1][0] == "warning", _hth_rec4.calls
+
+    # 浮动单例：窗口可见 → 抬前激活，不新开
+    _hth_win5 = _hth_Win(True)
+    _hth_fp5 = _hth_Panel(_hth_win5)
+    _hth_ftab5 = _hth_Tab(_hth_PythonPanel, name="panetabH2",
+                          interface=_hth_Interface("HouToolsHome"),
+                          floating=True, panel=_hth_fp5)
+    _hth_desk5, _hth_rec5 = _hth_run([], None,
+                                     floating_pane_tabs=[_hth_ftab5])
+    assert _hth_win5.raised == 2 and _hth_fp5.closed == 0
+    assert _hth_desk5.floater_created == []
+    assert _hth_rec5.calls[-1][0] == "info", _hth_rec5.calls
+
+    # 浮动残留（窗口已隐藏）→ close 回收 + 浮动兜底新开
+    _hth_win6 = _hth_Win(False)
+    _hth_fp6 = _hth_Panel(_hth_win6)
+    _hth_ftab6 = _hth_Tab(_hth_PythonPanel, name="panetabH3",
+                          interface=_hth_Interface("HouToolsHome"),
+                          floating=True, panel=_hth_fp6)
+    _hth_desk6, _hth_rec6 = _hth_run([], None,
+                                     floating_pane_tabs=[_hth_ftab6])
+    assert _hth_fp6.closed == 1 and _hth_desk6.floater_created == \
+        [("PythonPanel", "HouToolsHome")]
+    assert _hth_rec6.calls[-1][0] == "warning", _hth_rec6.calls
+
+    # 停靠虚命中（实例存活但全部不可见）→ 照常新开
+    # （_PANEL_REFS 存 weakref，与生产同构；实例须持强引用防即时 GC）
+    import weakref as _hth_weakref
+
+    _hth_paneA7 = _hth_Pane("A")
+    _hth_tab7 = _hth_Tab(_hth_PythonPanel, name="panetabH4",
+                         interface=_hth_Interface("HouToolsHome"),
+                         current=True)
+    _hth_widget7 = _hth_Widget()
+    _hth_desk7, _hth_rec7 = _hth_run(
+        [_hth_tab7,
+         _hth_Tab(_hth_SceneViewer, name="panetabV7", pane=_hth_paneA7)],
+        None, panel_refs=[_hth_weakref.ref(_hth_widget7)])
+    assert _hth_tab7.activated == 0
+    assert _hth_paneA7.created == [("PythonPanel", "HouToolsHome")]
+    assert _hth_rec7.calls[-1][0] == "success", _hth_rec7.calls
+
+    # 接口注册失败 → 红色错误提示，零创建
+    _hth_desk8, _hth_rec8 = _hth_run([], None, registered=False)
+    assert _hth_desk8.floater_created == []
+    assert _hth_rec8.calls[-1][0] == "error", _hth_rec8.calls
+
+    # 薄入口转发（run 内懒 import，reloader 依赖序）
+    _hth_fwd = []
+    with _rvc_patch.object(_hth_home, "open_pane_tab",
+                           lambda: _hth_fwd.append(True)):
+        _hth_mod.run()
+    assert _hth_fwd == [True]
+    print("houtools_home menu wiring + pane embedding: consistent")
+
     # File Cache 路径转绝对:仅网络编辑器菜单注册（无独立快捷键，item id
     # 用 houtools.networkview.* 前缀、不进设置窗口快捷键区）
     assert 'id="houtools.networkview.filecache_abs_path"' in nv_xml

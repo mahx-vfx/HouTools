@@ -73,6 +73,7 @@ MENU_ITEM_TO_SECTION = {
     "houtools.reset_viewport_camera": "reset-viewport-camera",
     "houtools.package_project": "package-project",
     "houtools.houtools_settings": "houtools-settings",
+    "houtools.home": "home",
     "houtools.about": None,
     "houtools.networkview.automation": "automation",
     "houtools.networkview.video_to_sequence": "video-to-sequence",

@@ -80,6 +80,16 @@ _houtools_dispatcher.run("houtools_settings")
 
       <separatorItem/>
 
+      <!-- Home 控制台:顶部菜单入口,嵌进当前三维视窗所在 pane
+           (单例激活;无视窗时退回浮动页签),逻辑走热加载 -->
+      <scriptItem id="houtools.home">
+        <label>HouTools Home</label>
+        <scriptCode><![CDATA[
+import houtools.dev.dispatcher as _houtools_dispatcher
+_houtools_dispatcher.run("houtools_home")
+        ]]></scriptCode>
+      </scriptItem>
+
       <!-- About 页面:默认浏览器打开 docs/index.html(离线单文件,零外部依赖) -->
       <scriptItem id="houtools.about">
         <label>About HouTools</label>

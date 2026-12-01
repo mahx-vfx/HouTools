@@ -1434,3 +1434,238 @@ def ensure_installed():
     except Exception as exc:
         logger.warning("Home 面板接口注册异常: %s", exc)
         return False
+
+
+# ---------------------------------------------------------------------------
+# 顶部菜单入口：嵌进当前三维视窗所在 pane
+# ---------------------------------------------------------------------------
+# HOM 一条调用完成「新建页签 + 装载接口 + 隐藏工具条 + 置为当前页签」：
+#   pane.createTab(hou.paneTabType.PythonPanel, python_panel_interface=名)
+# H21.0.512 / H22.0.429 签名一致（hython 反射核对过）。已知边界：
+# pane() 对「精简浮动面板」（createFloatingPaneTab 产物）返回 None——
+# 这类面板放不进新页签，只能浮动兜底重建。
+
+
+def _desktop_tabs(desktop):
+    """停靠页签 + 浮动面板页签 + 精简浮动页签的并集。
+
+    Desktop.paneTabs() 只含停靠页签（FloatingPanel 不从 Desktop 派生，
+    automation._activate_existing_panel 注释同款事实）；浮动面板逐个
+    paneTabs() 展开，floatingPaneTabs() 兜住精简浮动面板的页签。
+    单个来源求值失败（面板正在关闭等 UI 竞态）跳过不掀翻遍历。
+    """
+    tabs = []
+    try:
+        tabs.extend(desktop.paneTabs())
+    except Exception:
+        pass
+    try:
+        panels = desktop.floatingPanels()
+    except Exception:
+        panels = []
+    for panel in panels:
+        try:
+            tabs.extend(panel.paneTabs())
+        except Exception:
+            pass
+    try:
+        tabs.extend(desktop.floatingPaneTabs())
+    except Exception:
+        pass
+    return tabs
+
+
+def _find_home_tab(desktop):
+    """已打开的 HouTools Home Python Panel 页签（停靠或浮动）。
+
+    按 ``activeInterface().name()`` 认领（automation 单实例激活同款），
+    不认页签名——``+`` 菜单/浮动兜底创建的页签名各异。求值异常
+    （面板关闭竞态等）一律视为非本工具页签。
+    """
+    import hou
+
+    for tab in _desktop_tabs(desktop):
+        try:
+            if tab.type() != hou.paneTabType.PythonPanel:
+                continue
+            interface = tab.activeInterface()
+        except Exception:
+            continue
+        if interface is not None and interface.name() == INTERFACE_NAME:
+            return tab
+    return None
+
+
+def _floating_window(panel):
+    """浮动面板的原生窗口 QWidget；拿不到返回 None。
+
+    HOM 公开桥 FloatingPanel.qtParentWindow()（H21/H22 均在）优先，
+    再退 hou.qt.floatingPanelWindow 官方桥。拿不到只影响「抬前」，
+    不影响页签切换本身。
+    """
+    try:
+        return panel.qtParentWindow()
+    except Exception:
+        pass
+    try:
+        import hou
+        return hou.qt.floatingPanelWindow(panel)
+    except Exception:
+        return None
+
+
+def _activate_home_tab(tab):
+    """激活已打开的 Home 页签；返回 False 表示用户此刻看不到它。
+
+    停靠页签：切为所在 pane 的当前页即可。浮动面板：页签切换之外还
+    要把原生窗口抬前（最小化先还原）。关闭后仍挂桌面的隐藏残留浮动
+    面板直接 close 回收（automation 同款）并返回 False——抬前隐藏
+    窗口用户什么也看不到，按虚命中处理、调用方照常新开。
+    激活后经 ``_PANEL_REFS`` 验活（automation 通道③同款）：有存活
+    实例且全部不可见才算虚命中；实例一个都没有（界面尚未构建）信任
+    页签切换。
+    """
+    import hou
+
+    floating = False
+    try:
+        floating = bool(tab.isFloating())
+    except Exception:
+        pass
+
+    if floating:
+        try:
+            panel = tab.floatingPanel()
+            if panel is not None:
+                if not tab.isCurrentTab():
+                    tab.setIsCurrentTab()
+                win = _floating_window(panel)
+                if win is None or not win.isVisible():
+                    try:
+                        panel.close()  # 隐藏残留浮动面板：回收后按未激活处理
+                    except Exception:
+                        pass
+                    return False
+                if win.isMinimized():
+                    win.showNormal()
+                win.raise_()
+                win.activateWindow()
+        except Exception:
+            pass
+    else:
+        try:
+            if not tab.isCurrentTab():
+                tab.setIsCurrentTab()
+        except Exception:
+            pass
+
+    try:
+        widgets = []
+        for ref in _PANEL_REFS:
+            widget = ref()
+            if widget is None:
+                continue
+            try:
+                widget.objectName()  # C++ 已删会抛 RuntimeError
+            except RuntimeError:
+                continue
+            widgets.append(widget)
+        if widgets and not any(widget.isVisible() for widget in widgets):
+            return False  # 虚命中：页签在而实例全部不可见
+    except Exception:
+        pass
+    return True
+
+
+def _viewport_pane(desktop):
+    """三维视口（SceneViewer）所在且可容纳新页签的 pane。
+
+    定位偏好：聚焦页签是视口 > 可见（所在 pane 的当前页）的视口 >
+    先扫到的视口；同 rank 保序（停靠页签先于浮动）。页签包装对象
+    等值不可信（同节点包装，按 (type, name) 比较聚焦态）；pane() 为
+    None 的精简浮动视口不入列（放不进新页签）。全无返回 None。
+    """
+    import hou
+
+    focused_key = None
+    try:
+        focused = hou.ui.currentPaneTab()
+        focused_key = (focused.type(), focused.name())
+    except Exception:
+        pass
+
+    best_pane = None
+    best_rank = None
+    for tab in _desktop_tabs(desktop):
+        try:
+            if tab.type() != hou.paneTabType.SceneViewer:
+                continue
+            pane = tab.pane()
+        except Exception:
+            continue
+        if pane is None:
+            continue
+        try:
+            rank = (focused_key is not None
+                    and (tab.type(), tab.name()) == focused_key,
+                    bool(tab.isCurrentTab()))
+        except Exception:
+            rank = (False, False)
+        if best_rank is None or rank > best_rank:
+            best_pane, best_rank = pane, rank
+    return best_pane
+
+
+def open_pane_tab():
+    """顶部菜单入口：把 HouTools Home 打进当前三维视窗所在 pane。
+
+    语义（2026-12 用户拍板）：
+    1. 已有本工具页签（停靠/浮动）→ 只激活定位、不重复开（单例，同
+       Automation 的 activate_existing 语义）；
+    2. 找三维视口所在 pane，``pane.createTab(PythonPanel,
+       python_panel_interface=...)`` 一步嵌入并置为当前页签；
+    3. 无视窗（Tech 桌面等）或视窗在精简浮动面板里 → 退回
+       ``createFloatingPaneTab`` 浮动页签，黄色提示说明退回了浮动。
+    反馈只走 toast（模块内 notify 直用，同 navigate 的 Automation
+    定位提示），不打控制台日志。异常由 dispatcher 统一兜底转 toast。
+    """
+    import hou
+
+    if not ensure_installed():
+        notify.error("HouTools: Home 面板接口注册失败，无法打开 HouTools Home")
+        return
+
+    try:
+        desktop = hou.ui.curDesktop()
+    except Exception as exc:
+        notify.error("HouTools: 取当前桌面失败，无法打开 HouTools Home（{}）"
+                     .format(exc))
+        return
+
+    tab = _find_home_tab(desktop)
+    if tab is not None and _activate_home_tab(tab):
+        notify.info("HouTools Home 已在其他面板中打开，已为您定位。")
+        return
+    # 页签在而激活虚命中（隐藏残留已回收）：视为无实例，照常新开
+
+    pane = _viewport_pane(desktop)
+    if pane is not None:
+        try:
+            pane.createTab(hou.paneTabType.PythonPanel,
+                           python_panel_interface=INTERFACE_NAME)
+        except Exception as exc:
+            notify.error("HouTools: 在视窗面板中打开 HouTools Home 失败（{}）"
+                         .format(exc))
+            return
+        notify.success("HouTools: 已在三维视窗面板中打开 HouTools Home")
+        return
+
+    try:
+        desktop.createFloatingPaneTab(
+            hou.paneTabType.PythonPanel,
+            position=(), size=(),
+            python_panel_interface=INTERFACE_NAME)
+    except Exception as exc:
+        notify.error("HouTools: 打开 HouTools Home 失败（{}）".format(exc))
+        return
+    notify.warning("HouTools: 未找到三维视窗，已在浮动面板打开 HouTools Home")

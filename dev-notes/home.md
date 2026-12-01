@@ -205,6 +205,67 @@ window_manager 独立窗口，pin / taskbar / 延迟关闭协议全保留）；�
   不可嵌入 key 会被静默剔除）。
 - smoke 用隔离 `HOUTOOLS_SETTINGS_DIR`（文件头统一处理），断言跨实例往返。
 
+## 顶部菜单嵌入（open_pane_tab，2026-12）
+
+顶部菜单 `HouTools → HouTools Home`（About 上方，`houtools.home` 条目）→
+`tools/houtools_home.py` 薄壳 → `home.window.open_pane_tab()`，把主页
+**嵌进当前三维视窗所在 pane**（不是弹窗）。核心是 HOM 一条调用：
+
+```python
+pane.createTab(hou.paneTabType.PythonPanel, python_panel_interface="HouToolsHome")
+```
+
+一步完成「新建页签 + 装载接口 + 隐藏 Python Panel 工具条 + 置为当前页签」，
+**H21.0.512 / H22.0.429 签名一致**（hython 反射核对过，发版前勿需再验）。
+
+### 定位与激活
+
+- **单例激活**：扫描停靠页签（`Desktop.paneTabs()` 只含停靠）+ 浮动面板
+  （`floatingPanels()` 逐个 `paneTabs()`）+ 精简浮动页签
+  （`floatingPaneTabs()`），按 `tab.activeInterface().name() == INTERFACE_NAME`
+  认领——**automation 单实例同款**。不能用页签名认领：H22 的 HOM 没有
+  `PythonPanelPaneTab` 类（`dir(hou)` 只有枚举与 `PythonPanelInterface`），
+  `+` 菜单/浮动兜底创建的页签名各异。
+- **停靠激活** = `setIsCurrentTab()`；**浮动激活** = 页签切换之外还要把
+  原生窗口抬前（`FloatingPanel.qtParentWindow()`，H21/H22 均有；官方桥
+  `hou.qt.floatingPanelWindow` 兜底）——**抬前 ≠ 看得到**的教训沿用
+  automation：最小化先 `showNormal()` 再 `raise_()/activateWindow()`。
+- **隐藏残留**：关闭后仍挂桌面的浮动面板（automation「关闭后仍挂桌面的
+  隐藏残留」同款事实）——窗口不可见时 `panel.close()` 回收、按未激活处理
+  照常新开，绝不抬前一个看不见的窗口。
+- **停靠虚命中验活**（automation 通道③同款）：激活后经 `_PANEL_REFS`
+  判定——**有存活实例且全部不可见才算虚命中**照常新开；实例一个都没有
+  （界面尚未构建/弱引用已死）信任页签切换。全弱引用清空属正常态（
+  Home 页签被用户关闭后 `_PANEL_REFS` 里只剩死弱引用），不能按「列表
+  非空」判定。
+- **目标 pane**（`_viewport_pane`）：扫描 SceneViewer 页签，偏好级 =
+  聚焦页签是视口（**按 (type, name) 比较，包装对象 `is` 不可信**，同
+  节点包装手法）> 可见（所在 pane 当前页）> 先扫到（停靠先于浮动，
+  保序）。**不能用 `paneTabUnderCursor()`**——点顶部菜单的瞬间光标在
+  菜单栏上，不在任何视口里。
+- **兜底**：无视窗（Tech 桌面等）或视窗在精简浮动面板里
+  （`PaneTab.pane()` 对 `createFloatingPaneTab` 产物返回 None，官方文档
+  明示这类面板无 pane 结构放不进新页签）→ `createFloatingPaneTab`
+  浮动兜底 + 黄色提示（OD Asset Library 同款；本插件仓库里 H20.5 的
+  ODHoudiniShelfTools2021/MainMenuCommon.xml 是该写法的实机参考）。
+- 反馈走模块内 `notify` 直用（同 navigate 的 Automation 定位提示），
+  不打控制台日志；`ensure_installed()` 失败红色错误提示、零创建。
+
+### 已知边界
+
+- `.pypanel` 接口未注册时 `createTab(python_panel_interface=...)` 会落成
+  **空白默认 Python Panel**——所以入口第一步永远 `ensure_installed()`，
+  失败即中止（错误提示），绝不裸调 createTab。
+- smoke `_hth_*` 打桩段（`tests/smoke_test.py`）固化全部分支：单例停靠/
+  浮动激活、隐藏残留回收、虚命中新开、聚焦视口优先、精简浮动排除、
+  注册失败中止、薄入口转发。**weakref 桩必须持强引用**——
+  `weakref.ref(_Hth_Widget())` 的临时对象即时 GC、`ref()` 返 None，
+  验活门槛被静默跳过（首版踩过）。
+- 真机验证项（无头测不了）：`createTab` 建出的页签在页签栏的显示名、
+  `+` 菜单建出的 Home 页签 `activeInterface()` 返回值形态。若真机发现
+  `+` 菜单页签认领失效，按 (type, activeInterface().name()) 之外加
+  `_PANEL_REFS` 实例数比对兜底。
+
 ## 测试接缝（smoke）
 
 - 侧栏结构：`home_win._sidebar._items`（`_NavItem.key` / `.property("active")` /
