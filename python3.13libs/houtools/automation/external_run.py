@@ -125,8 +125,7 @@ def discover_apps() -> list[dict]:
     for legacy_id, env_key in LEGACY_ENV_KEYS.items():
         value = (os.environ.get(env_key) or "").strip()
         if value and legacy_id not in by_id:
-            by_id[legacy_id] = {"id": legacy_id,
-                                "exe": os.path.normpath(value)}
+            by_id[legacy_id] = {"id": legacy_id, "exe": value}
     return [by_id[key] for key in sorted(by_id)]
 
 

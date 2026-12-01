@@ -505,7 +505,8 @@ class _HouToolsSettingsDialog(QWidget):
             self, "选择 Deadline Worker 可执行文件", "",
             "可执行文件 (*.exe);;所有文件 (*)")
         if path:
-            self._dw_path_le.setText(os.path.normpath(path))
+            # 逐字保留（不 normpath）：面板/配置文件/用户书写三者一致
+            self._dw_path_le.setText(path)
             self._set_hint("已选择路径，点「保存」写入配置文件。")
 
     # ── Automation 页协议（暂存 = 输入框/表格内容；保存才写盘）──
@@ -590,17 +591,17 @@ class _HouToolsSettingsDialog(QWidget):
             "可执行文件 (*.exe);;所有文件 (*)")
         if path:
             self._apps_table.setItem(
-                row, 1, QTableWidgetItem(os.path.normpath(path)))
+                row, 1, QTableWidgetItem(path))
             self._set_hint(
                 "已设置第 {} 行的 exe，点「保存」生效。".format(row + 1))
 
     def _automation_reset(self):
         """恢复出厂默认候选（暂存；点「保存」才写盘）。
 
-        DW 路径出厂态为空（空值一律视为未配置）；版本表恢复 H21/H22
-        两条出厂默认。
+        DW 路径恢复出厂默认（Deadline worker 安装路径）；版本表恢复
+        H21/H22 两条出厂默认。
         """
-        self._dw_path_le.setText("")
+        self._dw_path_le.setText(aps.DW_EXE_PATH_DEFAULT)
         self._apps_table.setRowCount(0)
         for row, app in enumerate(ext.default_apps()):
             self._apps_table.insertRow(row)

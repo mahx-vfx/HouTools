@@ -241,6 +241,7 @@ QFrame#htNavItem[compact="true"] {
 }
 QLabel#htNavItemLabel { color: {TEXT_2}; font-size: 11.5px; }
 QFrame#htNavItem[active="true"] QLabel#htNavItemLabel { color: {TEXT}; }
+QFrame#htNavItem[recent="true"] QLabel#htNavItemLabel { color: {TEXT_4}; }
 QLabel#htSideStatus { color: {TEXT_4}; font-size: 10px; }
 QFrame#htSideDivider { background: {LINE_SOFT}; border: none; }
 
@@ -269,11 +270,13 @@ class _NavItem(QFrame):
 
     activated = Signal(str)
 
-    def __init__(self, key, label, icon, parent=None):
+    def __init__(self, key, label, icon, parent=None, recent=False):
         super().__init__(parent)
         self.key = key
         self.setObjectName("htNavItem")
         self.setProperty("active", False)
+        # 最近使用条目：文字更淡（图2 参考；属性须在样式生效前设置）
+        self.setProperty("recent", bool(recent))
         self.setFixedHeight(30)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -375,13 +378,36 @@ class _SidebarNav(QWidget):
             for key, name, _sub, _tag, _cat, icon in tools:
                 self._add_item(lay, key, name, icon)
 
-        # ---- 最近使用（JsonStore 持久化，条目由 set_recent 重建）
-        self._recent_section = self._add_section(lay, "最近使用")
+        # ---- 最近使用（图2 参考：分割线隔开 + 拉开距离 + 时钟图标 +
+        # 颜色更淡；JsonStore 持久化，条目由 set_recent 重建）
+        lay.addSpacing(44)
+        self._recent_divider = QFrame()
+        self._recent_divider.setObjectName("htSideDivider")
+        self._recent_divider.setFixedHeight(1)
+        lay.addWidget(self._recent_divider)
+        lay.addSpacing(6)
+        header = QWidget()
+        h_lay = QHBoxLayout(header)
+        h_lay.setContentsMargins(0, 0, 0, 0)
+        h_lay.setSpacing(6)
+        clock_lbl = QLabel()
+        clock_pm = _pixmap("home_recent.svg", 12)
+        if clock_pm is not None:
+            clock_lbl.setPixmap(clock_pm)
+        clock_lbl.setStyleSheet("background: transparent;")
+        h_lay.addWidget(clock_lbl)
+        section_lbl = QLabel("最近使用")
+        section_lbl.setObjectName("htSideSection")
+        h_lay.addWidget(section_lbl)
+        h_lay.addStretch(1)
+        lay.addWidget(header)
+        # 显隐逻辑作用于整行（图标 + 文字一起），不是单个标签
+        self._recent_section = header
         self._recent_body = QWidget()
         self._recent_body.setAutoFillBackground(False)
         self._recent_lay = QVBoxLayout(self._recent_body)
-        self._recent_lay.setContentsMargins(0, 0, 0, 0)
-        self._recent_lay.setSpacing(2)
+        self._recent_lay.setContentsMargins(0, 2, 0, 0)
+        self._recent_lay.setSpacing(4)
         lay.addWidget(self._recent_body)
 
         lay.addStretch(1)
@@ -442,7 +468,8 @@ class _SidebarNav(QWidget):
             tool = _TOOL_MAP.get(key)
             if tool is None:
                 continue
-            item = _NavItem(key, tool[1], tool[5], self._recent_body)
+            item = _NavItem(key, tool[1], tool[5], self._recent_body,
+                            recent=True)
             item.activated.connect(self.navigate)
             item.set_compact(self._compact)
             if self._compact:
@@ -453,6 +480,7 @@ class _SidebarNav(QWidget):
         has = bool(self._recent_items)
         self._recent_section.setVisible(has and not self._compact)
         self._recent_body.setVisible(has and not self._compact)
+        self._recent_divider.setVisible(has and not self._compact)
 
     def _apply_form(self, compact):
         """按栏宽切换完整/图标列形态（宽度驱动，随拖动即时切换）。
@@ -478,6 +506,7 @@ class _SidebarNav(QWidget):
         self._recent_section.setVisible(has_recent and not compact)
         self._recent_body.setVisible(has_recent and not compact)
         self._divider.setVisible(not compact)
+        self._recent_divider.setVisible(has_recent and not compact)
         self._status_box.setVisible(not compact)
 
     def resizeEvent(self, event):  # noqa: N802 — Qt 命名约定

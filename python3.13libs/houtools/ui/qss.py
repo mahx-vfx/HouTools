@@ -173,8 +173,8 @@ QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox, QKeySequenceEdit {{
     padding: 4px 8px;
     min-height: 28px;
     font-size: 12px;
-    selection-background-color: {ACCENT_SOFT};
-    selection-color: {TEXT};
+    selection-background-color: {ACCENT_FILL};
+    selection-color: {ON_ACCENT};
 }}
 QComboBox:hover, QLineEdit:hover, QSpinBox:hover, QKeySequenceEdit:hover {{
     border-color: {LINE_STRONG};
@@ -206,8 +206,8 @@ QComboBox QAbstractItemView {{
     background-color: {INK_850};
     color: {TEXT_2};
     border: 1px solid {LINE};
-    selection-background-color: {ACCENT_SOFT};
-    selection-color: {TEXT};
+    selection-background-color: {ACCENT_FILL};
+    selection-color: {ON_ACCENT};
     outline: 0;
 }}
 QComboBox#configCombo {{

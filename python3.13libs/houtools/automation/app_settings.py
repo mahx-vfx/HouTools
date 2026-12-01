@@ -65,6 +65,10 @@ def _clean_apps(raw) -> list[dict]:
 
     **不校验 exe 是否存在** —— 用户可能先写好还没安装的版本，路径写错
     时由 ``external_run.resolve_exe()`` 给明确报错，而不是让条目消失。
+
+    exe **逐字保留**（不 normpath）：正斜杠输入若被折成反斜杠，面板
+    显示、JSON 内容与用户书写三者劈叉（2026-12 用户反馈）；Windows
+    对两种斜杠等价，verbatim 即可。
     """
     if not isinstance(raw, list):
         return []
@@ -77,7 +81,7 @@ def _clean_apps(raw) -> list[dict]:
         if not app_id or not exe or app_id in seen:
             continue
         seen.add(app_id)
-        clean.append({"id": app_id, "exe": os.path.normpath(exe)})
+        clean.append({"id": app_id, "exe": exe})
     return clean
 
 

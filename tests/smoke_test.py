@@ -7206,10 +7206,10 @@ def main():
         _set_win._on_save_all()
         assert _aps_set.get_dw_exe_path() == "D:/smoke/dw.exe"
         assert _aps_set.get_apps() == _apps_snapshot
-        # 页级重置 = 出厂默认候选（DW 出厂态为空；保存才写盘）
+        # 页级重置 = 出厂默认候选（DW 出厂默认 = Deadline 安装路径）
         _dw_le.setText("D:/smoke/other.exe")
         _set_win._on_reset_page()
-        assert _dw_le.text() == ""
+        assert _dw_le.text() == _aps_set.DW_EXE_PATH_DEFAULT
         _dw_le.setText(_dw_original)
         _set_win._on_save_all()
         assert _aps_set.get_dw_exe_path() == _dw_original
@@ -7224,6 +7224,20 @@ def main():
         _set_win._on_del_app()
         _set_win._on_save_all()
         assert "H21.0.596" not in _xr_set.app_ids()
+        # 斜杠保真：正斜杠输入在加载/保存链路不被 normpath 折成反斜杠
+        # （JSON 内容 = 面板显示 = 用户书写，三者一致；2026-12 用户反馈）
+        _set_win._on_add_app()
+        _added = _set_win._apps_table.rowCount() - 1
+        _set_win._apps_table.item(_added, 0).setText("SlashCheck")
+        _set_win._apps_table.item(_added, 1).setText("C:/h/houdinifx.exe")
+        _set_win._on_save_all()
+        _raw_cfg = json.loads(_apps_file.read_text(encoding="utf-8"))
+        _slash_exe = [a["exe"] for a in _raw_cfg["apps"]
+                      if a["id"] == "SlashCheck"]
+        assert _slash_exe == ["C:/h/houdinifx.exe"], _slash_exe
+        _set_win._apps_table.selectRow(_added)
+        _set_win._on_del_app()
+        _set_win._on_save_all()
         # 缺字段 / 重复 id 校验（页级 apply 直接验证，不写盘）
         _set_win._on_add_app()
         _added = _set_win._apps_table.rowCount() - 1
