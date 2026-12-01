@@ -40,39 +40,42 @@ _DEFAULTS = {
 
 _HEX_RE = re.compile(r"#[0-9a-fA-F]{6}")
 
-# 外观页色卡分组（token, 显示名）：22 个可编辑 token，分组与顺序即
-# 设置页色卡布局。派生 token（ACCENT_SOFT 等）与语义浅字变体的生成
-# 规则见 theme._derive_on_override，不在此直接编辑。
+# 外观页色卡分组（token, 显示名, 用途说明）：22 个可编辑 token，分组与
+# 顺序即设置页色卡布局。显示名按「这块颜色用在哪个区域/干什么」命名
+# （2026-12 用户拍板，不写品牌词）；用途说明进色块 tooltip。
+# 派生 token（ACCENT_SOFT 等）与语义浅字变体的生成规则见
+# theme._derive_on_override，不在此直接编辑。
 EDIT_GROUPS = (
     ("底色层级", (
-        ("INK_950", "窗口底"),
-        ("INK_900", "卡片底"),
-        ("INK_850", "控件底"),
-        ("FIELD", "输入框底"),
-        ("LINE", "边框"),
-        ("WINDOW_TOP", "渐变顶"),
+        ("INK_950", "窗口底色", "整个工具窗口的背景（渐变终点）"),
+        ("INK_900", "卡片底", "卡片、列表、分组框的底色"),
+        ("INK_850", "按钮底", "普通按钮、下拉弹层、Toast 通知的底色"),
+        ("FIELD", "输入框底", "输入框、表格、代码块的凹陷底色"),
+        ("LINE", "边框线", "控件与卡片的 1px 描边"),
+        ("WINDOW_TOP", "渐变顶", "窗口背景渐变的起始色（左上角）"),
     )),
     ("文字", (
-        ("TEXT", "正文"),
-        ("TEXT_2", "次要文字"),
-        ("TEXT_3", "提示文字"),
-        ("TEXT_4", "禁用文字"),
+        ("TEXT", "正文文字", "界面主要文字（标题、参数、列表项）"),
+        ("TEXT_2", "次要文字", "标签、分组标题等次级文字"),
+        ("TEXT_3", "提示文字", "说明、注释、占位提示等弱文字"),
+        ("TEXT_4", "禁用文字", "禁用控件与最弱层级的文字"),
     )),
     ("强调与动作", (
-        ("ACCENT", "品牌橙"),
-        ("ACCENT_HOVER", "悬停橙"),
-        ("ACCENT_FILL", "主按钮底"),
-        ("ON_ACCENT", "主按钮字"),
-        ("INFO", "链接蓝"),
-        ("FOCUS_RING", "焦点蓝"),
+        ("ACCENT", "选中/高亮",
+         "强调色：列表选中态、页签下划线、卡片选中边框"),
+        ("ACCENT_HOVER", "选中悬停", "强调色元素的鼠标悬停态"),
+        ("ACCENT_FILL", "主按钮底色", "确认/保存/应用等主操作按钮的底色"),
+        ("ON_ACCENT", "主按钮文字", "主按钮上的文字与图标颜色"),
+        ("INFO", "链接/进度", "链接、进度条、信息类提示条"),
+        ("FOCUS_RING", "焦点边框", "输入框获得焦点时的 2px 描边"),
     )),
     ("反馈", (
-        ("SUCCESS", "成功"),
-        ("SUCCESS_TEXT", "成功字"),
-        ("WARNING", "警告"),
-        ("WARNING_TEXT", "警告字"),
-        ("ERROR", "错误"),
-        ("ERROR_TEXT", "错误字"),
+        ("SUCCESS", "成功提示", "成功状态条/边框（Toast 左条、成功徽标）"),
+        ("SUCCESS_TEXT", "成功文字", "成功类状态文字"),
+        ("WARNING", "警告提示", "警告状态条/边框"),
+        ("WARNING_TEXT", "警告文字", "警告类状态文字"),
+        ("ERROR", "错误提示", "错误/危险边框（删除按钮描边、错误状态条）"),
+        ("ERROR_TEXT", "错误文字", "错误类状态文字、危险按钮文字"),
     )),
 )
 
@@ -312,25 +315,37 @@ def reset_custom():
     return set_custom(config["custom"]["base"], {})
 
 
-def save_custom_as(name):
-    """把当前「自定义」草稿取名为用户主题并切过去；返回新条目。
+def save_custom_as(name, base=None, overrides=None):
+    """把「自定义」草稿取名为用户主题，存入主题库（只写盘，不切换、
+    不生效——应用走设置窗口的全局「保存」，2026-12 用户拍板：这个
+    按钮只负责存入磁盘）。返回新条目。
 
+    base/overrides 缺省读磁盘 custom；设置窗口传**暂存候选**值以保存
+    未落盘的草稿。base 若是用户主题 id（草稿叠在用户主题上），拍平为
+    内置 base + 合并 colors——命名主题从内置预设独立派生。
     name 去首尾空白；空名回退「我的主题 N」。id 用 uuid 片段保证唯一。
     """
     name = (name or "").strip()
     config = load_config()
     if not name:
         name = "我的主题 {}".format(len(config["user_themes"]) + 1)
+    base_id = base if base is not None else config["custom"]["base"]
+    colors = dict(overrides) if overrides is not None \
+        else dict(config["custom"]["overrides"])
+    if base_id not in theme.THEMES:
+        users = {e["id"]: e for e in config["user_themes"]}
+        if base_id in users:
+            colors = {**users[base_id]["colors"], **colors}
+            base_id = users[base_id]["base"]
     entry = {
         "id": "u_" + uuid.uuid4().hex[:8],
         "name": name,
-        "base": _builtin_or_default(config["custom"]["base"]),
-        "colors": dict(config["custom"]["overrides"]),
+        "base": _builtin_or_default(base_id),
+        "colors": colors,
     }
     config["user_themes"].append(entry)
-    tokens = resolve_tokens(entry["id"], config)
-    _save_state(theme_id=entry["id"], user_themes=config["user_themes"])
-    return _apply_and_refresh(tokens), entry
+    _save_state(user_themes=config["user_themes"])
+    return entry
 
 
 def delete_theme(theme_id):

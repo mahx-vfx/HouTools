@@ -7140,10 +7140,48 @@ def main():
     assert set(_set_win._rows) == {"paste_merge", "copy_output_path"}, \
         set(_set_win._rows)
     from houtools.core import hotkeys as _hk_assert
+    from PySide6.QtGui import QKeySequence as _KSeq
     assert _set_win._rows["copy_output_path"].keySequence().toString() \
         == _hk_assert.COPY_OUTPUT_DEFAULT_KEY, "捕获框应显示当前生效键位"
-    # Automation 应用级设置：DW 路径输入框 + 版本两列表格，
-    # 两个保存入口写同一文件的不同键，互不覆盖
+    # 全局「保存 / 重置」闸门（2026-12 用户拍板：保存才生效；重置只
+    # 回退当前页）——按钮存在 + 规则悬停提示
+    assert _set_win._save_btn.text() == "保存"
+    assert _set_win._page_reset_btn.text() == "重置"
+    assert "恢复为出厂默认" in _set_win._page_reset_btn.toolTip()
+    assert "未保存的修改不会写入" in _set_win._save_btn.toolTip()
+
+    # 快捷键页：暂存闸门（改捕获框不生效）→ 保存生效往返
+    # （headless 无 hou：打最小 hotkeys 桩走会话应用路径；apply 内部
+    # 也有异常护栏兜底）
+    import types as _types
+    from unittest.mock import patch as _patch
+    _applied_keys = {}
+    _fake_hou = _types.SimpleNamespace(hotkeys=_types.SimpleNamespace(
+        addAssignment=lambda ctx, sym, key:
+            _applied_keys.__setitem__(sym, key) or True,
+        assignments=lambda ctx, sym:
+            [_applied_keys[sym]] if sym in _applied_keys else [],
+        removeAssignment=lambda ctx, sym, key:
+            _applied_keys.pop(sym, None) is not None or True,
+    ))
+    _ed = _set_win._rows["paste_merge"]
+    _ed_orig = _ed.keySequence().toString()
+    _ed.setKeySequence(_KSeq("Ctrl+Alt+9"))
+    assert _set_win._hotkeys_has_changes()
+    assert _hk_assert.hotkey_current_key("paste_merge") == _ed_orig, \
+        "未保存的键位不应生效"
+    _set_win.cats.setCurrentRow(1)
+    with _patch.dict(sys.modules, {"hou": _fake_hou}):
+        _set_win._on_save_all()
+    assert _hk_assert.hotkey_current_key("paste_merge") == "Ctrl+Alt+9"
+    _ed.setKeySequence(_KSeq(_ed_orig))
+    assert _set_win._hotkeys_has_changes()
+    with _patch.dict(sys.modules, {"hou": _fake_hou}):
+        _set_win._on_save_all()
+    assert _hk_assert.hotkey_current_key("paste_merge") == _ed_orig
+
+    # Automation 应用级设置：DW 路径输入框 + 版本两列表格；暂存闸门 +
+    # 「保存」写入（互不覆盖）+ 页级重置
     from PySide6.QtWidgets import QLineEdit as _SLE
     from houtools.automation import app_settings as _aps_set
     from houtools.automation import external_run as _xr_set
@@ -7157,39 +7195,50 @@ def main():
     assert _apps_file.name == "Automation_Config.json"
     _apps_before = _apps_file.read_bytes() if _apps_file.exists() else None
     try:
-        # DW 路径保存往返；保存 dw 不应冲掉同一文件里的 apps
+        # DW 路径：未保存不落盘；保存后写入（apps 不被冲掉）
         _dw_original = _dw_le.text()
         _apps_snapshot = _aps_set.get_apps()
+        _set_win.cats.setCurrentRow(2)
         _dw_le.setText("D:/smoke/dw.exe")
-        _set_win._on_save_dw()
+        assert _aps_set.get_dw_exe_path() != "D:/smoke/dw.exe", \
+            "未保存的修改不应写入配置"
+        assert _set_win._automation_has_changes()
+        _set_win._on_save_all()
         assert _aps_set.get_dw_exe_path() == "D:/smoke/dw.exe"
         assert _aps_set.get_apps() == _apps_snapshot
+        # 页级重置 = 出厂默认候选（DW 出厂态为空；保存才写盘）
+        _dw_le.setText("D:/smoke/other.exe")
+        _set_win._on_reset_page()
+        assert _dw_le.text() == ""
         _dw_le.setText(_dw_original)
-        _set_win._on_save_dw()
+        _set_win._on_save_all()
+        assert _aps_set.get_dw_exe_path() == _dw_original
+        # apps 增删 → 保存
         _set_win._on_add_app()
         _added = _set_win._apps_table.rowCount() - 1
         _set_win._apps_table.item(_added, 0).setText("H21.0.596")
         _set_win._apps_table.item(_added, 1).setText("C:/h/houdinifx.exe")
-        _set_win._on_save_apps()
+        _set_win._on_save_all()
         assert "H21.0.596" in _xr_set.app_ids(), _xr_set.app_ids()
         _set_win._apps_table.selectRow(_added)
         _set_win._on_del_app()
-        _set_win._on_save_apps()
+        _set_win._on_save_all()
         assert "H21.0.596" not in _xr_set.app_ids()
-        # 缺字段 / 重复 id 校验
+        # 缺字段 / 重复 id 校验（页级 apply 直接验证，不写盘）
         _set_win._on_add_app()
         _added = _set_win._apps_table.rowCount() - 1
         _set_win._apps_table.item(_added, 0).setText("Dup")
-        _set_win._on_save_apps()
+        _ok, _msg = _set_win._automation_apply()
+        assert not _ok and _msg, "缺字段应阻止保存：" + _msg
         assert "Dup" not in _xr_set.app_ids()
     finally:
         if _apps_before is None:
             _apps_file.unlink(missing_ok=True)
         else:
             _apps_file.write_bytes(_apps_before)
-    # 外观页（下拉即选即生效版）：内置预设（墨青橙/曜黑橙）+ 用户命名
-    # 主题 + 自定义草稿；下拉点选立即提交 TOKENS 并落盘；色卡编辑落
-    # 自定义项并即时生效（派生别名跟随）
+
+    # 外观页（暂存模型）：下拉/色块/恢复默认只改候选；「保存」才提交
+    # 生效并落盘；「重置」回退本页候选；取名/删除主题仍立即执行
     from houtools.ui import appearance as _ap_mod
     from houtools.ui import theme as _ap_theme
     _set_win.cats.setCurrentRow(3)
@@ -7198,69 +7247,92 @@ def main():
     assert isinstance(_ap_page, _hts._AppearancePage)
     # 22 个可编辑色块与 EDIT_GROUPS 键一致；下拉清单 = 内置×2 + 自定义
     _ap_tokens = {t for _g, entries in _ap_mod.EDIT_GROUPS
-                  for t, _l in entries}
+                  for t, _l, _tip in entries}
     assert len(_ap_tokens) == 22
     assert set(_ap_page._swatches) == _ap_tokens
     assert [_ap_page._combo.itemData(i)
-            for i in range(_ap_page._combo.count())]         == ["moqingcheng", "yaobeicheng", "custom"]
+            for i in range(_ap_page._combo.count())] \
+        == ["moqingcheng", "yaobeicheng", "custom"]
     assert isinstance(_ap_page._mock, _hts._PreviewMock)
     assert _ap_page._badge.text() == "● 对比度校验全部通过"
     assert _ap_theme.TOKENS == _ap_theme.DEFAULT_TOKENS
+    assert not _ap_page.has_changes()
 
-    # 下拉点选「曜黑橙」→ 立即提交 TOKENS + 落盘 + 色块 hex 跟随
+    # 下拉点选「曜黑橙」→ 只改暂存候选：TOKENS 与磁盘都不动，预览/色
+    # 块即时反映候选
     _ap_page._on_theme_activated(1)
-    assert _ap_theme.TOKENS["INK_900"] == "#0a1116"
-    assert _ap_page._combo.itemData(_ap_page._combo.currentIndex())         == "yaobeicheng"
+    assert _ap_page._staged_id == "yaobeicheng"
+    assert _ap_theme.TOKENS["INK_900"] \
+        == _ap_theme.DEFAULT_TOKENS["INK_900"], "未保存不应生效"
+    assert _ap_page.has_changes()
     _ap_cfg_file = Path(_ap_mod.store().path)
-    assert json.loads(_ap_cfg_file.read_text(encoding="utf-8"))["theme"]         == "yaobeicheng"
+    assert not _ap_cfg_file.exists()
     assert _ap_page._swatches["INK_900"][1].text() == "#0a1116"
     assert _ap_page._mock.styleSheet()
+    # 全局「保存」→ 提交生效 + 落盘
+    _set_win._on_save_all()
+    assert _ap_theme.TOKENS["INK_900"] == "#0a1116"
+    assert json.loads(_ap_cfg_file.read_text(encoding="utf-8"))["theme"] \
+        == "yaobeicheng"
+    assert not _ap_page.has_changes()
 
-    # 色卡编辑（取色确认后的落点）：自动落自定义草稿、派生别名跟随、
-    # 底色仍来自 base 曜黑橙
+    # 色卡编辑 → 暂存候选（自动落「自定义」，base=曜黑橙）；未保存不生效
     _ap_page._apply_overrides("yaobeicheng", {"ACCENT": "#00ff00"})
-    assert _ap_page._active_id == "custom"
+    assert _ap_page._staged_id == "custom"
+    assert _ap_theme.TOKENS["ACCENT"] == "#ff5c38", "未保存不应生效"
+    assert _ap_page._swatches["ACCENT"][1].text() == "#00ff00"
+    _set_win._on_save_all()
     assert _ap_theme.TOKENS["ACCENT"] == "#00ff00"
     assert _ap_theme.TOKENS["ERROR"] == "#00ff00"
     assert _ap_theme.TOKENS["INK_900"] == "#0a1116"
-    assert _ap_page._swatches["ACCENT"][1].text() == "#00ff00"
     _cfg = json.loads(_ap_cfg_file.read_text(encoding="utf-8"))
     assert _cfg["theme"] == "custom"
     assert _cfg["custom"] == {"base": "yaobeicheng",
                               "overrides": {"ACCENT": "#00ff00"}}
 
-    # 命名保存（跳过弹窗走内部入口）→ user_themes 落盘 + 下拉多一项
-    _tokens, _entry = _ap_mod.save_custom_as("冒烟主题")
-    _ap_page._active_id = _entry["id"]
+    # 保存主题（显式命令，只存盘不生效、不切主题）→ user_themes 落盘
+    _entry = _ap_mod.save_custom_as(
+        "冒烟主题", "yaobeicheng", {"ACCENT": "#00ff00"})
+    _ap_page._staged_id = _entry["id"]
     _ap_page._reload_combo()
-    _ap_page._sync_from_active()
+    _ap_page._sync_from_candidate()
     assert [_ap_page._combo.itemData(i)
-            for i in range(_ap_page._combo.count())]         == ["moqingcheng", "yaobeicheng", _entry["id"], "custom"]
+            for i in range(_ap_page._combo.count())] \
+        == ["moqingcheng", "yaobeicheng", _entry["id"], "custom"]
     _cfg = json.loads(_ap_cfg_file.read_text(encoding="utf-8"))
-    assert _cfg["theme"] == _entry["id"]
+    assert _cfg["theme"] == "custom", "存主题库不应切换生效主题"
     assert len(_cfg["user_themes"]) == 1
     assert _cfg["user_themes"][0]["colors"] == {"ACCENT": "#00ff00"}
 
-    # 删除激活主题 → 回落 base（曜黑橙），下拉恢复三项
-    _ap_page._active_id = _ap_mod.delete_theme(_entry["id"])
+    # 重置 = 恢复出厂默认候选（仍需保存生效）：暂存切回墨青橙 → 重置
+    _ap_page._on_theme_activated(0)
+    assert _ap_page._staged_id == "moqingcheng"
+    assert _ap_theme.TOKENS["ACCENT"] == "#00ff00", "未保存不回退生效值"
+    _set_win._on_reset_page()
+    assert _ap_page._staged_id == "moqingcheng"
+    assert _ap_page._staged_overrides == {}
+    assert _ap_page.has_changes(), "生效值仍是命名主题，应有未保存差异"
+    assert "已恢复出厂默认候选" in _set_win._hint.text()
+    # 保存 → 出厂默认主题生效
+    _set_win._on_save_all()
+    _cfg = json.loads(_ap_cfg_file.read_text(encoding="utf-8"))
+    assert _cfg["theme"] == "moqingcheng"
+    assert _ap_theme.TOKENS["ACCENT"] == "#ff5c38"
+    assert _ap_theme.TOKENS["INK_900"] \
+        == _ap_theme.DEFAULT_TOKENS["INK_900"]
+    # 删除命名主题（非激活，静默摘除），下拉恢复三项
+    _ap_mod.delete_theme(_entry["id"])
     _ap_page._reload_combo()
-    _ap_page._sync_from_active()
-    assert _ap_page._active_id == "yaobeicheng"
-    assert _ap_theme.TOKENS["ACCENT"] == "#ff5c38"
-    assert _ap_theme.TOKENS["INK_900"] == "#0a1116"
     assert [_ap_page._combo.itemData(i)
-            for i in range(_ap_page._combo.count())]         == ["moqingcheng", "yaobeicheng", "custom"]
+            for i in range(_ap_page._combo.count())] \
+        == ["moqingcheng", "yaobeicheng", "custom"]
 
-    # 自定义态「恢复默认」→ 清覆盖、按 base 立即生效
-    _ap_page._apply_overrides("yaobeicheng", {"ACCENT": "#00ff00"})
-    _ap_page._on_reset_custom()
-    assert _ap_mod.load_config()["custom"]["overrides"] == {}
-    assert _ap_theme.TOKENS["ACCENT"] == "#ff5c38"
-
-    # 对比度未达标：仍即时生效（用户拍板下拉即选即生效模型），但提示
+    # 对比度未达标：候选即时提示（不影响生效值；生效值仍是曜黑橙）
     _ap_page._apply_overrides("yaobeicheng", {"TEXT": "#111111"})
-    assert _ap_theme.TOKENS["TEXT"] == "#111111"
     assert "对比度未达标" in _set_win._hint.text()
+    assert _ap_theme.TOKENS["TEXT"] == _ap_theme.DEFAULT_TOKENS["TEXT"], \
+        "未保存的候选不应改生效值（生效值已是出厂默认）"
+    assert _ap_page._staged_overrides == {"TEXT": "#111111"}
     # 清理：删配置 + 默认重放（后续用例依赖品牌默认色）
     _ap_cfg_file.unlink(missing_ok=True)
     _ap_mod.ensure_applied()
@@ -7274,6 +7346,26 @@ def main():
     _gc.collect()
     _ap_mod.refresh_windows()
     assert _set_win.styleSheet()
+
+    # 关窗即丢弃未保存的暂存（单例关闭=隐藏、重开复用实例——不重置
+    # 会残留候选与 hint）：暂存 Automation 修改 → close → 全部回读到
+    # 已保存值、hint 复位、外观候选回保存态
+    _set_win.cats.setCurrentRow(2)
+    _dw_le.setText("D:/smoke/unsaved.exe")
+    _set_win.cats.setCurrentRow(3)
+    _ap_page._on_theme_activated(1)
+    assert _set_win._automation_has_changes()
+    assert _ap_page.has_changes()
+    _set_win.close()
+    assert _dw_le.text() == _aps_set.get_dw_exe_path(),         "关窗应丢弃 Automation 暂存"
+    assert not _set_win._automation_has_changes()
+    assert not _ap_page.has_changes()
+    assert _ap_page._staged_id == "moqingcheng"
+    assert _set_win._hint.text().startswith("修改后点「保存」")
+    # 重开（同实例复用路径）→ 干净状态
+    _set_win.cats.setCurrentRow(3)
+    assert _ap_page._combo.itemData(_ap_page._combo.currentIndex())         == "moqingcheng"
+
     _set_win.close()
     print("houtools settings window OK")
 

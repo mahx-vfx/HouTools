@@ -12,6 +12,10 @@
 
 下拉清单 = 内置（THEMES 插入序）→ 用户命名（保存序）→ 「自定义」。名称来自 `appearance.list_themes()`。
 
+## 交互模型（2026-12 最终：暂存 + 全局保存闸门）
+
+设置窗口**统一「保存才生效」**：底部全局「保存/重置」按钮条——保存逐页 apply（失败项不阻断）；重置只回退当前选中页；按钮 tooltip 说明规则。外观页为暂存模型：下拉选主题/色块取色/「恢复默认」只改本页内存候选（`_staged_id/_staged_base/_staged_overrides`），预览用 `resolve_tokens(候选)` 即时渲染，**TOKENS 与磁盘不动**；点「保存」走 `set_custom/apply_theme` 提交链。`has_changes/apply/reset` 是外观页协议（smoke 断言）。「保存主题」（原「取名保存」）= 只把暂存草稿**存入主题库**（写盘，不切换、不生效，候选切到新主题；应用走全局「保存」——2026-12 用户拍板）；`save_custom_as(name, base, overrides)` 只写 user_themes 键返回 entry（不动 theme 字段与 TOKENS），base 为用户主题 id 时拍平为内置 base + 合并 colors；自定义态侧钮「恢复默认」已删除（全局重置覆盖其作用）。全局重置语义（2026-12 二次反馈修正）= 当前页恢复**出厂默认候选**（此前实现为回退到上次保存状态，用户实测「没回到默认主题」不成立）：快捷键=ASSIGNABLE 出厂键位、Automation=DW 空值 + `ext.default_apps()` 出厂版本表、外观=墨青橙 + 清空草稿（用户主题列表是主题库，重置不动）；重置后若与生效值有差异 → hint「已恢复出厂默认候选，点保存生效」；无差异 → 「已是出厂默认状态」。**关窗丢弃暂存**（2026-12 用户反馈：关面板重开，未保存的候选与 hint 残留）：设置窗口是 window_manager 单例（关闭=隐藏、重开复用同一实例）→ `closeEvent` 调 `_discard_staging()`：三页暂存回读到已保存值（外观走 `revert()`，区别于 `reset()`=出厂默认）+ hint 复位；已保存配置不受影响。
+
 ## 数据流（一条链）
 
 ```
@@ -91,7 +95,7 @@
 5. **JsonStore 迁移一次性**：见 v1 迁移坑（上文）。
 6. **下拉即选即生效的对比度权衡**：预设出厂前经 `check_themes` 全配对校验；用户自定义靠提示不拦截——如需恢复"拦截"，在 `_apply_overrides` 里对 `contrast_report` 结果 return 即可（历史版本曾拦截，2026-12 用户拍板改为即时生效 + 提示）。
 7. **`htRole` 必须先于 `setStyleSheet`**（dialogs 同款坑）：预览 mock 的 primary/ghost 按钮构造期先 setProperty。
-8. **可编辑 token 只有 22 个**（`appearance.EDIT_GROUPS`：底色层级 6 / 文字 4 / 强调与动作 6 / 反馈 6）；扩可编辑面改 `EDIT_GROUPS`（smoke 断言 22 个键同步改）。
+8. **可编辑 token 只有 22 个**（`appearance.EDIT_GROUPS`：底色层级 6 / 文字 4 / 强调与动作 6 / 反馈 6，条目为 `(token, 显示名, 用途说明)` 三元组——显示名按「用在哪个区域/干什么」命名，不写品牌词（2026-12 用户拍板），用途说明进 tooltip）；扩可编辑面改 `EDIT_GROUPS`（smoke 断言 22 个键同步改，注意三元组解包）。布局填满（2026-12 两轮反馈定稿）：外观页卡片**双向填满**——色块条横向 Expanding 撑满格子、卡内行列均 setRowStretch/ColumnStretch 分布、标签纵向 Fixed + 单元尾部 addStretch（名称/hex 紧贴色条，QLabel 纵向 Preferred 会参与分余量把间距撑开）；设置窗口 `setMaximumSize(1280, 760)` 兜住上限（内容按此区间设计，再大只产空白）。**预览面板 = Home 主页布局的静态仿样**（2026-12 用户拍板，替代迷你工具窗）：`_PreviewMock` 照 home/window.py 结构（侧栏导航/工具图谱：标题搜索 + hero 条 + 分类 chips + 工具卡 + 节点快捷操作），全部 QFrame/QLabel/未接线按钮零交互，选择器与 home `_EXTRA_QSS` 同名同构、字号按面板比例缩小；不随主页工具增减更新；预览列宽 330（卡片单列纵排保证名称完整，侧栏用中文短名）。侧栏分类项走 `_CATS_QSS`；左 16px 呼吸感。**Qt 陷阱（像素探针实证）**：`::item` 的 padding 只在该状态**显式设置了 background** 时才参与盒子模型——基础表给普通态只设 color（无背景）→ padding 整块被忽略（文字 x=3），选中态因带 ACCENT_SOFT 背景而生效（x=19）→ 点选瞬间文字跳 16px。修复 = 普通态显式 `background-color: transparent` + 两状态各自写同一组 padding。**选中效果与主页侧栏一致**（2026-12 用户拍板）：ACCENT 3px 左条 + ACCENT_SOFT 底 + 文字提亮——左条在两状态用同宽边框占位（普通态透明）、padding 相应减 3，保证文字零位移（注意：探针按「首个非背景像素」取列时，选中行整行有底色，取到的是背景边缘而非文字，需取样行内背景色再比对）。预览列宽 380、设置窗口最小宽 980（默认 980×600）；色块名最长 5 字（卡片底/按钮底/输入框底/渐变顶/焦点边框——完整说明在 tooltip），保证窄窗口 3 列网格不裁字。
 9. **预设限定暗色家族**：勾选框 PNG 指示器、品牌多彩 SVG 是烤死资产，亮色主题需另行生成配套素材。
 10. **Recipe 内容色不随 chrome**（RECIPE_PALETTE/卡片色/标签色是用户数据）；MPlay 零足迹。
 11. **窗口加宽**：设置窗口 880×560 容外观页；嵌入 Home 共用页面类，min 640。

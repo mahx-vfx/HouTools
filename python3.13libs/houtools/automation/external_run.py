@@ -86,6 +86,11 @@ def _default_apps() -> list[dict]:
     return [dict(item) for item in DEFAULT_APPS]
 
 
+def default_apps() -> list[dict]:
+    """出厂默认版本表（设置窗口「重置」的暂存数据源，不写盘）。"""
+    return _default_apps()
+
+
 def load_apps() -> list[dict]:
     """读版本列表（薄封装；净化与 IO 统一在 app_settings 的 JsonStore）。
 
