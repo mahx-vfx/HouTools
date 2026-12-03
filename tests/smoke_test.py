@@ -448,6 +448,47 @@ def _check_mplay_tools():
         except session.MPlaySessionError as exc:
             assert "imgsave" in str(exc)
 
+        # TEMP 路径含空格（Windows 本地账户名可带空格）：imgsave 的
+        # pattern 必须整体引号包裹成单参数，否则 hscript 按空白分词拆碎
+        # （2026-12-02 审查修复 F-2；无空格路径保持原样不带引号）
+        class _QuotedDumpHou:
+            def __init__(self):
+                self.commands = []
+
+            def hscript(self, command):
+                self.commands.append(command)
+                if not command.startswith("imgsave "):
+                    return ("Flipbook Images\n", "")
+                if not command.rstrip().endswith('"'):
+                    raise AssertionError(
+                        "含空格的临时路径必须引号包裹: %r" % command)
+                pattern = command[command.index('"') + 1:
+                                  command.rindex('"')]
+                dumped_dir = pattern.rsplit("/", 1)[0]
+                ext = pattern.rsplit(".", 1)[-1]
+                for number in (1, 2, 3):
+                    with open(os.path.join(dumped_dir,
+                                           "frame.%d.%s" % (number, ext)),
+                              "wb") as fh:
+                        fh.write(b"")
+                return ("", "")
+
+        import tempfile as _smoke_tf
+        _real_mkdtemp = _smoke_tf.mkdtemp
+        _smoke_tf.mkdtemp = lambda *a, **k: _real_mkdtemp(
+            prefix="ht dump space ")
+        try:
+            quoted_hou = _QuotedDumpHou()
+            quoted_spec, _qn, quoted_dispose = session.current_sequence(
+                hou_module=quoted_hou, output="Flipbook Images\n")
+            assert quoted_spec is not None and quoted_spec.frame_count == 3, \
+                (quoted_spec, quoted_hou.commands[:1])
+            assert quoted_hou.commands[0].rstrip().endswith('.jpg"'), \
+                quoted_hou.commands[:1]
+            quoted_dispose()
+        finally:
+            _smoke_tf.mkdtemp = _real_mkdtemp
+
         # MPlay 时间线内层起止框是播放子范围（$RFSTART/$RFEND），
         # frange 可能返回包含完整序列的外层范围，不能盖过用户当前设定。
         class _MPlayRangeHou:
@@ -2888,6 +2929,34 @@ def main():
     win._dirty_pending = False
     print("AutomationWindow instantiation OK")
 
+    # 执行中冲突守卫（2026-12-02 审查修复 A-1）：_resolve_conflict 在
+    # 运行/停止中不弹窗、不重建槽与运行设置（_load_settings 覆写
+    # _log_to_disk_enabled 会让剩余日志静默停写），按 IO 失败同款语义
+    # 返回 False、脏标记保留待收尾重试
+    from houtools.ui import dialogs as _auto_dlg
+
+    def _no_conflict_dialog(*_a, **_k):
+        raise AssertionError("执行中不得弹冲突弹窗")
+
+    _saved_auto_choice = _auto_dlg.choice
+    _auto_dlg.choice = _no_conflict_dialog
+    _saved_auto_run = win._running
+    try:
+        win._running = True
+        win._dirty_pending = True
+        assert win._resolve_conflict() is False
+        assert win._dirty_pending is True, "执行中冲突必须保留编辑"
+        win._running = False
+        win._cancel_requested = True
+        assert win._resolve_conflict() is False
+        assert win._dirty_pending is True
+    finally:
+        win._running = _saved_auto_run
+        win._cancel_requested = False
+        win._dirty_pending = False
+        _auto_dlg.choice = _saved_auto_choice
+    print("automation conflict running guard OK")
+
     # 自动保存（2026-11 用户拍板"改动即存"）：编辑 → flush 落盘；
     # 打开/装载零写盘；装载守卫抑制程序化信号
     with tempfile.TemporaryDirectory() as tmp:
@@ -4761,6 +4830,116 @@ def main():
                             == "thumbs/mahx__alpha.png"
                         assert "mahx::ghost" not in packed["tags"]
                         assert packed["favorites"] == ["mahx::alpha"]
+
+                    # P2-02：文档目录里指向目录外的符号链接不入包
+                    # （realpath 边界校验；目录链接显式摘除防语义变化）
+                    _rl_root = rl_transfer._norm(
+                        Path(texp) / "docs" / "mahx__alpha")
+                    assert rl_transfer._export_archivable(
+                        str(Path(texp) / "docs" / "mahx__alpha" / "doc.md"),
+                        _rl_root)
+                    _rl_secret = Path(texp) / "outside_secret.txt"
+                    _rl_secret.write_bytes(b"top-secret")
+                    assert not rl_transfer._export_archivable(
+                        str(_rl_secret), _rl_root)
+                    _rl_links = []
+                    # 文件符号链接：Windows 需管理员/开发者模式，无权限则
+                    # 跳过（判定逻辑已由上面的纯函数断言覆盖）
+                    try:
+                        _rl_file_link = (Path(texp) / "docs" / "mahx__alpha"
+                                         / "assets" / "leak.txt")
+                        os.symlink(_rl_secret, _rl_file_link)
+                        _rl_links.append(_rl_file_link)
+                    except (OSError, NotImplementedError):
+                        pass
+                    # 目录链接：Windows 上 os.walk 会下钻 junction
+                    # （is_symlink() 对 junction 为 False）——junction 创建
+                    # 无需特权，这条是真实泄漏向量，必须能测
+                    _rl_dir_link = (Path(texp) / "docs" / "mahx__alpha"
+                                    / "evil_dir")
+                    try:
+                        os.symlink(Path(texp) / "lib", _rl_dir_link,
+                                   target_is_directory=True)
+                    except (OSError, NotImplementedError):
+                        try:
+                            import subprocess as _rl_sub
+                            _mk = _rl_sub.run(
+                                ["cmd", "/c", "mklink", "/J",
+                                 str(_rl_dir_link), str(Path(texp) / "lib")],
+                                capture_output=True)
+                            if _mk.returncode != 0:
+                                _rl_dir_link = None
+                        except OSError:
+                            _rl_dir_link = None
+                    if _rl_dir_link is not None:
+                        _rl_links.append(_rl_dir_link)
+                    if _rl_links:
+                        _zip_guard = str(Path(texp) / "out" / "link_guard.zip")
+                        _sum_guard = rl_transfer.export_recipes(
+                            pack_infos, _zip_guard, include_hda=False)
+                        assert _sum_guard["skipped_links"] >= 1, _sum_guard
+                        with zipfile.ZipFile(_zip_guard) as _zf:
+                            _arcs_guard = set(_zf.namelist())
+                            assert "docs/mahx__alpha/assets/leak.txt" \
+                                not in _arcs_guard, _arcs_guard
+                            assert not any(
+                                a.startswith("docs/mahx__alpha/evil_dir")
+                                for a in _arcs_guard), _arcs_guard
+                            assert not any(
+                                "outside_secret" in a for a in _arcs_guard)
+                        for _rl_link in _rl_links:
+                            try:
+                                os.remove(_rl_link)
+                            except OSError:
+                                os.rmdir(_rl_link)   # junction 是目录型链接
+
+                    # F-3：_hda_plan 对含冒号（NTFS ADS）的伪造 hda 文件名
+                    # 拒收——四个解包边界最后一条（其余三处各有白名单）
+                    try:
+                        rl_transfer._hda_plan(
+                            {"hda_files": {"recipes/a.hda": {
+                                "original": "a.hda:ads",
+                                "recipes": ["mahx::alpha"]}}},
+                            {"recipes/a.hda"}, set())
+                        raise AssertionError("colon hda should fail")
+                    except rl_transfer.TransferError:
+                        pass
+
+                    # R-1：大图查看器对超预算 GIF 降级静态首帧（不建
+                    # QMovie，CacheAll 全帧缓存随帧数无上限）
+                    from PySide6 import QtGui as _r1_gui
+                    import atexit as _r1_atexit
+                    import houtools.recipelib.browser as _rl_browser
+                    # GIF 放独立目录、rmtree(ignore_errors=True) 收尾：
+                    # QMovie 对文件句柄的释放时序在 Windows 上不可控，
+                    # 不与 texp 的严格清理争用
+                    _gif1 = Path(tempfile.mkdtemp(prefix="ht_gif_viewer.")) \
+                        / "tiny.gif"
+                    _r1_atexit.register(shutil.rmtree, str(_gif1.parent),
+                                        True)
+                    _gif1.write_bytes(
+                        b'GIF87a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00'
+                        b'\xff\xff\xff\x2c\x00\x00\x00\x00\x01\x00\x01'
+                        b'\x00\x00\x02\x02\x44\x01\x00\x3b')
+                    _real_gob = _rl_browser._gif_over_budget
+                    try:
+                        _rl_browser._gif_over_budget = lambda p: True
+                        _ivd = _rl_browser._ImageViewerDialog(
+                            None, str(_gif1), "smoke")
+                        assert _ivd._is_gif is False and _ivd._movie is None
+                        _ivd.deleteLater()
+                    finally:
+                        _rl_browser._gif_over_budget = _real_gob
+                    if _r1_gui.QImageReader(str(_gif1)).canRead():
+                        _ivd2 = _rl_browser._ImageViewerDialog(
+                            None, str(_gif1), "smoke")
+                        assert _ivd2._is_gif is True, _ivd2._is_gif
+                        assert _ivd2._movie is not None
+                        _ivd2._movie.stop()
+                        _ivd2.deleteLater()
+                    app.processEvents()
+                    _ivd = _ivd2 = None
+
                     # 包内有 .hda 文件却不给目标目录 → 报错而非半途落盘
                     try:
                         rl_transfer.import_package(zip_path)
@@ -7570,9 +7749,11 @@ def main():
     assert _cfg["custom"] == {"base": "yaobeicheng",
                               "overrides": {"ACCENT": "#00ff00"}}
 
-    # 保存主题（显式命令，只存盘不生效、不切主题）→ user_themes 落盘
-    _entry = _ap_mod.save_custom_as(
+    # 保存主题（显式命令，只存盘不生效、不切主题）→ user_themes 落盘；
+    # 返回 (entry, saved)——落盘结果随返回值透出（2026-12-02 审查修复 S-5）
+    _entry, _saved_sca = _ap_mod.save_custom_as(
         "冒烟主题", "yaobeicheng", {"ACCENT": "#00ff00"})
+    assert _saved_sca is True
     _ap_page._staged_id = _entry["id"]
     _ap_page._reload_combo()
     _ap_page._sync_from_candidate()
@@ -7617,15 +7798,51 @@ def main():
     _ap_cfg_file.unlink(missing_ok=True)
     _ap_mod.ensure_applied()
     assert _ap_theme.TOKENS == _ap_theme.DEFAULT_TOKENS
-    # refresh_windows 对失效登记项安全跳过（weakref 失效不抛、摘除条目）
+    # refresh_windows 对失效登记项安全跳过（weakref 失效不抛），且
+    # **失效条目必须真的被摘除**（2026-12-02 审查修复 U-1：按源列表
+    # 条目 id 比对——旧实现拿新造元组的 id 对比、永不命中，摘除是
+    # 空操作，死条目随窗口开关持续累积）
     import gc as _gc
     _dead = QPushButton()
     _ap_mod.register_qss_source(_dead, None)
-    _dead.deleteLater()
+    # 直接 del（Python 侧唯一强引用消失 → C++ 析构 → weakref 失效）：
+    # deleteLater 的 DeferredDelete 不在 processEvents 里兑现，探针实测
+    # 泵事件后 C++ 仍存活、weakref 不死
     _dead = None
     _gc.collect()
+    _before = len(_ap_mod._QSS_SOURCES)
     _ap_mod.refresh_windows()
+    assert len(_ap_mod._QSS_SOURCES) < _before, \
+        "失效登记条目必须被摘除（U-1）"
     assert _set_win.styleSheet()
+
+    # U-2/U-3：主题切换盲区——侧栏图标缓存键含最终色值（切主题后按新色
+    # 重渲，旧色位图不误用）；PANEL_BG 固化类属性与 status_flash 固化色
+    # 常量已删（paint/调用时实时取 token，切主题即时跟随）
+    from houtools.ui import sidebar as _ui_sidebar
+    _ui_sidebar.sidebar_icon_pixmap("grid", 14, 1.0)
+    assert ("grid", 14, 1.0, _ap_theme.color("TEXT_2")) \
+        in _ui_sidebar._SIDEBAR_ICON_CACHE
+    assert not hasattr(_ui_sidebar.SidebarDelegate, "PANEL_BG")
+    from houtools.ui import status_flash as _ui_sf
+    assert not hasattr(_ui_sf, "SUCCESS_COLOR") \
+        and not hasattr(_ui_sf, "ERROR_COLOR")
+    _sf_label = QPushButton()
+    _flash = _ui_sf.StatusFlash(_sf_label)
+    _flash.success("ok")
+    # 脉冲样式由动画首个 tick 写入（异步）——这里断言修复本质：语义色
+    # 是调用时实时取的 token（U-3），而非 import 期固化常量
+    assert _flash._color is not None
+    assert _flash._color.name().lower() \
+        == _ap_theme.color("SUCCESS").lower()
+
+    # S-5：主题命令的落盘结果随返回值透出——写盘失败不再虚报成功
+    _tok, _saved1 = _ap_mod.apply_theme(_ap_theme.DEFAULT_THEME_ID)
+    assert _saved1 is True and _tok is not None
+    _entry, _saved2 = _ap_mod.save_custom_as("_smoke_临时主题")
+    assert _saved2 is True and _entry["id"]
+    _next_id, _saved3 = _ap_mod.delete_theme(_entry["id"])
+    assert _saved3 is True and _next_id == _ap_theme.DEFAULT_THEME_ID
 
     # 关窗即丢弃未保存的暂存（单例关闭=隐藏、重开复用实例——不重置
     # 会残留候选与 hint）：暂存 Automation 修改 → close → 全部回读到
@@ -8521,6 +8738,38 @@ def main():
             sys.modules["hou"] = _job_saved
     print("package root output dir OK")
 
+    # S-1：_set_session_job 失败时 _zip_after_apply 必须清零——残留标志
+    # 会让下一次普通「打包」成功后读到它意外自动压缩
+    import types as _ht_types
+    import houtools.ui.dialogs as _pkg_dlg2
+    _hou_saved2 = sys.modules.get("hou")
+    _q_saved2 = _pkg_dlg2.question
+    sys.modules["hou"] = _ht_types.ModuleType("hou")   # 仅满足函数级 import
+    try:
+        _pkg_dlg2.question = lambda *a, **k: True
+        _ssj_saved = _pkg_win._set_session_job
+        _pkg_win._set_session_job = lambda: False
+        _pkg_win._root_path_edit.setText("D:/out")
+        _pkg_win._refs = [pkg_collect.Ref(
+            kind="input", node_path="/obj/a", parm_name="file",
+            raw="D:/p/a.jpg", abs_path="D:/p/a.jpg",
+            files=["D:/p/a.jpg"], in_hip=False)]
+        _pkg_win._checked = {0}
+        _pkg_win._update_status()
+        _pkg_win._on_apply(True)
+        assert _pkg_win._zip_after_apply is False, \
+            "_set_session_job 失败必须清 _zip_after_apply（S-1）"
+        assert _pkg_win._copy_worker is None
+    finally:
+        _pkg_win._set_session_job = _ssj_saved
+        _pkg_dlg2.question = _q_saved2
+        _pkg_win._root_path_edit.clear()
+        if _hou_saved2 is None:
+            sys.modules.pop("hou", None)
+        else:
+            sys.modules["hou"] = _hou_saved2
+    print("package zip flag guard OK")
+
     # 恢复成 2 条 fixture，供下面多选/切场景断言使用
     _pkg_win._refs = [pkg_collect.Ref(
         kind="input", node_path="/obj/a", parm_name="file",
@@ -8555,6 +8804,44 @@ def main():
     assert _pkg_win._checked == {1}
     print("package multi-select OK")
 
+    # P2-01 回归：布局冲突按勾选集合判定——未勾选的问题行不得阻断打包
+    _pkg_win._root_path_edit.setText("D:/out")
+    _pkg_win._refs = [
+        pkg_collect.Ref(
+            kind="input", node_path="/obj/good", parm_name="file",
+            raw="D:/p/tex/a.jpg", abs_path="D:/p/tex/a.jpg",
+            files=["D:/p/tex/a.jpg"], in_hip=False),
+        pkg_collect.Ref(
+            kind="output", node_path="/obj/filecache1", parm_name="basedir",
+            raw="D:/elsewhere/sim.1001.bgeo.sc",
+            abs_path="D:/elsewhere/sim.1001.bgeo.sc",
+            files=["D:/elsewhere/sim.1001.bgeo.sc"],
+            rewrite_dir=True, basedir="D:/p/geo", in_hip=False),
+    ]
+    _pkg_win._hip_dir = "D:/p"
+    _pkg_win._checked = {0, 1}
+    _pkg_win._refresh_targets()
+    assert _pkg_win._selected_conflicts(), "勾选含冲突行时应报布局冲突"
+    _pkg_win._update_status()
+    assert not _pkg_win._apply_btn.isEnabled()
+    # 只勾正常行：冲突消失、打包解锁（旧行为：全量布局让坏行堵死一切）
+    _pkg_win._checked = {0}
+    _pkg_win._update_status()
+    assert not _pkg_win._selected_conflicts()
+    assert _pkg_win._apply_btn.isEnabled() is True
+    assert _pkg_win._zip_btn.isEnabled() is True
+    # 展示层不受影响：全量布局仍给每行落点（展示与门控分离）
+    assert len(_pkg_win._targets) == 2
+    # 纯逻辑：按勾选集合算的布局 targets 与 refs 同序对应、plan 只含勾选文件
+    _sel_refs = _pkg_win._selected_refs()
+    _t_sel, _p_sel, _n_sel, _c_sel = pkg_collect.build_layout(
+        _sel_refs, _pkg_win._target_prefix(), _pkg_win._base_dir(),
+        _pkg_win._pkg_name(), _pkg_win._hip_dir, by_category=True)
+    assert len(_t_sel) == len(_sel_refs) and not _c_sel, (_t_sel, _c_sel)
+    assert set(_p_sel) <= {"D:/p/tex/a.jpg"}, _p_sel
+    _pkg_win._root_path_edit.clear()
+    print("package selection-scoped conflicts OK")
+
     # ④ 切换工程后必须真正清掉表格行，并在日志打印相关信息
     _pkg_win._scene_sig = ("hip", "d:/old/old.hip")
     _pkg_win._current_scene_sig = lambda: ("hip", "d:/new/new.hip")
@@ -8580,7 +8867,7 @@ def main():
     _pkg_win._on_reset()
     assert _pkg_win._refs == [] and _pkg_win._checked == set()
     assert _pkg_win._table.rowCount() == 0
-    assert _pkg_win._plan == {} and _pkg_win._conflicts == []
+    assert _pkg_win._plan == {}
     assert _pkg_win._pack_session is None and _pkg_win._hip_dir == ""
     assert _pkg_win._apply_btn.isEnabled() is False
     assert _pkg_win._zip_btn.isEnabled() is False
@@ -8727,6 +9014,45 @@ def main():
     assert _pkg_copier.cancelled is False
     _pkg_zipper = pkg_window._ZipWorker("C:/x.zip", "C:/", "C:/pkg", "")
     assert _pkg_zipper.zip_path == "C:/x.zip"
+
+    # P2-03 回归：临时名唯一（源码守卫）+ 复制/压缩端到端（run() 同步直跑）
+    import inspect as _inspect
+    for _w_run in (pkg_window._CopyWorker.run, pkg_window._ZipWorker.run):
+        _run_src = _inspect.getsource(_w_run)
+        assert "os.getpid()" in _run_src \
+            and "threading.get_ident()" in _run_src, \
+            "临时名必须带 PID+线程 id（并发实例/进程互踩，报告 P2-03）"
+    with tempfile.TemporaryDirectory() as _pkg_tmp:
+        _p3_src = Path(_pkg_tmp) / "src"
+        _p3_src.mkdir()
+        _p3_a = _p3_src / "a.txt"
+        _p3_a.write_bytes(b"AAA")
+        # 复制：原子落位、缺失源记失败、无临时残留
+        _p3_tgt = Path(_pkg_tmp) / "pack" / "tex" / "a.txt"
+        _p3_copier = pkg_window._CopyWorker({
+            str(_p3_a): str(_p3_tgt),
+            str(_p3_src / "missing.txt"): str(_p3_tgt) + ".b"})
+        _p3_ccap = []
+        _p3_copier.done.connect(lambda c, f: _p3_ccap.append((c, f)))
+        _p3_copier.run()
+        assert _p3_ccap and _p3_ccap[0][0] == 1, _p3_ccap
+        assert len(_p3_ccap[0][1]) == 1, _p3_ccap        # 缺失源 → 失败一条
+        assert _p3_tgt.read_bytes() == b"AAA"
+        assert not list(Path(_pkg_tmp).rglob("*~htpart*"))
+        # 压缩：包目录整体归档，正式 zip 完整可开
+        _p3_zip = Path(_pkg_tmp) / "out.zip"
+        _p3_zipper = pkg_window._ZipWorker(str(_p3_zip), str(_pkg_tmp),
+                                           str(_pkg_tmp), "")
+        _p3_zcap = []
+        _p3_zipper.done.connect(
+            lambda c, s, e: _p3_zcap.append((c, s, e)))
+        _p3_zipper.run()
+        assert _p3_zcap and _p3_zcap[0][2] == "" and _p3_zcap[0][0] >= 1, \
+            _p3_zcap
+        with zipfile.ZipFile(str(_p3_zip)) as _zf:
+            assert "pack/tex/a.txt" in _zf.namelist()
+        assert not list(Path(_pkg_tmp).rglob("*.part*"))
+
     _pkg_win.deleteLater()
     app.processEvents()
     print("PackageProjectWindow instantiation OK")

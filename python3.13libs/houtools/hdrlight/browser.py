@@ -978,8 +978,10 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         # 行绘制共享 delegate（图标 + 名称 + 右对齐计数 + 选中高亮，
         # 与 Recipe Library 分类板块同款）；行底色与视口同色保证全栏统一
         self.sidebar.setItemDelegate(ui_sidebar.SidebarDelegate())
+        # 底色实时取 FIELD token（PANEL_BG 固化常量已删，2026-12-02 审查
+        # 修复 U-2——固化值切主题后不跟随）
         self.sidebar.viewport().setStyleSheet(
-            "background-color: %s;" % ui_sidebar.SidebarDelegate.PANEL_BG)
+            "background-color: %s;" % theme.color("FIELD"))
         self.sidebar.currentItemChanged.connect(self._on_category_changed)
         self.sidebar.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.sidebar.customContextMenuRequested.connect(self._on_sidebar_menu)

@@ -281,18 +281,24 @@ def ensure_applied():
 
 
 def apply_theme(theme_id):
-    """切主题并立即全窗口生效 + 落盘选择。未知 id 回默认主题。"""
+    """切主题并立即全窗口生效 + 落盘选择。未知 id 回默认主题。
+
+    返回 ``(tokens, saved)``——saved=落盘是否成功（2026-12-02 审查修复
+    S-5：此前写盘结果被丢弃，配置目录不可写时内存生效、重启回退，调用
+    方却按成功上报）。
+    """
     config = load_config()
     tokens = resolve_tokens(theme_id, config)
-    _save_state(theme_id=theme_id)
-    return _apply_and_refresh(tokens)
+    saved = _save_state(theme_id=theme_id)
+    return _apply_and_refresh(tokens), saved
 
 
 def set_custom(base_id, overrides):
     """写入「自定义」草稿并立即生效（色卡编辑的落点）。
 
     base_id 可为内置预设或用户主题 id；overrides 为全量覆盖表（调用方
-    传当前累计值，本函数不合并）。
+    传当前累计值，本函数不合并）。返回 ``(tokens, saved)``，saved 同
+    ``apply_theme``（2026-12-02 审查修复 S-5）。
     """
     config = load_config()
     custom = {
@@ -305,12 +311,14 @@ def set_custom(base_id, overrides):
     }
     config["custom"] = custom
     tokens = resolve_tokens(CUSTOM_ID, config)
-    _save_state(theme_id=CUSTOM_ID, custom=custom)
-    return _apply_and_refresh(tokens)
+    saved = _save_state(theme_id=CUSTOM_ID, custom=custom)
+    return _apply_and_refresh(tokens), saved
 
 
 def reset_custom():
-    """清空自定义覆盖（保留 base），立即生效——自定义态恢复默认。"""
+    """清空自定义覆盖（保留 base），立即生效——自定义态恢复默认。
+
+    返回 ``(tokens, saved)``（透传 set_custom）。"""
     config = load_config()
     return set_custom(config["custom"]["base"], {})
 
@@ -324,6 +332,8 @@ def save_custom_as(name, base=None, overrides=None):
     未落盘的草稿。base 若是用户主题 id（草稿叠在用户主题上），拍平为
     内置 base + 合并 colors——命名主题从内置预设独立派生。
     name 去首尾空白；空名回退「我的主题 N」。id 用 uuid 片段保证唯一。
+    返回 ``(entry, saved)``——saved=落盘是否成功（同 apply_theme，
+    2026-12-02 审查修复 S-5）。
     """
     name = (name or "").strip()
     config = load_config()
@@ -344,20 +354,21 @@ def save_custom_as(name, base=None, overrides=None):
         "colors": colors,
     }
     config["user_themes"].append(entry)
-    _save_state(user_themes=config["user_themes"])
-    return entry
+    saved = _save_state(user_themes=config["user_themes"])
+    return entry, saved
 
 
 def delete_theme(theme_id):
     """删除用户命名主题（内置预设/自定义草稿不可删）。
 
     若删除的是当前激活主题，回落到其 base（内置）并立即生效。
-    返回新的激活 id。
+    返回 ``(新的激活 id, saved)``——saved=落盘是否成功（同 apply_theme，
+    2026-12-02 审查修复 S-5）；未知名删除零写盘按 True 返回。
     """
     config = load_config()
     users = {e["id"]: e for e in config["user_themes"]}
     if theme_id not in users:
-        return config["theme"]
+        return config["theme"], True
     base_id = _builtin_or_default(users[theme_id]["base"])
     config["user_themes"] = [e for e in config["user_themes"]
                              if e["id"] != theme_id]
@@ -366,10 +377,10 @@ def delete_theme(theme_id):
     if next_id == theme_id:
         next_id = base_id
         tokens = resolve_tokens(next_id, config)
-    _save_state(theme_id=next_id, user_themes=config["user_themes"])
+    saved = _save_state(theme_id=next_id, user_themes=config["user_themes"])
     if tokens is not None:
         _apply_and_refresh(tokens)
-    return next_id
+    return next_id, saved
 
 
 # ---------------------------------------------------------------------------
@@ -443,26 +454,30 @@ def refresh_windows():
 
     失效窗口（weakref 空 / C++ 已删抛 RuntimeError）静默摘除；单窗
     失败 debug 记录、不阻断其他窗口。
+
+    摘除必须持有**源列表里的原条目对象**再按 id 比对（2026-12-02 审查
+    修复 U-1）：此前 stale 里存的是新造的 ``(ref, builder)`` 元组，id 与
+    `_QSS_SOURCES` 里的旧元组永不相等——摘除是空操作，死条目永不清理。
     """
     from houtools.ui import components
 
-    stale = []
-    for ref, builder in list(_QSS_SOURCES):
+    stale_ids = set()
+    for entry in list(_QSS_SOURCES):
+        ref, builder = entry
         widget = ref()
         if widget is None:
-            stale.append((ref, builder))
+            stale_ids.add(id(entry))
             continue
         try:
             components.apply_window_surface(widget, qss_builder=None)
             widget.setStyleSheet((builder or _default_qss)())
         except RuntimeError:
-            stale.append((ref, builder))
+            stale_ids.add(id(entry))
         except Exception as exc:
             logger.debug("窗口重刷失败 %s: %s", type(widget).__name__, exc)
-    if stale:
-        drop = set(id(entry) for entry in stale)
+    if stale_ids:
         _QSS_SOURCES[:] = [entry for entry in _QSS_SOURCES
-                           if id(entry) not in drop]
+                           if id(entry) not in stale_ids]
 
 
 # ---------------------------------------------------------------------------

@@ -213,6 +213,24 @@ def _assert_image_dimensions(path, ext_name=None):
 # 导出
 # --------------------------------------------------------------------------
 
+def _export_archivable(full, real_root):
+    """导出文件边界（报告 P2-02）：realpath 后仍落在文档根内才允许入包。
+
+    文档目录里指向目录外的**文件**符号链接会被 os.walk 列进 filenames，
+    zipfile.write 打开该路径读到的是链接目标——把本机文档目录之外的文件
+    卷进分享包。**目录**链接同样必须过滤：Windows 上 os.walk 会下钻
+    junction（DirEntry.is_symlink() 对 junction 返回 False），而 POSIX 的
+    目录符号链接默认不下钻——显式过滤同时防住两种并兼容未来语义调整。
+    real_root 须是调用方先经 ``_norm`` 归一（normcase+realpath）的文档根。
+    与导入/展示侧既有边界（本模块 _extract/_import_docs/codeblock 段、
+    docs.py 本地资源、metadata 缩略图）同语义；Package Project 的
+    collect.archivable 同轮审计已作同款防护——此前唯独导出侧漏了，
+    防护不对称。
+    """
+    real = _norm(full)
+    return real == real_root or real.startswith(real_root + os.sep)
+
+
 def export_recipes(recipes, zip_path, include_hda=True, progress=None):
     """把 recipes（store.list_recipes 的结果）打包为交换 zip，返回摘要。
 
@@ -233,6 +251,7 @@ def export_recipes(recipes, zip_path, include_hda=True, progress=None):
     # ---- 收集待打包文件（先列全，进度总数才准确） ----
     entries = []      # (包内路径, 源文件路径)
     thumbs_arc = {}   # 内部名 -> 包内缩略图路径（元数据改写用）
+    skipped_links = 0  # 指向文档目录外的链接：跳过并计数（进导出摘要）
     for name in names:
         src = metadata.get_thumb(name)   # 含存在性检查，缺图自动跳过
         if not src:
@@ -245,13 +264,32 @@ def export_recipes(recipes, zip_path, include_hda=True, progress=None):
         if not metadata.doc_exists(name):
             continue
         root = metadata.doc_dir(name)
+        real_root = _norm(root)
         # 包内目录名取 doc_dir 实际目录名（真实撞名时是带摘要的
         # unique 名），与本地查找路径（doc_dir）保持一致
         arc_dir = os.path.basename(root.rstrip("\\/"))
         for dirpath, dirnames, filenames in os.walk(root):
+            # 目录链接显式摘除并计数（P2-02）。这不只是 future-proofing：
+            # Windows 上 os.walk 会下钻 junction（DirEntry.is_symlink() 对
+            # junction 返回 False），指向目录外的 junction 是真实泄漏向量；
+            # realpath 能解析 junction，这里能拦住。sorted 保持确定性顺序。
+            for d in list(dirnames):
+                if not _export_archivable(os.path.join(dirpath, d),
+                                          real_root):
+                    skipped_links += 1
+                    log.warning(
+                        "export: skip dir link %s (outside doc root %s)",
+                        os.path.join(dirpath, d), root)
+                    dirnames.remove(d)
             dirnames.sort()
             for fn in sorted(filenames):
                 full = os.path.join(dirpath, fn)
+                if not _export_archivable(full, real_root):
+                    skipped_links += 1
+                    log.warning(
+                        "export: skip %s (link target outside doc root %s)",
+                        full, root)
+                    continue
                 rel = os.path.relpath(full, root).replace(os.sep, "/")
                 entries.append((_DOC_ARC_DIR + arc_dir + "/" + rel, full))
 
@@ -355,6 +393,7 @@ def export_recipes(recipes, zip_path, include_hda=True, progress=None):
                     if a.startswith(_DOC_ARC_DIR) and a.endswith("/doc.md")),
         "thumbs": len(thumbs_arc),
         "hda": len(hda_files),
+        "skipped_links": skipped_links,
     }
 
 
@@ -557,7 +596,11 @@ def _hda_plan(manifest, members, existing):
             # ——这类伪造名按非法拒绝
             original = str((info or {}).get("original") or arc)
             target = os.path.basename(original)
-            if target in ("", ".", ".."):
+            if target in ("", ".", "..") or ":" in target:
+                # 冒号拒收（2026-12-02 审查修复）：NTFS 上是备用数据流
+                # （ADS）分隔符——"x.hda:ads" 会落成 0 字节 x.hda + 隐藏
+                # 流。缩略图/文档/代码三个计划各有白名单挡住冒号形态，
+                # 这里补齐四条解包边界最后一条
                 raise TransferError(
                     "manifest 的 hda 文件名不合法: {}".format(original))
             hda_import.append((arc, target))

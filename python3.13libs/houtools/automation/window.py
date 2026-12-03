@@ -3295,7 +3295,22 @@ class AutomationWindow(QWidget):
         三个结局都算 flush 已解决（返回 True），调用方（切配置/新建/
         Start/关窗收尾）照常继续；False = 未解决（弹窗异常/另存被放弃），
         脏标记保持、由调用方按保存失败处理。
+
+        **执行中/停止中不弹窗不重建**：本方法可达自运行期必然活跃的自动
+        保存通道（防抖 flush / hideEvent / closeEvent——flush 在引擎取消
+        之前），而取消分支的 `_load_data()` 重建全部槽、`_load_settings()`
+        覆写运行设置（`_log_to_disk_enabled` 被盘上值翻 False 后剩余日志
+        静默停写）——正是三个配置入口「执行中拒绝」守卫要防的失效模式。
+        冲突期间保留编辑（脏标记不动），按 IO 失败同款语义返回 False：
+        下次编辑或收尾重试；运行结束后的下一次 flush 正常弹三选。收尾
+        点的告警 toast 由 `_warn_flush_failed` 负责。
         """
+        if getattr(self, "_running", False) \
+                or getattr(self, "_cancel_requested", False):
+            logger.warning(
+                "Automation: 执行中写盘冲突 name=%s——保留编辑，"
+                "任务结束后再处理", self._current_config_name)
+            return False
         name = self._current_config_name
         try:
             pick = dialogs.choice(

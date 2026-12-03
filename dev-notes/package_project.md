@@ -140,12 +140,17 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
 - 切换后日志打印两条：旧工程 → 新工程路径、清空了多少条引用 + zip 已失效提示。
 - **「重置」按钮（2026-11-21 三次反馈）**：扫描完成后也能手动清空列表。
   `_on_reset()` 调 `_clear_results()`，与 `_sync_scene()` 换工程清理**共用**同一套
-  状态复位（refs/targets/plan/notes/conflicts/checked/pack_session/
+  状态复位（refs/targets/plan/notes/checked/pack_session/
   zip_after_apply/hip_dir + `setRowCount(0)` + 清日志 + 复位包名/状态/hint），
   但**不动 `_scene_sig`**（不是换工程）；worker 运行中拒绝清空并给提示。
   扫描按钮旁的 muted 注释「未启用节点将不被扫描」是同一轮加的提示。
 - 待复制文件数/体积由 `collect.selection_summary()` 按当前勾选实时重算，
   取消勾选某项后立即减少（用户反馈该项曾不更新）。
+- **布局冲突同样按勾选集合重算**（2026-12-02 审查修复，`_selected_conflicts()`）：
+  按钮门控与 `_on_apply` 都只认勾选引用产生的冲突——未勾选的问题行
+  （缓存文件越出 basedir、同源多目标等）不再阻断其余引用的打包；
+  `_refresh_targets` 仍按全量引用算布局，只喂表格「打包后参数值」列
+  （展示与门控分离）。详见文末「2026-12-02 外部审查修复」节。
 - `flatten_dir()` 只对包外素材使用（按源目录分文件夹，不丢可读性）。
 - filecache 改的是**目录参数** `basedir`：`$HIP/geo` → `$HIP/geo/<类型>/…`
   （包根 `$HIP`，不带包名）或 `$JOB/<包名>/geo/<类型>/…`（包根 `$JOB`），
@@ -242,10 +247,15 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
 复制/压缩是纯文件 IO、可能 GB 级，主线程同步执行会让 UI 冻结数分钟——
 拆成两个 QThread worker：
 
-- `_CopyWorker`：按 copy_plan 逐文件 `shutil.copy2`；`progress`（已复制/总数）
-  每文件一发（窗口刷提示行），`done(已复制, [(源, 原因)…])` 收尾。
-- `_ZipWorker`：包目录整体压 zip；**先写 `<zip>.part`、成功后 `os.replace`
-  原子替换**——取消/失败不在正式路径留半截 zip 被下次误当成品。
+- `_CopyWorker`：按 copy_plan 逐文件复制；**每文件先写唯一临时名
+  `<目标>.~htpart<PID>_<线程id>`、成功后 `os.replace` 原子落位**（2026-12-02
+  审查修复）——并发打包同一包目录时 copy2 直写会交错写坏文件，原子替换
+  保证目标时刻是一份完整拷贝；`progress`（已复制/总数）每文件一发
+  （窗口刷提示行），`done(已复制, [(源, 原因)…])` 收尾。
+- `_ZipWorker`：包目录整体压 zip；**先写唯一临时名 `<zip>.part<PID>_<线程id>`、
+  成功后 `os.replace` 原子替换**（2026-12-02 审查修复，固定 `.part` 会被
+  并发压缩同一目标的另一实例/进程截断或误删）——取消/失败不在正式路径留
+  半截 zip 被下次误当成品；并发提交语义 = 最后完成者整体覆盖。
 - 参数改写（`hou.undos.group` + `parm.set`）与 `hipFile.save` 必须主线程
   （HOM 非线程安全）：由 worker 的 `done` 信号（Qt 队列连接自动回主线程）
   触发，不进 worker。
@@ -350,8 +360,9 @@ argv 解析，Python 给整段加引号后它看到的是 `"/select,C:\x y\a.jpg
 `<包根>/<包名>.zip`，内容 = 包目录整体（按类型分类的 `geo/ tex/ render/ …`
 + 另存的 `<hip>_packed.hip`）。若当前 hip 不在包目录内（用户打包后又手动
 另存到别处），`_ZipWorker` 额外按文件名附上一份。
-**先写 `.part` 再原子替换**：zip 在 `_ZipWorker` 后台线程写 `<zip>.part`，
-成功后 `os.replace` 到正式名——中断（取消/失败）不留半截 zip（见线程模型）。
+**先写唯一临时名再原子替换**：zip 在 `_ZipWorker` 后台线程写
+`<zip>.part<PID>_<线程id>`，成功后 `os.replace` 到正式名——中断（取消/失败）
+不留半截 zip（见线程模型）；临时名唯一，双实例/跨进程并发压缩互不踩。
 
 **边界检查**（2026-11-19 修复）：归档前对每个文件做 realpath 判断，落在
 包目录之外（包内符号链接/junction 指向外面）的直接跳过并计数，结果面板写
@@ -594,3 +605,60 @@ Automation 甚至是手写单选），因此按用户要求参考 Windows 资源
   顶部新增的「重置」是清**整个列表与结果**，两者语义不同，不要合并。
 - 表格级 tooltip 仍不设（用户反馈空白区弹 tooltip 干扰视线），交互说明
   挂在「全选」按钮 tooltip 上。
+
+## 2026-12-02 外部审查修复（勾选语义 + 并发临时文件）
+
+第三方代码审查报告（2026-12-02）确认三项 P2，本模块占两项，均已修复。
+
+### P2-01 布局冲突改按勾选集合判定（中，确定）
+
+**旧行为**：`_on_apply` 在按勾选筛选**之前**对全量 `self._refs` 调
+`collect.build_layout()`，任何一条引用（哪怕用户已取消勾选）产生的冲突
+（filecache 文件越出 basedir、同源多目标、目标越出包根）都会中止整次打包；
+`_update_status` 的按钮门控用的也是这份全量冲突（`self._conflicts`）——
+取消勾选问题行后「打包/打包+zip」依然灰着，勾选形同虚设。而待复制数/体积
+（`selection_summary`）一直是按勾选算的，语义劈叉。
+
+**修复**：
+
+- 新增 `_selected_conflicts()`：只对勾选引用重算 `build_layout` 的冲突。
+  纯路径计算无文件系统 IO，勾选每次变更重算成本可忽略。
+- `_update_status` 门控（按钮禁用 + 「布局冲突 N 处」提示）改用它；
+  `_on_apply` 改为先按勾选筛选、再对同一集合算布局——`targets` 与
+  `refs` 天然同序对应（`_rewrite_parms` 按 `zip(refs, targets)` 消费）、
+  复制计划只含勾选引用的文件，不再按原始索引回捞。
+- `self._conflicts` 属性删除（无读者）；`_refresh_targets` 仍按全量引用
+  算布局，只喂表格「打包后参数值」列——**展示与门控分离**：未勾选行的
+  落点照常显示，但不参与冲突判定。
+
+**回归**：`package selection-scoped conflicts OK`——勾选含冲突行时报冲突、
+按钮禁用；只勾正常行时冲突消失、按钮解锁；`build_layout(勾选集合)` 的
+targets 与 refs 数量一致、plan 只含勾选文件。
+
+### P2-03 复制/压缩临时文件唯一化（中，确定）
+
+**旧行为**：`_ZipWorker` 写固定 `<zip>.part`——菜单窗口与 Home 内嵌页面
+是文档化允许并存的双实例（`dev-notes/home.md`「双实例不互通」），跨进程
+同理；两实例并发压缩同一目标会互相截断/误删对方的临时文件、最后 `os.replace`
+由竞争时序决定内容。`_CopyWorker` 直写目标，并发打包同一包目录时两个
+`copy2` 交错写入会写坏文件。
+
+**修复**（对齐全仓既有约定：`core/settings.py` JsonStore、
+`recipelib/transfer.py` 导出临时名都带 PID+线程 id）：
+
+- `_ZipWorker` 临时名 `<zip>.part<PID>_<线程id>`，各写各的互不干扰；
+  正式 zip 的并发提交语义 = **最后完成者整体覆盖**（`os.replace` 原子提交
+  的都是完整归档），不引入跨实例锁。
+- `_CopyWorker` 每文件先写唯一临时名 `<目标>.~htpart<PID>_<线程id>`、
+  成功后 `os.replace` 原子落位（finally 清残留）——目标路径任何时刻都是
+  一份完整拷贝，取消/失败不在正式名上留半个文件。
+- 崩溃残留的临时文件**不主动清扫**（清扫会误删另一实例的在写文件）；
+  `_discard` 只清自己那份。
+
+**回归**：源码守卫断言两个 `run()` 的临时名都含 `os.getpid()` +
+`threading.get_ident()`；`run()` 同步直跑端到端——复制原子落位、缺失源
+记失败、无 `~htpart` 残留；zip 归档完整可开、无 `.part` 残留。
+
+**顺手修正**：`_hip_value()` 的 `import hou` 此前在 try 外，与「失败返回
+空串」的契约矛盾，无头环境（smoke 复用 `_update_status`）即抛
+`ModuleNotFoundError`——挪进 try。

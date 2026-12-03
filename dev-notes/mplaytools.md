@@ -58,6 +58,12 @@
   * `\$` 是 hscript 转义：防止 `$F` 在 hscript 解析期被展开成当前帧号
     （官方文档明确要求）；路径必须转正斜杠且不用 `os.path.join`，
     否则 Windows 反斜杠会吃掉转义（mplay_batch 同款写法）。
+  * **临时路径含空格必须引号包裹**（2026-12-02 审查修复）：`%TEMP%` 落
+    在用户目录下，Windows 本地账户名合法含空格——空格 join 的 hscript
+    按空白分词会把 pattern 拆碎，imgsave 收到碎片参数、以「序列为空」
+    的误导文案失败。仅当 pattern 含空格时用双引号包成单参数（hscript
+    引号语义：引号内是单参数、`\$` 转义照常）；**无空格路径保持原样
+    字节不变**——避免 hscript 引号语义假设错误时回归全量正常路径。
   * 临时目录用 `tempfile.mkdtemp(prefix="houtools_mplay_flipbook.")`，
     `current_sequence` 返回第三项 `cleanup`；`tools/sequence_to_mp4.run()`
     用 `try/finally` 保证成功、失败、提前 return 都清理临时帧。

@@ -982,7 +982,15 @@ def dump_current_sequence(hou_module=None, listdir=None, frame_range=None,
                         options += ["-f", str(start), str(end)]
                     else:
                         options += ["-a"]
-                    command = " ".join(["imgsave"] + options + [pattern])
+                    # 临时路径含空格（Windows 本地账户名可含空格，TEMP 在
+                    # 用户目录下）时 hscript 按空白分词会把 pattern 拆碎，
+                    # imgsave 收到碎片参数——引号包成一个参数（hscript
+                    # 双引号语义：引号内是单参数、\$ 转义照常）。无空格
+                    # 路径保持原样字节不变（2026-12-02 审查修复）
+                    command = " ".join(
+                        ["imgsave"] + options
+                        + ['"{}"'.format(pattern) if " " in pattern
+                           else pattern])
                     try:
                         result = mod.hscript(command)
                     except Exception as exc:

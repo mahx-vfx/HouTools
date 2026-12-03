@@ -12,12 +12,13 @@ from PySide6 import QtCore, QtGui
 
 from houtools.ui import theme
 
-SUCCESS_COLOR = theme.color("SUCCESS")
-ERROR_COLOR = theme.color("ERROR")
-
 
 class StatusFlash(QtCore.QObject):
-    """绑定一个 QLabel 状态栏的脉冲反馈器：success/error = 文本 + 闪烁。"""
+    """绑定一个 QLabel 状态栏的脉冲反馈器：success/error = 文本 + 闪烁。
+
+    语义色**调用时实时取 token**（2026-12-02 审查修复 U-3）：此前模块级
+    SUCCESS_COLOR/ERROR_COLOR 是 import 期固化常量、不在 appearance 的
+    主题重绑清单——切主题后脉冲色滞后到 Reload 才自愈。"""
 
     def __init__(self, label, parent=None):
         super().__init__(parent)
@@ -29,12 +30,12 @@ class StatusFlash(QtCore.QObject):
 
     def success(self, text):
         """成功反馈：文本 + 绿色脉冲。"""
-        self.show(text, SUCCESS_COLOR)
+        self.show(text, theme.color("SUCCESS"))
 
     def error(self, text):
         """失败反馈：文本 + 红色脉冲（只用于真实失败；前置未满足的引导
         文案不闪，由调用方保持纯文字）。"""
-        self.show(text, ERROR_COLOR)
+        self.show(text, theme.color("ERROR"))
 
     def show(self, text, color):
         self._label.setText(text)
@@ -60,7 +61,8 @@ class StatusFlash(QtCore.QObject):
         anim.start()
 
     def _on_value(self, value):
-        c = self._color or QtGui.QColor(SUCCESS_COLOR)
+        # 兜底色实时取（SUCCESS_COLOR 常量已删，见类 docstring）
+        c = self._color or QtGui.QColor(theme.color("SUCCESS"))
         alpha = int(200 * float(value))
         self._label.setStyleSheet(
             "QLabel#statusLabel {{ background-color: rgba({}, {}, {}, {});"

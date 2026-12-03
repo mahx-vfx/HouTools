@@ -30,7 +30,8 @@ from houtools.recipelib import codeblock, metadata, store, transfer
 from houtools.recipelib.crop import ThumbCropDialog
 from houtools.recipelib.capture import HIDE_DELAY_MS, SnipOverlay
 from houtools.recipelib.docs import (
-    DocEditorDialog, DocInfoPopup, MarkdownMediaView, MediaDialog)
+    DocEditorDialog, DocInfoPopup, GIF_MOVIE_MAX_TOTAL_PIXELS,
+    MarkdownMediaView, MediaDialog, _gif_over_budget)
 from houtools.ui import fonts as tool_fonts
 from houtools.ui import qss, qtcompat, theme
 from houtools.ui.components import EmptyState, apply_window_surface
@@ -206,7 +207,11 @@ class _CardDelegate(QtWidgets.QStyledItemDelegate):
         path.addRoundedRect(QtCore.QRectF(card), 8, 8)
         painter.fillPath(path, bg)
         if selected:
-            painter.fillPath(path, QtGui.QColor(255, 92, 56, 31))
+            # 12% ACCENT 淡底与 sidebar 选中态同源（0.12×255≈31；U-2）：
+            # 实时取 token——此前硬编码默认橙 RGB，改主题后选中淡底脱节
+            soft = QtGui.QColor(theme.color("ACCENT"))
+            soft.setAlpha(31)
+            painter.fillPath(path, soft)
 
         # 「节点参数」卡片水印 = 侧栏滑块图标；代码块卡片 = Houdini
         # 官方节点图标（VEX=attribwrangle、Python=python SOP，用户指定）。
@@ -617,7 +622,10 @@ class _ImageViewerDialog(QtWidgets.QDialog):
                 theme.color("TEXT_3"))))
         self._movie = None
         self._factor = 1.0
-        self._is_gif = image_path.lower().endswith(".gif")
+        # 播放期全帧预算（docs.py 同款，2026-12-02 审查修复）：超限 GIF
+        # 按 False 走静态 QPixmap 分支（只解码首帧），不创建 QMovie
+        self._is_gif = image_path.lower().endswith(".gif") \
+            and not _gif_over_budget(image_path)
 
         avail = QtGui.QGuiApplication.primaryScreen().availableGeometry()
         self._base = QtCore.QSize(int(avail.width() * 0.85),
@@ -1313,7 +1321,7 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         # viewport 显式同色 + delegate 整行铺底（_SidebarDelegate.paint），
         # 双保险统一为侧栏亮底色（比面板标准色亮一档）
         self.sidebar.viewport().setStyleSheet(
-            "background-color: %s;" % SidebarDelegate.PANEL_BG)
+            "background-color: %s;" % theme.color("FIELD"))
         self.sidebar.currentItemChanged.connect(self._on_category_changed)
         self.sidebar.itemClicked.connect(self._on_sidebar_clicked)
         self.sidebar.expanded.connect(self._on_section_toggle)
@@ -1813,6 +1821,11 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
                .format(summary["recipes"], summary["code_blocks"],
                        summary["docs"], summary["thumbs"], summary["hda"],
                        summary["path"]))
+        # 文档目录里指向目录外的符号链接不入包（报告 P2-02）——明示跳过数，
+        # 用户才不会误以为媒体漏打
+        if summary.get("skipped_links"):
+            msg += "\n（{} 个指向文档目录外的链接已跳过，未入包）".format(
+                summary["skipped_links"])
         status("导出完成 → {}".format(summary["path"]), severity="success")
         info(parent, "导出完成", msg)
 
@@ -2524,7 +2537,11 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         else:
             self.preview_label.setCursor(QtCore.Qt.ArrowCursor)
             self.preview_label.setToolTip("")
-        if thumb and thumb.lower().endswith(".gif"):
+        if thumb and thumb.lower().endswith(".gif") \
+                and not _gif_over_budget(thumb):
+            # 播放期全帧预算（docs.py 同款语义，2026-12-02 审查修复）：
+            # 预览是选中卡片即自动开播，CacheAll 全帧缓存随帧数无上限，
+            # 超限动画不建 QMovie、落进下面静态分支只读首帧
             movie = QtGui.QMovie(self.preview_label)
             movie.setFileName(thumb)
             movie.setCacheMode(QtGui.QMovie.CacheAll)
@@ -3669,7 +3686,20 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         try:
             if path.lower().endswith(".gif"):
                 # GIF 动图：Qt 无 GIF 编码器，裁剪存不回动图——原样复制，
-                # 卡片显示端按 cover 中心裁剪兜底
+                # 卡片显示端按 cover 中心裁剪兜底。
+                # 入口全帧预算（2026-12-02 审查修复）：metadata 无 Qt，
+                # _gif_over_budget 只能在 Qt 侧调（browser 是唯一调用方）
+                # ——超限 GIF 不进缩略图管线，否则预览/查看器全帧解码
+                # 打爆整个 Houdini 会话（CacheAll 缓存随帧数无上限）
+                if _gif_over_budget(path):
+                    reader = QtGui.QImageReader(path)
+                    size, count = reader.size(), reader.imageCount()
+                    warn(self, "设置缩略图",
+                         "GIF 全帧解码尺寸超预算（{}×{}，{} 帧，累计超 "
+                         "{}MP）——播放需全帧缓存，已拒绝".format(
+                             size.width(), size.height(), max(count, 0),
+                             GIF_MOVIE_MAX_TOTAL_PIXELS // (1000 * 1000)))
+                    return
                 stored = metadata.set_thumb_from_file(info.name, path)
             else:
                 dlg = ThumbCropDialog(self, path, self._display_label(info))

@@ -478,10 +478,8 @@ class _HouToolsSettingsDialog(QWidget):
                 ok = False
             if ok and not key:
                 applied += 1
-                logger.info("%s 自定义键位已清除", display)
             elif ok:
                 applied += 1
-                logger.info("%s 快捷键已设为: %s", display, key)
             else:
                 logger.warning("键位应用失败: %s -> %s", display, key)
                 failures.append("{} → {}".format(display, key))
@@ -1075,13 +1073,20 @@ class _AppearancePage(QWidget):
         return False
 
     def apply(self):
-        """提交暂存候选（全局「保存」走这里）：写盘 + 全窗口生效。"""
+        """提交暂存候选（全局「保存」走这里）：写盘 + 全窗口生效。
+
+        落盘结果如实上报（2026-12-02 审查修复 S-5）：写盘失败时主题已在
+        内存生效但重启回退——返回 False 与 Automation 页「配置文件不可写」
+        同一口径，不给「已保存生效」的成功 toast。"""
         if self._staged_id == appearance.CUSTOM_ID:
-            tokens = appearance.set_custom(self._staged_base,
-                                           self._staged_overrides)
+            _tokens, saved = appearance.set_custom(self._staged_base,
+                                                   self._staged_overrides)
         else:
-            tokens = appearance.apply_theme(self._staged_id)
+            _tokens, saved = appearance.apply_theme(self._staged_id)
         self._sync_from_candidate()
+        if not saved:
+            return (False, "外观主题已在内存生效，但写盘失败（配置目录不"
+                    "可写）——重启后回退原主题")
         name = appearance.theme_name(self._staged_id)
         suffix = ""
         if self._staged_id == appearance.CUSTOM_ID:
@@ -1392,13 +1397,18 @@ class _AppearancePage(QWidget):
         name = self._prompt_theme_name()
         if not name:
             return
-        entry = appearance.save_custom_as(
+        entry, saved = appearance.save_custom_as(
             name,
             self._staged_base if is_custom else None,
             self._staged_overrides if is_custom else None)
         self._staged_id = entry["id"]
         self._reload_combo()
         self._sync_from_candidate()
+        if not saved:
+            # 落盘结果如实上报（S-5）：条目仅在本会话内存里，重启丢失
+            self._hint_cb("「{}」已在本会话可用，但写盘失败（配置目录不可"
+                          "写）——重启后丢失".format(name))
+            return
         status("主题已存入主题库:{}".format(name), severity="success")
         self._hint_cb("已存入主题库：「{}」；点「保存」生效。".format(name))
 
@@ -1410,9 +1420,14 @@ class _AppearancePage(QWidget):
         if not question(self, "删除主题",
                         "删除主题「{}」？该操作不可撤销。".format(name)):
             return
-        self._staged_id = appearance.delete_theme(self._staged_id)
+        self._staged_id, saved = appearance.delete_theme(self._staged_id)
         self._reload_combo()
         self._sync_from_candidate()
+        if not saved:
+            # 落盘结果如实上报（S-5）：本会话已删、重启恢复
+            self._hint_cb("「{}」已从本会话移除，但写盘失败（配置目录不可"
+                          "写）——重启后恢复".format(name))
+            return
         self._hint_cb("已删除主题「{}」。".format(name))
 
 

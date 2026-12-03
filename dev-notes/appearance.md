@@ -14,7 +14,7 @@
 
 ## 交互模型（2026-12 最终：暂存 + 全局保存闸门）
 
-设置窗口**统一「保存才生效」**：底部全局「保存/重置」按钮条——保存逐页 apply（失败项不阻断）；重置只回退当前选中页；按钮 tooltip 说明规则。外观页为暂存模型：下拉选主题/色块取色/「恢复默认」只改本页内存候选（`_staged_id/_staged_base/_staged_overrides`），预览用 `resolve_tokens(候选)` 即时渲染，**TOKENS 与磁盘不动**；点「保存」走 `set_custom/apply_theme` 提交链。`has_changes/apply/reset` 是外观页协议（smoke 断言）。「保存主题」（原「取名保存」）= 只把暂存草稿**存入主题库**（写盘，不切换、不生效，候选切到新主题；应用走全局「保存」——2026-12 用户拍板）；`save_custom_as(name, base, overrides)` 只写 user_themes 键返回 entry（不动 theme 字段与 TOKENS），base 为用户主题 id 时拍平为内置 base + 合并 colors；自定义态侧钮「恢复默认」已删除（全局重置覆盖其作用）。全局重置语义（2026-12 二次反馈修正）= 当前页恢复**出厂默认候选**（此前实现为回退到上次保存状态，用户实测「没回到默认主题」不成立）：快捷键=ASSIGNABLE 出厂键位、Automation=`aps.DW_EXE_PATH_DEFAULT`（Deadline 安装路径，首次反馈：重置成空与出厂语义矛盾）+ `ext.default_apps()` 出厂版本表、外观=墨青橙 + 清空草稿（用户主题列表是主题库，重置不动）；重置后若与生效值有差异 → hint「已恢复出厂默认候选，点保存生效」；无差异 → 「已是出厂默认状态」。**关窗丢弃暂存**（2026-12 用户反馈：关面板重开，未保存的候选与 hint 残留）：设置窗口是 window_manager 单例（关闭=隐藏、重开复用同一实例）→ `closeEvent` 调 `_discard_staging()`：三页暂存回读到已保存值（外观走 `revert()`，区别于 `reset()`=出厂默认）+ hint 复位；已保存配置不受影响。
+设置窗口**统一「保存才生效」**：底部全局「保存/重置」按钮条——保存逐页 apply（失败项不阻断）；重置只回退当前选中页；按钮 tooltip 说明规则。外观页为暂存模型：下拉选主题/色块取色/「恢复默认」只改本页内存候选（`_staged_id/_staged_base/_staged_overrides`），预览用 `resolve_tokens(候选)` 即时渲染，**TOKENS 与磁盘不动**；点「保存」走 `set_custom/apply_theme` 提交链。`apply_theme`/`set_custom`/`save_custom_as`/`delete_theme` 均返回 **`(结果, saved)`**——saved=落盘是否成功（2026-12-02 审查修复 S-5：此前写盘结果被丢弃，配置目录不可写时内存生效、重启回退，调用方却按成功上报；设置窗口据此如实提示「写盘失败——重启后回退/丢失/恢复」，与 Automation 页口径拉齐）。`has_changes/apply/reset` 是外观页协议（smoke 断言）。「保存主题」（原「取名保存」）= 只把暂存草稿**存入主题库**（写盘，不切换、不生效，候选切到新主题；应用走全局「保存」——2026-12 用户拍板）；`save_custom_as(name, base, overrides)` 只写 user_themes 键返回 entry（不动 theme 字段与 TOKENS），base 为用户主题 id 时拍平为内置 base + 合并 colors；自定义态侧钮「恢复默认」已删除（全局重置覆盖其作用）。全局重置语义（2026-12 二次反馈修正）= 当前页恢复**出厂默认候选**（此前实现为回退到上次保存状态，用户实测「没回到默认主题」不成立）：快捷键=ASSIGNABLE 出厂键位、Automation=`aps.DW_EXE_PATH_DEFAULT`（Deadline 安装路径，首次反馈：重置成空与出厂语义矛盾）+ `ext.default_apps()` 出厂版本表、外观=墨青橙 + 清空草稿（用户主题列表是主题库，重置不动）；重置后若与生效值有差异 → hint「已恢复出厂默认候选，点保存生效」；无差异 → 「已是出厂默认状态」。**关窗丢弃暂存**（2026-12 用户反馈：关面板重开，未保存的候选与 hint 残留）：设置窗口是 window_manager 单例（关闭=隐藏、重开复用同一实例）→ `closeEvent` 调 `_discard_staging()`：三页暂存回读到已保存值（外观走 `revert()`，区别于 `reset()`=出厂默认）+ hint 复位；已保存配置不受影响。
 
 ## 数据流（一条链）
 
@@ -69,12 +69,14 @@
 
 已知不追改（重开窗口/下次弹出自愈）：`BrandHeader` 字标富文本 HTML 色、存活 toast 的 `_accent`、automation/window.py 三个未函数化的部件级内联样式、MPlay 工具集（无 theme 依赖）。
 
+**2026-12-02 审查修复（固化常量收编 + 缓存键补色）**：`ui/sidebar` 的 `PANEL_BG` 类属性与选中淡底硬编码 `(255,92,56,31)`、`ui/status_flash` 的 `SUCCESS_COLOR/ERROR_COLOR` 模块常量全部删除，改为 **paint/调用时实时 `theme.color(...)`**（此前不在重绑清单、切主题后不跟随且 Reload 前不自愈——U-2/U-3）；侧栏淡底从 `ACCENT` 现算 `setAlpha(31)`（与 QSS 的 `ACCENT_SOFT` 同源 0.12×255≈31；`ACCENT_SOFT` token 是 rgba 字符串供 QSS，QPainter 侧不直接解析）。`sidebar_icon_pixmap` 的 `_SIDEBAR_ICON_CACHE` 键由 `(kind,size,dpr,tint)` 改为含**最终色值** `(kind,size,dpr,color)`——键里没色值的话主题切换后命中旧色位图；`recipelib/browser.py:982/1320` 等 `SidebarDelegate.PANEL_BG` 读者同改实时取 `FIELD`。
+
 ## 窗口 QSS 重刷登记表（`appearance._QSS_SOURCES`）
 
 - 结构 `(weakref(widget), builder|None)`，NameError 守卫活过 Reload（同 `window_manager._closing`）。
 - 登记入口 = `components.apply_window_surface(widget, tokens=None, qss_builder=_REGISTER_AUTO)`：缺省哨兵按基础 `window_qss()` 登记（hdrlight 零改动）；显式 callable 按它登记；显式 `None` 只打表面不登记（**预览 mock 与 refresh_windows 内部必须传 None**，否则覆盖定制 builder）。
 - builder 名字在各自模块全局解析，Reload 复用模块 dict → 老函数看新全局，自动取新代码。
-- `refresh_windows` 失效项（weakref 空 / RuntimeError）静默摘除；单窗失败 debug 不阻断。
+- `refresh_windows` 失效项（weakref 空 / RuntimeError）静默摘除；单窗失败 debug 不阻断。**摘除必须持有源列表里的原条目对象再按 id 比对**（2026-12-02 审查修复 U-1）：旧实现在 stale 里存新造的 `(ref, builder)` 元组，id 与 `_QSS_SOURCES` 里的旧元组永不相等——摘除是空操作、死条目随窗口开关持续累积。
 - 各窗口 `build_style_sheet()`：package / videoseq / recipelib（`_EXTRA_QSS_TEMPLATE.format(**theme.TOKENS)` 现做 format）、home（`window_qss(qss.render(_EXTRA_QSS))`）、automation（`styles.build_style_sheet(tokens=None)`，window.py 手工 `register_qss_source`）、settings（`dialog_qss(table_qss())`）。
 
 ## 外观页（`_AppearancePage`）要点

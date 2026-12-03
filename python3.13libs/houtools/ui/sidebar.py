@@ -181,12 +181,21 @@ def sidebar_icon_pixmap(kind, size, dpr, tint=None):
     """侧栏行首图标：grid/star/folder/tag/level/sliders/code 扁平线稿，
     toolbox/tag 为矢量文件渲染（icons/*.svg，见 _SVG_ICONS 注册表）。
 
-    线稿 QPainter 手绘（颜色随主题写死在函数里、不新增资源文件）；矢量
+    线稿 QPainter 手绘（颜色随主题实时取、不新增资源文件）；矢量
     图 QSvgRenderer 直渲染，fill 整体替换实现着色。统一在 14×14 逻辑
-    坐标绘制后缩放，按 (种类, 尺寸, DPR, tint) 缓存保证高分屏不糊。
+    坐标绘制后缩放，按 (种类, 尺寸, DPR, 颜色) 缓存保证高分屏不糊。
     tint 非空时线稿整体改用该色（标签色等场景），None 用各 kind 的默认色。
+
+    缓存键含**最终颜色**（2026-12-02 审查修复 U-2）：默认色随主题实时取
+    （TEXT_2/ACCENT），键里没有色值的话主题切换后会拿到旧色位图。
     """
-    key = (kind, size, round(dpr, 2), tint)
+    color = {"grid": theme.color("TEXT_2"), "star": theme.color("ACCENT"),
+             "folder": theme.color("TEXT_2"), "tag": theme.RECIPE_PALETTE[5],
+             "level": theme.color("TEXT_2"),
+             "code": theme.color("TEXT_2")}.get(kind, theme.color("TEXT_2"))
+    if tint:
+        color = tint
+    key = (kind, size, round(dpr, 2), color)
     pm = _SIDEBAR_ICON_CACHE.get(key)
     if pm is not None:
         return pm
@@ -196,12 +205,6 @@ def sidebar_icon_pixmap(kind, size, dpr, tint=None):
     p = QtGui.QPainter(pm)
     p.setRenderHint(QtGui.QPainter.Antialiasing, True)
     p.scale(size / 14.0, size / 14.0)
-    color = {"grid": theme.color("TEXT_2"), "star": theme.color("ACCENT"),
-             "folder": theme.color("TEXT_2"), "tag": theme.RECIPE_PALETTE[5],
-             "level": theme.color("TEXT_2"),
-             "code": theme.color("TEXT_2")}.get(kind, theme.color("TEXT_2"))
-    if tint:
-        color = tint
     if kind == "grid":
         pen = QtGui.QPen(QtGui.QColor(color), 1.5)
         pen.setJoinStyle(QtCore.Qt.RoundJoin)
@@ -305,8 +308,8 @@ def draw_chevron(painter, cx, cy, expanded, color):
 class SidebarDelegate(QtWidgets.QStyledItemDelegate):
     """侧栏行全自绘（不调父类 paint）：普通行画种类图标 + 名称 + 右对齐
     计数；树形视图的段头行画折叠箭头（收拢态整行调暗）；选中行画蓝底
-    圆角高亮。行高统一 ROW_H；行底色统一 PANEL_BG（与所属面板侧栏底色
-    一致）。数据经 ItemRole 携带（见模块 docstring），列表/树通用。"""
+    圆角高亮。行高统一 ROW_H；行底色实时取 FIELD token（与所属面板
+    侧栏底色一致）。数据经 ItemRole 携带（见模块 docstring），列表/树通用。"""
 
     ROW_H = 26
     ICON_PX = 14
@@ -314,7 +317,6 @@ class SidebarDelegate(QtWidgets.QStyledItemDelegate):
     PAD_L = 8        # 行左内边距
     PAD_R = 10       # 计数距右缘
     GAP_ICON = 6     # 图标与文字间距
-    PANEL_BG = theme.color("FIELD")   # 行底色（与所属面板侧栏底色一致）
 
     def sizeHint(self, option, index):
         return QtCore.QSize(60, self.ROW_H)
@@ -353,14 +355,22 @@ class SidebarDelegate(QtWidgets.QStyledItemDelegate):
         painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
 
         # 整行铺侧栏底色：行区由 Qt 用 palette base 填充、色值可能与
-        # viewport 不一致（亮暗分界），delegate 亲自铺底保证全栏同色
-        painter.fillRect(rect, QtGui.QColor(self.PANEL_BG))
+        # viewport 不一致（亮暗分界），delegate 亲自铺底保证全栏同色。
+        # 底色实时取 token（2026-12-02 审查修复 U-2）：此前 PANEL_BG 是
+        # import 期固化类属性、不在主题重绑清单——切主题后行底色不跟随
+        # 且 Reload 前不自愈
+        painter.fillRect(rect, QtGui.QColor(theme.color("FIELD")))
 
-        # 选中态：品牌橙淡底 + 1px 橙描边（选中底色只做弱强调）
+        # 选中态：品牌橙淡底 + 1px 橙描边（选中底色只做弱强调）。
+        # 淡底 12% ACCENT 与 QSS 的 ACCENT_SOFT 同源（0.12×255≈31；
+        # ACCENT_SOFT token 是 rgba 字符串供 QSS 用，QPainter 侧从
+        # ACCENT 重算透明度）。淡底与描边同取实时 ACCENT，改色不脱节
         if selected:
             path = QtGui.QPainterPath()
             path.addRoundedRect(rect.adjusted(2.0, 1.5, -2.0, -1.5), 4, 4)
-            painter.fillPath(path, QtGui.QColor(255, 92, 56, 31))
+            soft = QtGui.QColor(theme.color("ACCENT"))
+            soft.setAlpha(31)
+            painter.fillPath(path, soft)
             painter.setPen(QtGui.QPen(QtGui.QColor(theme.color("ACCENT")), 1))
             painter.drawPath(path)
 

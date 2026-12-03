@@ -18,8 +18,13 @@
    删除「覆盖当前工程」）；
 5. **打包 / 打包+zip**：「打包」只复制+改写+另存；「打包+zip」在打包成功
    且 `package_log.txt` 落盘后自动后台压缩成 `<包根>/<包名>.zip`
-   （先写 `.part` 再原子替换），无需再点一次；
+   （先写唯一临时名 `.part<PID>_<线程id>` 再原子替换——并发压缩同一
+   目标的另一实例/进程互不踩，报告 P2-03），无需再点一次；
 6. **结果面板**：完成/失败 + 复制、改写、保存的逐条失败原因。
+
+布局冲突按**勾选集合**判定（`_selected_conflicts`，报告 P2-01）：未勾选
+的问题行不阻断其余引用的打包，勾选语义与待复制统计一致；表格的
+「打包后参数值」列仍按全量引用展示落点（展示与门控分离）。
 
 线程模型：复制/压缩是纯文件 IO，放 `_CopyWorker`/`_ZipWorker`（QThread，
 协作式取消——文件边界检查标志，对齐 Automation 的取消语义）；参数改写
@@ -302,6 +307,9 @@ class _CopyWorker(QThread):
     协作式取消：单个 copy2 不可打断，只能在文件边界检查 cancel 标志
     （对齐 Automation 的取消语义）；每个文件发一次 progress，结束发
     done（取消/失败同样发 done，由窗口按 worker.cancelled 分流）。
+    单文件先写唯一临时名、成功后 os.replace 原子落位（报告 P2-03 顺带
+    加固）：双实例/双进程并发打包同一包目录时 copy2 直写会交错写坏
+    文件，原子替换保证目标时刻是一份完整拷贝（后完成者整体覆盖）。
     """
 
     progress = Signal(int, int)       # 已复制数, 总数
@@ -325,12 +333,23 @@ class _CopyWorker(QThread):
         for source, target in self._items:
             if self.gate.wait_if_paused():
                 break
+            tmp_target = None
             try:
                 os.makedirs(os.path.dirname(target), exist_ok=True)
-                shutil.copy2(source, target)
+                tmp_target = "{}.~htpart{}_{}".format(
+                    target, os.getpid(), threading.get_ident())
+                shutil.copy2(source, tmp_target)
+                os.replace(tmp_target, target)
+                tmp_target = None
                 copied += 1
             except OSError as exc:
                 failures.append((source, str(exc)))
+            finally:
+                if tmp_target is not None:
+                    try:
+                        os.remove(tmp_target)
+                    except OSError:
+                        pass
             self.progress.emit(copied, len(self._items))
         self.done.emit(copied, failures)
 
@@ -370,8 +389,12 @@ class _ScanWorker(QThread):
 class _ZipWorker(QThread):
     """后台线程：包目录整体压成 zip。
 
-    先写 ``<zip>.part``、成功后 ``os.replace`` 原子替换——取消/失败不会
-    在正式路径留半截 zip 被下次误当成品（os.replace 同盘原子）。
+    先写 ``<zip>.part<PID>_<线程id>``（临时名唯一，报告 P2-03）、成功后
+    ``os.replace`` 原子替换——取消/失败不会在正式路径留半截 zip 被下次
+    误当成品（os.replace 同盘原子）。并发压缩同一目标（菜单窗口 + Home
+    页面双实例并存是文档化行为，dev-notes/home.md「双实例不互通」；跨
+    进程同理）时各自临时文件互不干扰，正式 zip 的提交语义 = 最后完成者
+    整体覆盖，任何时刻正式路径都是一份完整归档。
     归档前用 realpath 检查边界：包内指向包外的符号链接/junction 跳过，
     不把本机私有文件卷进提交农场的 zip（报告 P2-02）。
     """
@@ -392,7 +415,10 @@ class _ZipWorker(QThread):
         self.gate.cancel()
 
     def run(self):
-        tmp_path = self.zip_path + ".part"
+        # 固定 .part 会被并发压缩同一目标的另一实例/进程截断或误删；
+        # 带 PID+线程 id 后各写各的临时文件（同 transfer.py 导出约定）
+        tmp_path = "{}.part{}_{}".format(
+            self.zip_path, os.getpid(), threading.get_ident())
         count = 0
         skipped = 0
         real_pkg = os.path.realpath(self._package_dir)
@@ -477,7 +503,6 @@ class PackageProjectWindow(QWidget):
         self._targets = []
         self._plan = {}
         self._layout_notes = []
-        self._conflicts = []
         self._checked = set()
         self._filling = False
         self._hip_dir = ""
@@ -561,7 +586,6 @@ class PackageProjectWindow(QWidget):
         self._targets = []
         self._plan = {}
         self._layout_notes = []
-        self._conflicts = []
         self._checked = set()
         self._pack_session = None
         self._zip_after_apply = False
@@ -886,8 +910,9 @@ class PackageProjectWindow(QWidget):
 
     def _hip_value(self):
         """当前工程目录（$HIP 展开值）；失败返回空串。"""
-        import hou
+        # import 在 try 内：无头环境（smoke）没有 hou 模块，按契约返回空串
         try:
+            import hou
             value = hou.text.expandString("$HIP").strip().strip('"')
         except Exception:
             return ""
@@ -1083,7 +1108,11 @@ class PackageProjectWindow(QWidget):
     def _refresh_targets(self):
         prefix = self._target_prefix()
         base = self._base_dir()
-        self._targets, self._plan, self._layout_notes, self._conflicts = \
+        # 全量布局只喂表格展示（每行「打包后参数值」列要显示每条引用的
+        # 落点，勾选与否都要给）。打包门控与 _on_apply 不用这份结果——
+        # 冲突按勾选集合单独重算（_selected_conflicts，报告 P2-01）：
+        # 全量冲突会让未勾选的问题行也把整次打包堵死，勾选形同虚设。
+        self._targets, self._plan, self._layout_notes, _conflicts = \
             collect.build_layout(
                 self._refs, prefix, base, self._pkg_name(), self._hip_dir,
                 by_category=True)
@@ -1224,6 +1253,21 @@ class PackageProjectWindow(QWidget):
         return [ref for index, ref in enumerate(self._refs)
                 if index in self._checked]
 
+    def _selected_conflicts(self):
+        """只按勾选引用重算布局冲突（报告 P2-01）。
+
+        冲突门控与勾选语义一致：未勾选的问题行（缓存文件越出 basedir、
+        同源多目标等）不得阻断其余引用的打包。build_layout 是纯路径计算、
+        无文件系统 IO，勾选每次变更重算成本可忽略。
+        """
+        refs = self._selected_refs()
+        if not refs:
+            return []
+        _targets, _plan, _notes, conflicts = collect.build_layout(
+            refs, self._target_prefix(), self._base_dir(),
+            self._pkg_name(), self._hip_dir, by_category=True)
+        return conflicts
+
     def _update_status(self):
         refs = self._selected_refs()
         # 用纯函数按当前勾选重算：取消勾选某项后，它的文件立刻从"待复制
@@ -1242,13 +1286,15 @@ class PackageProjectWindow(QWidget):
                 builtin_count))
         if self._layout_notes:
             parts.append("重名已改名 {} 处".format(len(self._layout_notes)))
-        if self._conflicts:
-            parts.append("布局冲突 {} 处（禁止打包）".format(len(self._conflicts)))
-        self._set_hint(" · ".join(parts), error=bool(self._conflicts))
-        self._apply_btn.setEnabled(bool(refs) and not self._conflicts)
+        # 冲突只算勾选引用（P2-01）：取消勾选问题行即解锁打包
+        conflicts = self._selected_conflicts()
+        if conflicts:
+            parts.append("布局冲突 {} 处（禁止打包）".format(len(conflicts)))
+        self._set_hint(" · ".join(parts), error=bool(conflicts))
+        self._apply_btn.setEnabled(bool(refs) and not conflicts)
         # 「打包」/「打包+zip」是两个平级选项：只要勾选了引用且布局无冲突
         # 就都可用；后者不需要先单独打包一次（自动压缩在打包成功后触发）。
-        self._zip_btn.setEnabled(bool(refs) and not self._conflicts)
+        self._zip_btn.setEnabled(bool(refs) and not conflicts)
         self._zip_btn.setToolTip(
             "执行打包，并在成功后自动把包目录压成 <包根>/<包名>.zip"
             "（无需再点一次）")
@@ -1413,10 +1459,14 @@ class PackageProjectWindow(QWidget):
         root = self._root_var()
         package_dir = paths.package_dir_abs(base, pkg)
         prefix = self._target_prefix()
-        # 复用扫描时算定的"目标唯一 + 类型分类"布局；包根/包名变化后按当前值
-        # 重算，保证复制目标与参数改写目标来自同一份映射（报告 P1-01）
-        all_targets, all_plan, _notes, conflicts = collect.build_layout(
-            self._refs, prefix, base, pkg, self._hip_dir, by_category=True)
+        # 只对勾选的引用算布局（报告 P2-01）：先按勾选筛选、再算冲突，
+        # 未勾选的问题行（缓存文件越出 basedir、同源多目标等）不再阻断
+        # 整次打包。布局按同一集合生成：targets 与 refs 天然同序一一对应
+        # （改写按 zip(refs, targets) 消费）、plan 只含勾选引用的文件；
+        # 包根/包名变化后按当前值重算，复制目标与参数改写目标来自同一份
+        # 映射（报告 P1-01）
+        all_targets, plan, _notes, conflicts = collect.build_layout(
+            refs, prefix, base, pkg, self._hip_dir, by_category=True)
         if conflicts:
             self._log_view.clear()
             self._log("[失败] 打包布局有冲突，已中止（未复制/改写任何文件）：")
@@ -1426,15 +1476,7 @@ class PackageProjectWindow(QWidget):
             self._set_hint("布局冲突 {} 处：详见下方执行结果".format(
                 len(conflicts)), error=True)
             return
-        refs = self._selected_refs()
-        selected = [(i, ref) for i, ref in enumerate(self._refs)
-                    if i in self._checked]
-        targets = [all_targets[i] for i, _ref in selected]
-        plan = {}
-        for _i, ref in selected:
-            for source in ref.files:
-                if source in all_plan:
-                    plan[source] = all_plan[source]
+        targets = list(all_targets)
         mode_text = "另存到包目录（原工程不动）"
         root_label = "$" + root
         # 确认弹窗按用户拍板精简（2026-11-21）：生成方式固定、去掉所有
@@ -1461,6 +1503,10 @@ class PackageProjectWindow(QWidget):
         # 用户确认后才改会话变量：取消打包不留下任何副作用。放在 clear
         # 之后，成功/失败的 [信息] 日志才会留在结果面板里。
         if not self._set_session_job():
+            # $JOB 会话变量没设成：本次打包中止，连同「打包+zip」标志一并
+            # 清掉——否则下一次普通「打包」成功时会读到残留标志意外自动
+            # 压缩（_maybe_auto_zip 声明要防的失效模式，2026-12-02 审查）
+            self._zip_after_apply = False
             return
         if root == "HIP" and self._root_path_value():
             self._log("[信息] $HIP 输出目录 = {}（另存后会话 $HIP 指向包目录，"
