@@ -7501,14 +7501,21 @@ def main():
     # ------------------------------------------------------------------
     def _hda_stem(path):
         return os.path.basename(path).rsplit(".", 1)[0]
+
+    _OPICON_SVG = (b'<svg xmlns="http://www.w3.org/2000/svg" '
+                   b'width="8" height="8">'
+                   b'<rect width="8" height="8" fill="#0297de"/></svg>')
     class _hda_Defn:
         """definition 替身：nodeTypeName/description/icon 未安装同样可读
-        （H21/H22 真机实测的 API 行为）。"""
+        （H21/H22 真机实测的 API 行为）。sections 可选（opicon 形态）。"""
 
-        def __init__(self, path, is_data, cat="Sop"):
+        def __init__(self, path, is_data, cat="Sop", icon_name=None,
+                     sections=None):
             self._path = path
             self._is_data = is_data
             self._cat = cat
+            self._icon = icon_name or "MISC_digital_asset"
+            self._sections = dict(sections or {})
 
         def nodeTypeCategory(self):
             return _hd_Cat("Data" if self._is_data else self._cat)
@@ -7520,7 +7527,10 @@ def main():
             return "Label " + _hda_stem(self._path)
 
         def icon(self):
-            return "MISC_digital_asset"
+            return self._icon
+
+        def sections(self):
+            return dict(self._sections)
 
     class _hda_FakeHou:
         """假 hou：spec[basename] ∈ {recipe, op, mixed, broken}——mixed=
@@ -7533,15 +7543,20 @@ def main():
             self.calls = []        # ("install", basename, change_oplibraries_file)
             self.node_types = {}   # operator 名 → 已装载 bool
             self.created = []
+            self.dif_calls = 0     # definitionsInFile 调用计数（指纹缓存断言）
             self.api = _hd_HelpApi()
             self.hda = _types.SimpleNamespace(
                 loadedFiles=lambda: sorted(self.loaded),
-                definitionsInFile=self._definitions,
+                definitionsInFile=self._counted_definitions,
                 installFile=self.installFile,
                 uninstallFile=self.uninstallFile)
             self.nodeTypeCategories = lambda: {"Sop": _hd_Cat("Sop")}
             self.nodeType = self._nodeType
             self.dataNodeTypeCategory = lambda: _hd_Cat("Data")
+
+        def _counted_definitions(self, path):
+            self.dif_calls += 1
+            return self._definitions(path)
 
         def _definitions(self, path):
             kind = self.spec.get(os.path.basename(path))
@@ -7552,6 +7567,14 @@ def main():
                 out.append(_hda_Defn(path, True))
             if kind in ("op", "mixed"):
                 out.append(_hda_Defn(path, False, "Sop"))
+            if kind == "opicon":
+                # opdef 内嵌图标形态：icon() 返回 section 引用，扫描层
+                # 应当场读出字节（icon_bytes 下沉断言的数据源）
+                out.append(_hda_Defn(
+                    path, False, "Sop",
+                    icon_name="opdef:/Sop/" + _hda_stem(path) + "?IconSVG",
+                    sections={"IconSVG": _types.SimpleNamespace(
+                        binaryContents=lambda: _OPICON_SVG)}))
             return out
 
         def installFile(self, path, change_oplibraries_file=True):
@@ -7614,13 +7637,13 @@ def main():
             return None   # 走"视图范围不可判定"分支，只验创建/单选
 
     with tempfile.TemporaryDirectory() as _hda_tmp:
-        for _n, _k in (("op_a.hda", "op"), ("rec_b.hda", "recipe"),
-                       ("mix_c.hda", "mixed"), ("bad_d.hda", "broken"),
-                       ("rec_r.hda", "recipe"), ("rec_s.hda", "recipe"),
-                       ("op_b.hda", "op")):
+        for _n in ("op_a.hda", "rec_b.hda", "mix_c.hda", "bad_d.hda",
+                   "rec_r.hda", "rec_s.hda", "op_b.hda", "op_e.hda"):
             Path(_hda_tmp, _n).touch()
+        _rl_store.reset_scan_cache()   # 块首防御跨块缓存污染（同路径假 hou）
         _hda_hou = _hda_FakeHou({"op_a.hda": "op", "rec_b.hda": "recipe",
-                                 "mix_c.hda": "mixed", "bad_d.hda": "broken"})
+                                 "mix_c.hda": "mixed", "bad_d.hda": "broken",
+                                 "op_e.hda": "opicon"})
         with patch.dict(sys.modules, {"hou": _hda_hou}):
             # 扫描矩阵：operator/broken 文件零安装动作、recipe/mixed 各一个
             # INSTALL；operator-only 与 mixed 各产一张卡；坏文件不产卡
@@ -7630,25 +7653,43 @@ def main():
             assert _act == {"rec_b.hda": "install", "mix_c.hda": "install"}, \
                 _actions
             assert _keep == set(), _keep
-            # 扫描序（字母序）产卡；同名去重先者胜
-            assert [i.name for i in _infos] == ["mix_c", "op_a"], _infos
+            # 扫描序（字母序）产卡；同名去重先者胜（op_b 规格属于 hou3，
+            # 本块 spec 无它 → 不产卡）
+            assert [i.name for i in _infos] == ["mix_c", "op_a",
+                                                "op_e"], _infos
             _info = next(i for i in _infos if i.name == "op_a")
             assert _info.category == "hda" and _info.net_category == "Sop"
             assert _info.label == "Label op_a", _info.label
             assert _info.icon == "MISC_digital_asset"
             assert _info.library == os.path.join(_hda_tmp, "op_a.hda")
             assert all("bad_d" not in i.name for i in _infos)
+            # opdef 内嵌图标：扫描层当场读出字节（icon_bytes 下沉）
+            _opicon = next(i for i in _infos if i.name == "op_e")
+            assert _opicon.icon == "opdef:/Sop/op_e?IconSVG"
+            assert _opicon.icon_bytes == _OPICON_SVG, _opicon.icon_bytes
             # 已装载的 operator 文件：不卸载不重装（可能被场景引用），卡片照出
             _hda_hou.loaded.add(os.path.join(_hda_tmp, "op_a.hda"))
             _keep2, _actions2, _infos2 = _rl_store._scan_library_actions(
                 [_hda_tmp])
             assert _act == {os.path.basename(a[1]): a[0] for a in _actions2}
             assert _keep2 == set()
-            assert [i.name for i in _infos2] == ["mix_c", "op_a"], _infos2
+            assert [i.name for i in _infos2] == ["mix_c", "op_a",
+                                                 "op_e"], _infos2
+            # 指纹命中：scan2 已零重读（8 文件首扫后计数不再增长）；二次
+            # 再扫计数不增、结果与首扫一致；touch 改 mtime 后仅该文件重读
+            assert _hda_hou.dif_calls == 8, _hda_hou.dif_calls
+            _keep_r, _actions_r, _infos_r = _rl_store._scan_library_actions(
+                [_hda_tmp])
+            assert _hda_hou.dif_calls == 8
+            assert [i.name for i in _infos_r] == [i.name for i in _infos]
+            Path(_hda_tmp, "op_a.hda").touch()
+            _rl_store._scan_library_actions([_hda_tmp])
+            assert _hda_hou.dif_calls == 9, _hda_hou.dif_calls
 
             # keep 为空时 hda 卡片不得被吞（list_recipes 早退守卫的底层）
             _hda_hou2 = _hda_FakeHou({"op_a.hda": "op"})
             with patch.dict(sys.modules, {"hou": _hda_hou2}):
+                _rl_store.reset_scan_cache()   # 同路径换假 hou，防缓存跨块污染
                 _keep3, _infos3 = _rl_store._ensure_and_scan([_hda_tmp])
                 assert _keep3 == set() and len(_infos3) == 1, (_keep3, _infos3)
 
@@ -7684,6 +7725,7 @@ def main():
                 with patch.dict(sys.modules, {"hou": _hda_hou3,
                                               "houdinihelp.api":
                                                   _hda_hou3.api}):
+                    _rl_store.reset_scan_cache()   # 同路径换假 hou，防缓存跨块污染
                     _done4 = []
                     _rl_store.install_libraries_when_idle(
                         lambda: [_hda_tmp],
@@ -7943,6 +7985,28 @@ def main():
             assert _emb_icon2 is not win._placeholder, \
                 "压缩内嵌图标应解出渲染"
         win._hda_defns_cache.clear()
+        # icon_bytes 下沉：扫描自带字节直接渲染，不查库（find_hda_
+        # definition 不得被调）
+        _bytes_info = rl_store.RecipeInfo(
+            name="ht_emb4", category="hda", library="X:/smoke/emb4.hda",
+            net_category="Sop", icon="opdef:/Sop/ht_emb4?IconSVG",
+            icon_bytes=_emb_svg)
+        with patch.object(rl_browser.store, "find_hda_definition",
+                          side_effect=AssertionError(
+                              "icon_bytes 在手不得查库")):
+            win._thumb_cache.pop("ht_emb4", None)
+            _ic4 = win._base_icon(_bytes_info)
+            assert _ic4 is not win._placeholder, "icon_bytes 应直接渲染"
+        # 无字节的 opdef info 仍走兜底查库（计数 1，失败落占位）
+        _nb_info = rl_store.RecipeInfo(
+            name="ht_emb5", category="hda", library="X:/smoke/emb5.hda",
+            net_category="Sop", icon="opdef:/Sop/ht_emb5?IconSVG")
+        with patch.object(rl_browser.store, "find_hda_definition",
+                          return_value=None) as _q2:
+            win._thumb_cache.pop("ht_emb5", None)
+            _ic5 = win._base_icon(_nb_info)
+            assert _ic5 is win._placeholder
+            assert _q2.call_count == 1
         print("operator hda browser OK")
 
     # 存储路径基准：_to_stored/_to_abs 相对 settings 目录（不再相对插件根；

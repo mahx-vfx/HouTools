@@ -57,6 +57,48 @@ try:
 except NameError:
     _DEFER_DONE_CALLBACKS = []
 
+# 扫描指纹缓存（2026-12-05，TODO① 落地）：showEvent reload 每轮全量扫库
+# 的开销收敛——文件没变（mtime_ns+size 指纹一致）就复用上次扫描结果，
+# 跳过 definitionsInFile 与 data.recipe.json 解析。NameError 守卫活过
+# Reload 是有意设计：开发期热加载改扫描语义后需 touch 库文件或重启会话
+# 才反映。**缓存为只读快照，消费方不得改写**。
+try:
+    _FILE_SCAN_CACHE
+except NameError:
+    # {_norm(path) → (mtime_ns, size, status, has_recipe, hda_infos)}
+    # status ∈ "ok"/"broken"；has_recipe/hda_infos 仅 ok 有意义；缓存
+    # 不主动修剪（残留量级 = 库文件数，无碍）
+    _FILE_SCAN_CACHE = {}
+try:
+    _HEADER_CACHE
+except NameError:
+    # {recipe name → (lib_norm, mtime_ns, size, info)}：recipe 头部解析
+    # 结果。RecipeInfo 纯数据（字符串/数字），跨 reload 共享实例安全
+    # （消费方只读；transfer 导出按名过滤不改动字段）
+    _HEADER_CACHE = {}
+
+
+def reset_scan_cache():
+    """清空扫描/头部指纹缓存（测试与开发期用；正常运行不需要）。"""
+    _FILE_SCAN_CACHE.clear()
+    _HEADER_CACHE.clear()
+
+
+def _stat_fingerprint(path):
+    """文件指纹 (st_mtime_ns, st_size)；不可 stat 返 None（不缓存、照旧
+    实读）。NTFS 100ns 粒度足够；极端文件系统同秒等大小改写理论漏检
+    （概率极低，后果仅旧元信息延迟一轮，touch 即刷新——备案）。"""
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _stat_matches(path, mtime_ns, size):
+    """当前文件指纹是否与缓存条目一致（不可 stat = 不一致）。"""
+    return _stat_fingerprint(path) == (mtime_ns, size)
+
 # 与 docs/metadata 模板一致的类型展示顺序
 CATEGORY_LABELS = {
     "tool": "Tool（Tab 工具）",
@@ -85,6 +127,8 @@ class RecipeInfo:
     net_category: str = ""     # 目标网络类别（"Sop"/"Lop"/...，卡片展示用）
     node_count: int = -1       # 内含节点总数；-1 = 不适用（参数预设等）
     icon: str = ""             # HDA 图标名（operator 卡片缩略图回退，GUI 取图）
+    icon_bytes: bytes = b""    # 内嵌图标原始字节（opdef 形态，扫描时随
+                               # definitionsInFile 当场读出；普通图标名恒空）
 
     @property
     def display_label(self):
@@ -218,11 +262,40 @@ def _hfs_prefix():
         return None
 
 
+def _read_icon_bytes(defn, section_name):
+    """读定义的内嵌图标 section 原始字节（gzip 解压后）；读不到返 b""。
+
+    binaryContents() 默认档拿原始字节——压缩 section 返回 gzip 原始
+    字节（\\x1f\\x8b 魔数）自己解压，不依赖 hou.compressionType 语义
+    （真机探针口径）；section_name 缺失/空时按 IconSVG→IconImage 顺序
+    探测。全程 try/except——第三方 .hda 是不可信输入。
+    """
+    import gzip
+    try:
+        secs = defn.sections()
+    except Exception as exc:
+        log.debug("read sections failed: %s", exc)
+        return b""
+    sec = secs.get(section_name) if section_name else None
+    if sec is None:
+        sec = secs.get("IconSVG") or secs.get("IconImage")
+    if sec is None:
+        return b""
+    try:
+        raw = bytes(sec.binaryContents())
+        return gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
+    except Exception as exc:
+        log.debug("read icon section failed: %s", exc)
+        return b""
+
+
 def _hda_info_from_definition(defn, path):
     """从 operator 类定义读卡片元信息（未安装的文件同样可读，实测）。
 
     读不到名字的定义跳过（返回 None）；其余属性逐个兜底——第三方
-    .hda 是不可信输入，任何字段异常都不该掀翻扫描。
+    .hda 是不可信输入，任何字段异常都不该掀翻扫描。icon 为 opdef 形态
+    时当场读内嵌字节填 icon_bytes（definition 在手，sections() 是内存
+    操作、零额外 I/O——指纹命中后连这份读都没了）。
     """
     try:
         cat = defn.nodeTypeCategory()
@@ -243,6 +316,9 @@ def _hda_info_from_definition(defn, path):
     info = RecipeInfo(
         name=str(name), label=label, category="hda", library=path,
         net_category=cat.name() if cat is not None else "", icon=icon)
+    if icon.startswith("opdef:"):
+        info.icon_bytes = _read_icon_bytes(
+            defn, icon.rsplit("?", 1)[-1].strip() if "?" in icon else "")
     hfs_prefix = _hfs_prefix()
     if hfs_prefix:
         try:
@@ -261,6 +337,14 @@ def _scan_library_actions(lib_dirs):
     序排列；hda_infos = 扫描中顺带收集的 operator 类定义卡片（普通 HDA，
     复用同一次 definitionsInFile 调用，零额外 I/O）。日志与取舍见
     ensure_libraries_installed。
+
+    **指纹缓存（2026-12-05，TODO① 落地）**：文件没变（mtime_ns+size 一致）
+    就复用上次扫描结果、跳过 definitionsInFile——"ok" 命中复用
+    has_recipe/hda_infos，"broken" 命中跳过重读（告警只发一次，行为变化：
+    此前每轮 reload 一次）；未命中实读并写缓存（不可 stat 的文件不缓存、
+    照旧实读）。**keep/actions 组装保持每轮现算**——依赖 loaded 会话状态，
+    不缓存；跨文件同名去重 seen_hda 在结果组装时照旧逐条过滤（缓存的是
+    单文件 infos，组装序不变）。provider 链每步重扫因指纹变零 I/O。
     """
     import hou
     loaded = {_norm(p) for p in hou.hda.loadedFiles()}
@@ -271,9 +355,36 @@ def _scan_library_actions(lib_dirs):
     seen_hda = set()
     for path in scan_library_files(lib_dirs):
         key = _norm(path)
+        fp = _stat_fingerprint(path)
+        cached = _FILE_SCAN_CACHE.get(key)
+        if fp is not None and cached is not None \
+                and (cached[0], cached[1]) == fp:
+            _mtime, _size, status, has_recipe, file_infos = cached
+            if status == "broken":
+                # 坏文件跳过重读（告警已在首次实读时发过），仍占会话时
+                # 照旧卸载还原（历史安装残留）
+                if key in loaded:
+                    actions.append((UNINSTALL, path, key,
+                                    _file_size(path)))
+                continue
+            hda_infos.extend(_new_infos(file_infos, seen_hda))
+            if not has_recipe:
+                # 纯 operator 文件（普通 HDA）：不装不卸——卡片按需会话级
+                # 安装；lib_dirs 与 OTL 目录重叠是常态，已装载的更不能卸
+                # （可能正被场景节点引用，卸载会把引用打挂）。未装载的
+                # 不刷屏（2026-11 用户拍板；本 logger DEBUG 全放行，降级
+                # 无意义）
+                continue
+            if key in loaded:
+                keep.add(key)
+            else:
+                actions.append((INSTALL, path, key, -1))
+            continue
+        # 未命中（首扫/文件已变/不可 stat）：现行实读
         try:
             defns = hou.hda.definitionsInFile(path)
             has_recipe = False
+            file_infos = []
             for d in defns:
                 try:
                     cat = d.nodeTypeCategory()
@@ -283,19 +394,24 @@ def _scan_library_actions(lib_dirs):
                     has_recipe = True
                     continue
                 info = _hda_info_from_definition(d, path)
-                if info is not None and info.name not in seen_hda:
-                    seen_hda.add(info.name)
-                    hda_infos.append(info)
+                if info is not None:
+                    file_infos.append(info)
         except Exception as exc:
             # 读不到定义（83B 空壳、损坏、杀软/同步盘瞬时占用）：文件
             # 保留，只在其仍占着会话时卸载还原（历史安装残留）
             size = _file_size(path)
+            if fp is not None:
+                _FILE_SCAN_CACHE[key] = (fp[0], fp[1], "broken", False, [])
             if key in loaded:
                 actions.append((UNINSTALL, path, key, size))
             else:
                 log.warning("inspect definitions in %s failed (%d bytes);"
                             " kept for manual cleanup: %s", path, size, exc)
             continue
+        if fp is not None:
+            _FILE_SCAN_CACHE[key] = (fp[0], fp[1], "ok", has_recipe,
+                                     file_infos)
+        hda_infos.extend(_new_infos(file_infos, seen_hda))
         if not has_recipe:
             # 纯 operator 文件（普通 HDA）：不装不卸——卡片按需会话级
             # 安装；lib_dirs 与 OTL 目录重叠是常态，已装载的更不能卸
@@ -307,6 +423,17 @@ def _scan_library_actions(lib_dirs):
         else:
             actions.append((INSTALL, path, key, -1))
     return keep, actions, hda_infos
+
+
+def _new_infos(file_infos, seen_hda):
+    """按扫描序去重取出本文件的 operator 卡片（同名先者胜；缓存复用
+    时同样走这里——跨文件去重属结果组装，不缓存）。"""
+    out = []
+    for info in file_infos:
+        if info.name not in seen_hda:
+            seen_hda.add(info.name)
+            out.append(info)
+    return out
 
 
 def _apply_library_action(pacer, kind, path, key, size=-1, keep=None):
@@ -618,6 +745,33 @@ def category_mapping():
     return mapping
 
 
+def _recipe_info_cached(name, cat_key, hfs, keep):
+    """recipe 单条构建（头部指纹缓存，list_recipes/get_recipe 共用）。
+
+    命中（同库文件在 keep 且 mtime_ns+size 一致）直接复用上次的
+    RecipeInfo——纯数据快照，消费方只读；未命中现建并写缓存。命中判定
+    不看 cat_key：跨分类重名以枚举序在前的分类为准（list_recipes 的
+    seen 去重语义），category_mapping 顺序确定故首个命中分类稳定。
+    找不到（非用户库/定义已消失）返回 None；缓存不主动修剪（残留量级
+    = recipe 数，无碍）。"""
+    cached = _HEADER_CACHE.get(name)
+    if cached is not None:
+        lib_norm, mtime_ns, size, info = cached
+        if lib_norm in keep and _stat_matches(lib_norm, mtime_ns, size):
+            return info
+    lib_path = _definition_library(name)
+    if not lib_path or _norm(lib_path) not in keep:
+        return None
+    info = RecipeInfo(name=name, category=cat_key, library=lib_path)
+    _read_header(info, hfs)
+    if not (info.library and _norm(info.library) in keep):
+        return None
+    fp = _stat_fingerprint(info.library)
+    if fp is not None:
+        _HEADER_CACHE[name] = (_norm(info.library), fp[0], fp[1], info)
+    return info
+
+
 def list_recipes(lib_dirs=None):
     """枚举用户库里的 recipe 与 operator HDA 卡片（lib_dirs 空 → 空列表）。
 
@@ -646,14 +800,11 @@ def list_recipes(lib_dirs=None):
                     continue
                 seen.add(name)
                 # 先按库文件过滤：非用户库（出厂 $HFS / Labs / 偏好库）的
-                # definition 不解析 data.recipe.json——全量枚举里大头是出厂
-                # recipe，逐个 JSON 解析白烧时间
-                lib_path = _definition_library(name)
-                if not lib_path or _norm(lib_path) not in keep:
-                    continue
-                info = RecipeInfo(name=name, category=cat_key, library=lib_path)
-                _read_header(info, hfs)
-                if info.library and _norm(info.library) in keep:
+                # definition 不解析 data.recipe.json——全量枚举里大头是
+                # 出厂 recipe，逐个 JSON 解析白烧时间（头部指纹命中则连
+                # _definition_library 都省了）
+                info = _recipe_info_cached(name, cat_key, hfs, keep)
+                if info is not None:
                     out.append(info)
     # 同名 operator 定义跨文件撞名：扫描序先者胜（与 Houdini 库优先级
     # 二选一的语义对齐，只是命中哪个库由扫描序决定）
@@ -761,9 +912,9 @@ def _read_header(info, hfs):
 def get_recipe(name, lib_dirs=None):
     """按内部名取单个 RecipeInfo（找不到返回 None）。
 
-    单查短路：安装前置（ensure_libraries_installed）不可省，但分类枚举
-    到该名字即止、头部只解析这一个——原实现跑完整 list_recipes 再挑名
-    字，一次单查要付全量枚举的逐 recipe nodeType/JSON 代价。
+    单查短路：安装前置（ensure_libraries_installed）不可省；头部指纹
+    缓存直查命中即返回（免 recipeNames 全量枚举），未命中分类枚举到
+    该名字即止、头部只解析这一个（并写入缓存供下次直查）。
     """
     if not lib_dirs:
         return None
@@ -774,12 +925,17 @@ def get_recipe(name, lib_dirs=None):
     if not keep:
         return None
 
+    hfs = hou.text.expandString("$HFS")
+    # 头部缓存直查：文件没变（指纹一致）即复用，免枚举
+    cached = _recipe_info_cached(name, None, hfs, keep)
+    if cached is not None:
+        return cached
+
     lib_path = _definition_library(name)
     if not lib_path or _norm(lib_path) not in keep:
         return None
 
     mapping = category_mapping()
-    hfs = hou.text.expandString("$HFS")
     for cat_key, cat in mapping:
         try:
             names = ru.recipeNames(cat, include_label=False, pad=False)
@@ -789,11 +945,7 @@ def get_recipe(name, lib_dirs=None):
         if name not in names:
             continue
         # 同 list_recipes 的去重语义：跨分类重名以枚举序在前的分类为准
-        info = RecipeInfo(name=name, category=cat_key, library=lib_path)
-        _read_header(info, hfs)
-        if info.library and _norm(info.library) in keep:
-            return info
-        return None
+        return _recipe_info_cached(name, cat_key, hfs, keep)
     return None
 
 

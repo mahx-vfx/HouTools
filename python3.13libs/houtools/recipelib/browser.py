@@ -2472,32 +2472,27 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         return icon
 
     def _hda_embedded_icon_pixmap(self, info, opdef_path):
-        """读 HDA 内嵌图标 section 渲染成 QPixmap（未安装同样可读）。
+        """读 HDA 内嵌图标渲染成 QPixmap。
 
-        section 名取 opdef 路径 ? 后缀（IconSVG=矢量 / IconImage=位图），
-        缺失时按 IconSVG→IconImage 顺序探测。字节读取统一 binaryContents()
-        默认档——压缩 section 返回 gzip 原始字节（\\x1f\\x8b 魔数），自己
-        gzip.decompress，避免依赖 hou.compressionType 语义；SVG 走
-        QSvgRenderer，位图走 QImage.fromData（解码插件缺失时返回 None
-        落占位图）。definitionsInFile 结果按 library 路径缓存（一个文件
-        几十张卡的库只解析一次；reload/导入时随缓存一起清）。"""
-        import gzip as _gzip
+        扫描层已把字节读进 info.icon_bytes（opdef 形态、指纹缓存自带）
+        则直接渲染、免查库；为空才走兜底——find_hda_definition +
+        store._read_icon_bytes（gzip 口径统一在 store，真机探针语义），
+        覆盖非扫描来源的 info。definitionsInFile 结果按 library 路径缓存
+        （一个文件几十张卡的库只解析一次；reload/导入时随缓存一起清）。
+        SVG 走 QSvgRenderer、位图走 QImage.fromData（解码插件缺失时返回
+        None 落占位图）。"""
         want = 256
+        data = bytes(getattr(info, "icon_bytes", b"") or b"")
         try:
-            defn = self._hda_defns_cache.get(info.library)
-            if defn is None:
-                defn = store.find_hda_definition(info)
+            if not data:
+                defn = self._hda_defns_cache.get(info.library)
                 if defn is None:
-                    return None
-                self._hda_defns_cache[info.library] = defn
-            sec = defn.sections().get(opdef_path.rsplit("?", 1)[-1].strip())
-            if sec is None:
-                sec = (defn.sections().get("IconSVG")
-                       or defn.sections().get("IconImage"))
-            if sec is None:
-                return None
-            raw = bytes(sec.binaryContents())
-            data = _gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
+                    defn = store.find_hda_definition(info)
+                    if defn is None:
+                        return None
+                    self._hda_defns_cache[info.library] = defn
+                data = store._read_icon_bytes(
+                    defn, opdef_path.rsplit("?", 1)[-1].strip())
         except Exception as exc:
             log.debug("read embedded icon %s failed: %s", opdef_path, exc)
             return None
