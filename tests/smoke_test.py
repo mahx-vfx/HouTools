@@ -4087,9 +4087,9 @@ def main():
     stale_win.deleteLater()
     print("videoseq stale camera refresh OK")
 
-    # 完成后写相机背景：目录部分 $HIP 等变量展开成绝对路径再填入，
-    # basename 的 $F<pad> 序列折叠标记原样保留（2026-11 用户指定——
-    # expandString 会把 $F4 展开成当前帧号、背景退化成单帧）
+    # 完成后写相机背景：目录部分 $HIP 等变量展开成绝对路径再填入；
+    # basename 帧号走 padzero+clamp 表达式（2026-12 用户指定——播放条
+    # 超出序列范围时背景钳在首/末帧而不是空白；hython 实证逐帧求值）
     class _BgParm:
         def __init__(self, store, key):
             self._store, self._key = store, key
@@ -4129,7 +4129,7 @@ def main():
     _saved_hou_bg = sys.modules.get("hou")
     try:
         sys.modules["hou"] = _BgHou(bg_cam)
-        bg_win._set_camera_background("/obj/camA", "C:/out")
+        bg_win._set_camera_background("/obj/camA", "C:/out", 12, 53)
     finally:
         if _saved_hou_bg is None:
             sys.modules.pop("hou", None)
@@ -4138,11 +4138,30 @@ def main():
     bg = bg_cam.values.get("vm_background", "")
     assert bg_cam.values.get("vm_bgenable") == 1, bg_cam.values
     assert "$HIP" not in bg, "背景路径必须落成绝对路径"
-    assert "$F4.jpg" in bg, "序列折叠标记必须保留"
+    assert "`padzero(4,clamp($F4,12,53))`" in bg, bg
+    assert bg.endswith(".jpg"), bg
     assert "mantra1" in bg and (
         bg.startswith("C:/proj/shot01")
         or bg.startswith("C:\\proj\\shot01")), bg
+
+    # 范围快照缺失的异常路径回退旧 $F<pad> 形态
+    bg_cam_fb = _BgCam()
+    bg_win_fb = _VideoToSequenceWindow()
+    bg_win_fb._last_prefix = "cam"
+    bg_win_fb._last_padding = 4
+    bg_win_fb._last_output_dir = "$HIP/images/mantra1/"
+    try:
+        sys.modules["hou"] = _BgHou(bg_cam_fb)
+        bg_win_fb._set_camera_background("/obj/camA", "C:/out")
+    finally:
+        if _saved_hou_bg is None:
+            sys.modules.pop("hou", None)
+        else:
+            sys.modules["hou"] = _saved_hou_bg
+    bg_fb = bg_cam_fb.values.get("vm_background", "")
+    assert bg_fb.endswith("$F4.jpg"), bg_fb
     bg_win.deleteLater()
+    bg_win_fb.deleteLater()
     print("videoseq camera background absolute path OK")
 
     # ExecutionEngine 构造（回归：曾因缺 data_manager import 在此 NameError）

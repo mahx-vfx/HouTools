@@ -2000,9 +2000,8 @@ class _VideoToSequenceWindow(QWidget):
             dialogs.warn(self, "前缀不合法", f"{err}。\n请修改文件名前缀后重试。")
             return
 
-        # 帧号位数超过帧号位宽：文件名位数不统一，背景路径 $F{padding}
-        # 的宽度语义也会与实际文件名失配。起始与末帧都查——start=1001、
-        # padding=4、总帧 9000+ 时末帧 10001 同样溢出 $F4
+        # 帧号位数超过帧号位宽：文件名位数不统一。起始与末帧都查——
+        # start=1001、padding=4、总帧 9000+ 时末帧 10001 同样溢出 $F4
         total = self._video_info.total_frames
         end_frame = start_frame + max(1, total) - 1
         overflow = [n for n in (start_frame, end_frame)
@@ -2011,8 +2010,8 @@ class _VideoToSequenceWindow(QWidget):
             if not dialogs.question(
                 self, "帧号位数不足",
                 f"帧号 {overflow[0]} 共 {len(str(overflow[0]))} 位，"
-                f"超过帧号位数 {padding}，输出文件名位数将不统一，"
-                f"背景路径 $F{padding} 也会与实际文件名失配。\n是否继续？",
+                f"超过帧号位数 {padding}，输出文件名位数将不统一。\n"
+                "是否继续？",
             ):
                 return
 
@@ -2079,6 +2078,7 @@ class _VideoToSequenceWindow(QWidget):
         self._last_output_dir = raw_output_dir
         self._last_prefix = prefix
         self._last_padding = padding
+        self._last_start_frame = start_frame
         self._last_camera = self._camera_edit.text().strip()
 
         # 切换到转换中状态
@@ -2267,14 +2267,20 @@ class _VideoToSequenceWindow(QWidget):
         # 上——与目录/前缀快照同一契约）
         cam_path = getattr(self, "_last_camera", "")
         if cam_path:
-            self._set_camera_background(cam_path, output_dir)
+            # 序列首末帧取本次实际写出帧号（成功路径 frames_done == 计划
+            # 帧数），不用 UI 当前值——转换期间用户可能已改起始帧输入框，
+            # 与目录/前缀快照同一契约
+            first = getattr(self, "_last_start_frame", None)
+            last = None if first is None else first + total_frames - 1
+            self._set_camera_background(cam_path, output_dir, first, last)
 
         dialogs.info(
             self, "完成",
             f"成功提取 {total_frames} 帧序列图\n\n输出目录:\n{output_dir}",
         )
 
-    def _set_camera_background(self, cam_path, output_dir):
+    def _set_camera_background(self, cam_path, output_dir,
+                               first_frame=None, last_frame=None):
         """设置相机的 Background Image 参数并启用背景（vm_bgenable=1）"""
         try:
             import hou
@@ -2288,16 +2294,27 @@ class _VideoToSequenceWindow(QWidget):
             # 用开工时快照的原始目录文本构建路径——完成后用户可能已改动
             # UI 里的目录。目录部分经 expand_houdini_path 展开：$HIP 等
             # 变量落成绝对路径再填入（2026-11 用户指定，工程挪动后背景
-            # 不悬空）；basename 原样保留——$F<pad> 是序列折叠标记，
-            # expandString 会把它展开成当前帧号、把整条序列退化成单帧
+            # 不悬空）；basename 原样保留，expandString 在这里只会把序列
+            # 标记展开成当前帧号、把整条序列退化成单帧
             raw_dir = (getattr(self, "_last_output_dir", "")
                        or self._output_dir_edit.text().strip())
             if not raw_dir:
                 return
             if not raw_dir.endswith("/"):
                 raw_dir += "/"
+            # basename 帧号走 padzero+clamp 表达式（2026-12 用户指定，
+            # hython 实证逐帧求值）：`padzero(位数,clamp($F位数,首,末))`
+            # ——播放条超出序列范围时背景钳在首/末帧而不是空白；位数沿用
+            # 帧号位数，padzero 溢出不截断与 ffmpeg %04d 一致。范围未知
+            # （快照缺失的异常路径）回退旧 $F<pad> 形态
+            if (first_frame is not None and last_frame is not None
+                    and last_frame >= first_frame):
+                frame_part = "`padzero({pad},clamp($F{pad},{first},{last}))`".format(
+                    pad=padding, first=first_frame, last=last_frame)
+            else:
+                frame_part = "$F{}".format(padding)
             bg_path = expand_houdini_path(
-                f"{raw_dir}{prefix}.$F{padding}.jpg")
+                f"{raw_dir}{prefix}.{frame_part}.jpg")
 
             # 设置 background 参数
             bg_parm = cam.parm("vm_background")
