@@ -1157,6 +1157,7 @@ QTreeWidget#sidebarTree {{
     border-radius: 0;
 }}
 QWidget#sidebarToggleStrip {{ background-color: {FIELD}; }}
+QFrame#sidebarToggleSep {{ background-color: {LINE}; border: none; }}
 QPushButton#sidebarToggleBtn {{
     background-color: {INK_850};
     border: 1px solid {LINE};
@@ -1238,6 +1239,8 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         self._info_by_name = {}
         self._category_key = KEY_ALL
         self._thumb_cache = {}      # name -> QIcon（GIF 首帧也在这里）
+        self._hda_defns_cache = {}  # library 路径 -> HDADefinition（内嵌
+                                    # 图标读取；一个文件几十张卡只解析一次）
         self._preview_movie = None
         self._preview_pm = None     # 预览原图（面板变宽重采样的源，防糊）
         self._doc_dialog = None
@@ -1331,26 +1334,39 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         self.sidebar.expanded.connect(self._on_section_toggle)
         self.sidebar.collapsed.connect(self._on_section_toggle)
 
-        # ---- 侧栏顶部：三个显示开关（工具/代码块/参数，2026-10 用户指定）----
-        # 并排横排在「全部」分组上方，图标与对应侧栏行同款（工具=工具箱
-        # SVG，见 _TYPE_TOGGLES）；开启显示对应卡片、关闭隐藏，默认全开，
-        # 状态存 _UI_SETTINGS 持久化。计数与网格都按开关过滤（_type_visible）
+        # ---- 侧栏顶部：显示开关（工具/代码块/参数/HDA，2026-10/12 用户
+        # 指定）----
+        # 2×2 网格排布（2026-12-04 用户指定布局：上行 工具|代码块、下行
+        # HDA|参数），开关条与树之间 1px 分割线（QSS 走 token，主题切换
+        # 跟随）；图标与对应侧栏行同款（见 _TYPE_TOGGLES）；开启显示对应
+        # 卡片、关闭隐藏，默认全开，状态存 _UI_SETTINGS 持久化。计数与
+        # 网格都按开关过滤（_type_visible）
         self.type_toggles = {}
         strip = QtWidgets.QWidget()
         strip.setObjectName("sidebarToggleStrip")
-        toggle_lay = QtWidgets.QHBoxLayout(strip)
-        toggle_lay.setContentsMargins(4, 4, 4, 4)
-        toggle_lay.setSpacing(4)
+        toggle_lay = QtWidgets.QGridLayout(strip)
+        toggle_lay.setContentsMargins(4, 4, 4, 2)
+        toggle_lay.setHorizontalSpacing(4)
+        toggle_lay.setVerticalSpacing(4)
+        grid_cells = {(0, 0): "show_tools", (0, 1): "show_code",
+                      (1, 0): "show_hda", (1, 1): "show_nodeparm"}
+        cells_by_key = {v: k for k, v in grid_cells.items()}
         for key, label, kind in _TYPE_TOGGLES:
             btn = QtWidgets.QPushButton(label)
             btn.setObjectName("sidebarToggleBtn")
             btn.setProperty("ht_icon_kind", kind)
+            btn.setProperty("ht_key", key)
             btn.setCheckable(True)
             # 只在连接信号前回填持久化状态：toggled 只上报用户操作
             btn.setChecked(bool(_UI_SETTINGS.get(key)))
             btn.setFocusPolicy(QtCore.Qt.NoFocus)   # 不抢侧栏的键盘焦点
-            btn.setToolTip("显示/隐藏「{}」类型的卡片".format(
-                "节点参数" if key == "show_nodeparm" else label))
+            btn.setToolTip("显示/隐藏「{}」类型的卡片（右键：仅选择此项）"
+                           .format(
+                               "节点参数" if key == "show_nodeparm"
+                               else label))
+            btn.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+            btn.customContextMenuRequested.connect(
+                lambda pos, b=btn: self._on_toggle_menu(b, pos))
             icon_px = 12 + (SVG_ICON_BOOST if kind in SVG_ICON_KINDS
                             else 0)
             btn.setProperty("ht_icon_px", icon_px)
@@ -1358,15 +1374,24 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
             self._refresh_toggle_icon(btn)
             btn.toggled.connect(
                 lambda on, k=key: self._on_type_toggle(k, on))
-            toggle_lay.addWidget(btn, 1)
+            row, col = cells_by_key[key]
+            toggle_lay.addWidget(btn, row, col)
             self.type_toggles[key] = btn
 
-        # 侧栏 = 开关条 + 树（同一个分割格子；树属性不变）
+        # 开关条与树之间的分割线（2026-12-04 用户指定；2026-12-05 加粗到
+        # 2px，上下经 strip 底边距 2px + side_lay spacing 4px 留呼吸感）
+        strip_sep = QtWidgets.QFrame()
+        strip_sep.setObjectName("sidebarToggleSep")
+        strip_sep.setFrameShape(QtWidgets.QFrame.NoFrame)
+        strip_sep.setFixedHeight(2)
+
+        # 侧栏 = 开关条 + 分割线 + 树（同一个分割格子；树属性不变）
         side_panel = QtWidgets.QWidget()
         side_lay = QtWidgets.QVBoxLayout(side_panel)
         side_lay.setContentsMargins(0, 0, 0, 0)
-        side_lay.setSpacing(0)
+        side_lay.setSpacing(4)
         side_lay.addWidget(strip)
+        side_lay.addWidget(strip_sep)
         side_lay.addWidget(self.sidebar, 1)
         # 宽度约束必须挂 side_panel（分割器的直接子项）：QSplitter 只认
         # 子项自身的 min/max，树上的旧约束管不住容器——不挂则拖宽分割
@@ -1689,6 +1714,7 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         # 文件，_thumb_cache 按名缓存会继续显示旧图（导入路径同款清理）
         self._thumb_cache.clear()
         self._cover_cache.clear()
+        self._hda_defns_cache.clear()   # 定义包装随会话装卸失效，一并换新
         lib_dirs = metadata.get_lib_dirs()
         self._recipes = []
         error_text = None
@@ -1781,6 +1807,36 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         _UI_SETTINGS.set(key, bool(on))
         btn = self.type_toggles.get(key)
         if btn is not None:
+            self._refresh_toggle_icon(btn)
+        self._rebuild_sidebar()
+        self._apply_filter()
+
+    def _on_toggle_menu(self, btn, pos):
+        """开关按钮右键菜单：仅选择此项（2026-12-04 用户指定）。
+
+        pos 是 customContextMenuRequested 的控件坐标，经 mapToGlobal 弹出；
+        菜单取消（exec_ 返回 None）零改动。"""
+        key = btn.property("ht_key")
+        if key is None:
+            return
+        menu = QtWidgets.QMenu(self)
+        act_only = menu.addAction("仅选择此项")
+        act = menu.exec_(btn.mapToGlobal(pos))
+        menu.deleteLater()   # exec_ 的模态菜单用完即释放，防积存
+        if act is act_only:
+            self._on_type_toggle_only(key)
+
+    def _on_type_toggle_only(self, key):
+        """「仅选择此项」：只保留当前开关开启，其余三枚全部关闭。
+
+        批量落盘 + 一次重建（逐个 setChecked 会经 toggled 触发四轮
+        rebuild）——按钮 blockSignals 静默回填，图标随开关态刷新。"""
+        for k, btn in self.type_toggles.items():
+            on = (k == key)
+            _UI_SETTINGS.set(k, on)
+            btn.blockSignals(True)
+            btn.setChecked(on)
+            btn.blockSignals(False)
             self._refresh_toggle_icon(btn)
         self._rebuild_sidebar()
         self._apply_filter()
@@ -1929,6 +1985,7 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         # 导入前的旧图，直到重开面板）——先清缓存再重建
         self._thumb_cache.clear()
         self._cover_cache.clear()
+        self._hda_defns_cache.clear()
         self.reload()
         msg = ("导入完成：配方 {} 个、代码块 {} 个、文档 {} 份、缩略图 {} 张、"
                "库文件 {} 个{}"
@@ -2388,12 +2445,18 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
     def _hda_icon(self, info):
         """operator HDA 卡片的回退图标（QIcon 或 None）。
 
-        固定 256px 档取图（同 _placeholder_icon 的理由：QIcon 只缩小不
-        放大，小图档会在大网格下发虚）；结果入 _thumb_cache，设置/清除
-        缩略图入口按名 pop 失效。"""
+        icon() 有两种形态（真机实测）：普通图标名（hou.qt.Icon 走图标
+        索引）与 opdef:/…?IconSVG|IconImage 内嵌 section 引用——Houdini
+        保存资产默认 SaveIcon=1 把图标打进文件，此时 hou.qt.Icon 不认
+        opdef 路径（每卡报一条 DEBUG），改走 section 直读渲染。固定
+        256px 档取图（同 _placeholder_icon 的理由：QIcon 只缩小不放大）；
+        结果入 _thumb_cache，设置/清除缩略图入口按名 pop 失效。"""
         name = (getattr(info, "icon", "") or "").strip()
         if not name:
             return None
+        if name.startswith("opdef:"):
+            pm = self._hda_embedded_icon_pixmap(info, name)
+            return QtGui.QIcon(pm) if pm is not None else None
         try:
             import hou
             icon = hou.qt.Icon(name, 256, 256)
@@ -2407,6 +2470,60 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         if pm is None or pm.isNull():
             return None
         return icon
+
+    def _hda_embedded_icon_pixmap(self, info, opdef_path):
+        """读 HDA 内嵌图标 section 渲染成 QPixmap（未安装同样可读）。
+
+        section 名取 opdef 路径 ? 后缀（IconSVG=矢量 / IconImage=位图），
+        缺失时按 IconSVG→IconImage 顺序探测。字节读取统一 binaryContents()
+        默认档——压缩 section 返回 gzip 原始字节（\\x1f\\x8b 魔数），自己
+        gzip.decompress，避免依赖 hou.compressionType 语义；SVG 走
+        QSvgRenderer，位图走 QImage.fromData（解码插件缺失时返回 None
+        落占位图）。definitionsInFile 结果按 library 路径缓存（一个文件
+        几十张卡的库只解析一次；reload/导入时随缓存一起清）。"""
+        import gzip as _gzip
+        want = 256
+        try:
+            defn = self._hda_defns_cache.get(info.library)
+            if defn is None:
+                defn = store.find_hda_definition(info)
+                if defn is None:
+                    return None
+                self._hda_defns_cache[info.library] = defn
+            sec = defn.sections().get(opdef_path.rsplit("?", 1)[-1].strip())
+            if sec is None:
+                sec = (defn.sections().get("IconSVG")
+                       or defn.sections().get("IconImage"))
+            if sec is None:
+                return None
+            raw = bytes(sec.binaryContents())
+            data = _gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
+        except Exception as exc:
+            log.debug("read embedded icon %s failed: %s", opdef_path, exc)
+            return None
+        if not data:
+            return None
+        is_svg = opdef_path.endswith("SVG") or data.lstrip()[:1] == b"<"
+        try:
+            if is_svg:
+                from PySide6 import QtSvg
+                renderer = QtSvg.QSvgRenderer(QtCore.QByteArray(data))
+                if not renderer.isValid():
+                    return None
+                pm = QtGui.QPixmap(want, want)
+                pm.fill(QtCore.Qt.transparent)
+                p = QtGui.QPainter(pm)
+                renderer.render(p, QtCore.QRectF(0, 0, want, want))
+                p.end()
+                return pm
+            img = QtGui.QImage.fromData(data)
+            if img.isNull():
+                return None
+            return QtGui.QPixmap.fromImage(img)
+        except Exception as exc:
+            log.debug("render embedded icon %s failed: %s",
+                      opdef_path, exc)
+            return None
 
     def _placeholder_icon(self):
         # 256px 档：QIcon 不会把小图放大，占位图太小会在大网格下与真实

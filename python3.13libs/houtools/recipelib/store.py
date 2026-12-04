@@ -1023,6 +1023,40 @@ def hda_installed(info):
         return False
 
 
+def find_hda_definition(info):
+    """按卡片信息找回其 HDADefinition（内嵌图标 section 读取用）。
+
+    已装载走 nodeType 直查；未装载扫库文件按名匹配——未安装文件的
+    sections 同样可读（H21/H22 真机验证）。找不到返回 None。
+    """
+    import hou
+    try:
+        cat = hou.nodeTypeCategories().get(info.net_category or "")
+        if cat is not None:
+            ntype = hou.nodeType(cat, info.name)
+            if ntype is not None:
+                defn = ntype.definition()
+                if defn is not None and defn.isInstalled():
+                    return defn
+    except Exception as exc:
+        log.debug("lookup installed definition %s failed: %s",
+                  info.name, exc)
+    try:
+        for d in hou.hda.definitionsInFile(info.library):
+            try:
+                if d.nodeTypeName() != info.name:
+                    continue
+                cat = d.nodeTypeCategory()
+            except Exception:
+                continue
+            if not info.net_category or (
+                    cat is not None and cat.name() == info.net_category):
+                return d
+    except Exception as exc:
+        log.debug("scan definitions in %s failed: %s", info.library, exc)
+    return None
+
+
 def install_hda_files_deferred(paths, on_complete=None):
     """把指定 .hda 文件会话级安装（INSTALL_SESSION，不写 OPlibraries）。
 

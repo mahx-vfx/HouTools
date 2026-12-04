@@ -7778,6 +7778,30 @@ def main():
             0, rl_browser.SIDEBAR_COUNT_ROLE) == 0
         win._on_type_toggle("show_hda", True)
         assert win.list.count() == 1
+        # 右键菜单：开关按钮有「仅选择此项」；执行后只留当前开关（批量
+        # 落盘一次重建，按钮 checked 态与网格/侧栏计数一致）
+        _hda_btn = win.type_toggles["show_hda"]
+        assert _hda_btn.property("ht_key") == "show_hda"
+        _cap2 = {}
+
+        def _fake_exec2(menu_self, pos):
+            _cap2["texts"] = [a.text() for a in menu_self.actions()]
+            return None   # 取消：不触发任何 handler
+
+        with patch.object(QtWidgets.QMenu, "exec_", _fake_exec2):
+            win._on_toggle_menu(_hda_btn, QtCore.QPoint(5, 5))
+        assert _cap2["texts"] == ["仅选择此项"], _cap2
+        for k in ("show_tools", "show_code", "show_nodeparm"):
+            win.type_toggles[k].setChecked(True)
+        win._on_type_toggle_only("show_hda")
+        assert ui_store2.get("show_hda") is True
+        for k in ("show_tools", "show_code", "show_nodeparm"):
+            assert ui_store2.get(k) is False, k
+            assert win.type_toggles[k].isChecked() is False, k
+        assert win.type_toggles["show_hda"].isChecked() is True
+        assert win.list.count() == 1
+        assert win.list.item(0).data(QtCore.Qt.UserRole) \
+            == _hda_infos[0].name
         # 分类匹配：HDA 行命中；节点参数/子菜单段不收（无 submenu 不误归）
         win._category_key = rl_browser.KEY_HDA
         assert win._match_category(_hda_infos[0]) is True
@@ -7870,6 +7894,55 @@ def main():
                           lambda *a, **k: None):
             hda_nowm = _render_card_hda(_hda_infos[0])
         assert hda_img == hda_nowm, "HDA 卡不应带节点参数水印"
+
+        # 内嵌图标（opdef:/…?IconSVG）：Houdini 保存资产默认 SaveIcon=1，
+        # icon() 返回 opdef 全路径、hou.qt.Icon 不认——直读 section 渲染
+        # （binaryContents 默认档拿原始字节，gzip 魔数自己解压）
+        import gzip as _gz
+        _emb_svg = (b'<svg xmlns="http://www.w3.org/2000/svg" '
+                    b'width="16" height="16">'
+                    b'<rect width="16" height="16" fill="#ff5c38"/></svg>')
+        _emb_defn = _types.SimpleNamespace(
+            nodeTypeName=lambda: "ht_emb",
+            nodeTypeCategory=lambda: _hd_Cat("Sop"),
+            sections=lambda: {"IconSVG": _types.SimpleNamespace(
+                binaryContents=lambda: _emb_svg)})
+        _emb_hou = _types.SimpleNamespace(
+            hda=_types.SimpleNamespace(
+                definitionsInFile=lambda path: [_emb_defn],
+                loadedFiles=lambda: []),
+            nodeTypeCategories=lambda: {"Sop": _hd_Cat("Sop")},
+            nodeType=lambda cat, name: None)
+        _emb_info = rl_store.RecipeInfo(
+            name="ht_emb", category="hda", library="X:/smoke/emb.hda",
+            net_category="Sop", icon="opdef:/Sop/ht_emb?IconSVG")
+        with patch.dict(sys.modules, {"hou": _emb_hou}):
+            win._hda_defns_cache.clear()
+            _emb_icon = win._base_icon(_emb_info)
+            assert _emb_icon is not win._placeholder, \
+                "内嵌图标（opdef）应渲染为真图而非占位"
+        # 压缩形态（gzip 魔数开头）同样解出
+        _emb_gz = _types.SimpleNamespace(
+            nodeTypeName=lambda: "ht_emb_gz",
+            nodeTypeCategory=lambda: _hd_Cat("Sop"),
+            sections=lambda: {"IconSVG": _types.SimpleNamespace(
+                binaryContents=lambda: _gz.compress(_emb_svg))})
+        _emb_hou2 = _types.SimpleNamespace(
+            hda=_types.SimpleNamespace(
+                definitionsInFile=lambda path: [_emb_gz],
+                loadedFiles=lambda: []),
+            nodeTypeCategories=lambda: {"Sop": _hd_Cat("Sop")},
+            nodeType=lambda cat, name: None)
+        _emb_info2 = rl_store.RecipeInfo(
+            name="ht_emb_gz", category="hda",
+            library="X:/smoke/emb_gz.hda",
+            net_category="Sop", icon="opdef:/Sop/ht_emb_gz?IconSVG")
+        with patch.dict(sys.modules, {"hou": _emb_hou2}):
+            win._hda_defns_cache.clear()
+            _emb_icon2 = win._base_icon(_emb_info2)
+            assert _emb_icon2 is not win._placeholder, \
+                "压缩内嵌图标应解出渲染"
+        win._hda_defns_cache.clear()
         print("operator hda browser OK")
 
     # 存储路径基准：_to_stored/_to_abs 相对 settings 目录（不再相对插件根；
