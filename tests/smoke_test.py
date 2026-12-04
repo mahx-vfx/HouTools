@@ -4151,6 +4151,36 @@ def main():
     assert home_win._recent_store.get("recent") == ["automation",
                                                     "video_to_sequence"]
 
+    # ---- 节点快捷操作瓦片点击 = 光标旁原生 QToolTip（2026-12-05 用户
+    # 拍板，不走 notify toast）。QTipLabel 的事件过滤器见 MouseButtonRelease
+    # 即自毁（Qt 源码 qtooltip.cpp eventFilter），而 QFrame 的 release 默认
+    # ignore 沿父链传播——点击当拍弹会被传播尾巴当场收掉（点击后永远
+    # 看不见，离屏探针实证），必须 singleShot(0) 延后一弹。这里固化两层
+    # 接线：瓦片把自身传给回调；延后弹出的文案/控件正确
+    from PySide6.QtCore import QEvent as _tip_ev, Qt as _tip_qt, \
+        QPoint as _tip_pt
+    from PySide6.QtGui import QMouseEvent as _tip_mouse
+    from PySide6.QtWidgets import QToolTip as _tip_cls
+    _hint_page = home_win._home_page
+    _hint_tile = _hint_page._shortcut_tiles[0]
+    # 注意 _on_click 是构造期绑定的实例属性，patch 页面方法不生效——
+    # 直接替换瓦片的 _on_click 才测得到「release 把自身传给回调」这层接线
+    with mock.patch.object(_hint_tile, "_on_click") as _cb:
+        _rel = _tip_mouse(_tip_ev.Type.MouseButtonRelease,
+                          _tip_pt(5, 5), _tip_pt(15, 15),
+                          _tip_qt.MouseButton.LeftButton,
+                          _tip_qt.MouseButton.LeftButton,
+                          _tip_qt.KeyboardModifier.NoModifier)
+        QtWidgets.QApplication.sendEvent(_hint_tile, _rel)
+        _cb.assert_called_once_with(_hint_tile)
+    _tip_calls = []
+    with mock.patch.object(_tip_cls, "showText",
+                           side_effect=lambda *a: _tip_calls.append(a)):
+        _hint_page._hint_node_tools(_hint_tile)
+        QApplication.processEvents()   # singleShot(0) 在事件循环里兑现
+    assert len(_tip_calls) == 1 and _tip_calls[0][2] is _hint_tile, _tip_calls
+    assert "网络编辑器" in _tip_calls[0][1]
+
     # ---- 最近使用持久化：新实例从 JsonStore 恢复侧栏条目
     from houtools.core.settings import JsonStore as _JS
     from houtools.home.window import RECENT_FILE as _home_recent_file

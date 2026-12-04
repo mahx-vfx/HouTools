@@ -36,11 +36,12 @@ import platform
 import weakref
 
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QLinearGradient, QPainter
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QLinearGradient, \
+    QPainter
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-    QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QVBoxLayout,
-    QWidget,
+    QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QToolTip,
+    QVBoxLayout, QWidget,
 )
 
 from houtools import __version__
@@ -887,8 +888,24 @@ class _HomePage(QWidget):
         QGuiApplication.clipboard().setText(path)
         notify.success("已复制 $HIP 工程路径到剪贴板")
 
-    def _hint_node_tools(self):
-        notify.info("这是网络编辑器 / 节点右键里的操作，请到对应位置使用。")
+    def _hint_node_tools(self, tile):
+        # 光标旁原生 tooltip（2026-12-05 用户拍板：不走 notify toast——
+        # 反馈应在点击位置旁；与 videoseq 详情按钮点击弹 tooltip 同款）。
+        # 必须 singleShot(0) 延后一拍：QTipLabel 构造即装全局事件过滤器，
+        # 见 MouseButtonRelease 立即自毁，而 release 事件在弹 tip 后仍会
+        # 沿父链传播（QFrame 默认 ignore）——当拍弹会被传播尾巴当场收掉，
+        # 点击后永远看不见（离屏探针实证）；延后到事件出栈再弹才站得住，
+        # 下一次点击 / 移出瓦片自动收起
+        text = "这是网络编辑器 / 节点右键里的操作，请到对应位置使用。"
+        pos = QCursor.pos()
+
+        def _show():
+            try:
+                QToolTip.showText(pos, text, tile)
+            except RuntimeError:
+                pass    # 瓦片在延后一拍内被销毁：无处锚定，静默放弃
+
+        QTimer.singleShot(0, _show)
 
 
 # ---------------------------------------------------------------------------
@@ -1009,7 +1026,9 @@ class _ShortcutTile(QFrame):
 
     def mouseReleaseEvent(self, event):  # noqa: N802 — Qt 命名约定
         if (event.button() == Qt.MouseButton.LeftButton and self._on_click):
-            self._on_click()
+            # 传自身：tooltip 要靠控件定屏/挂样式链（与按钮 clicked 不同，
+            # QFrame 默认 ignore，release 会沿父链传播，见 _hint_node_tools）
+            self._on_click(self)
         super().mouseReleaseEvent(event)
 
 
