@@ -2805,7 +2805,9 @@ def main():
     assert _browse is not None and _browse.text() == "", "浏览按钮应为图标按钮"
     assert _browse.maximumWidth() == 22
 
-    # 选完工程路径 → 配置下拉自动读外部工程目录（不是当前 $HIP）
+    # 工程路径值稳定后 → 配置下拉读外部工程目录（不是当前 $HIP）。2026-12
+    # 起不再挂在 textChanged 上逐键枚举（用户拍板的检测时机）：setText 后
+    # 下拉仍是空的，回车/失焦（editingFinished）才枚举
     _ext_dir = Path(tempfile.mkdtemp(prefix="houtools_ext_hip."))
     _ext_cfg = _ext_dir / "HouTools_cfg" / "Automation_json"
     _ext_cfg.mkdir(parents=True)
@@ -2817,6 +2819,8 @@ def main():
      ("Automation_last.{}.json".format(_ADM.config_hostname()))).write_text(
         json.dumps({"last_config": "Beta"}), encoding="utf-8")
     _hip_le.setText(str(_ext_dir / "shot_B.hip"))
+    assert _cfg_cb.count() == 0, "逐键不枚举：setText 后配置下拉应尚未刷新"
+    _hip_le.editingFinished.emit()
     assert [_cfg_cb.itemText(i) for i in range(_cfg_cb.count())] == ["Alpha", "Beta"]
     assert _cfg_cb.currentText() == "Beta", _cfg_cb.currentText()
     _cfg_cb.setCurrentText("Alpha")
@@ -2836,8 +2840,337 @@ def main():
     assert _ext_slot.findChild(QComboBox, "externalApp").currentText() == "H21"
     assert _ext_slot.findChild(QComboBox, "externalConfig").currentText() == "Alpha"
     _ext_slot.deleteLater()
+
+    # ── 跨应用执行字段级红框：规则 / 检测时机 / 去重 / 红框真的画出来 ──
+    # （2026-12 用户拍板：切到该类型即检测；回车/失焦/换选版本/浏览选完
+    # 立即，焦点留在框里停手 600ms 兜底；装载后/切回面板/设置窗口保存后
+    # 强制重测；值没变不重测；工程路径不再逐键访问磁盘）
+    # 版本表打桩成确定内容——不依赖本机装没装 Houdini、装在哪个盘。新面板
+    # 的数据目录也打桩隔离：它的防抖落盘若写进 %TEMP% 的共享配置，会让
+    # 上面 win 挂起的 flush 撞 rev 冲突 → 无 dialogs 打桩的真模态挂死
+    import weakref as _fv_weakref
+    from PySide6.QtCore import Qt as _fv_qt
+    from unittest.mock import patch as _fv_patch
+    from houtools.automation import styles as _fv_styles
+    from houtools.automation import window as _fv_aw
+    from houtools.ui import theme as _fv_theme
+    _fv_exe = _ext_dir / "houdinifx.exe"
+    _fv_exe.write_text("", encoding="utf-8")
+    _fv_apps = [{"id": "DEAD", "exe": str(_ext_dir / "nope.exe")},
+                {"id": "GOOD", "exe": str(_fv_exe)}]
+    _fv_hip = _ext_dir / "shot_B.hip"      # round-trip 段故意没建这个文件
+    _fv_real_isfile = os.path.isfile
+    _fv_stats = []
+
+    def _fv_isfile_spy(path):
+        _fv_stats.append(os.path.basename(str(path)))
+        return _fv_real_isfile(path)
+
+    def _fv_edge(widget):
+        return widget.grab().toImage().pixelColor(
+            0, widget.height() // 2).name().upper()
+
+    _is_red = lambda w: w.property("htInvalid") is True  # noqa: E731
+    _fv_err = _fv_theme.color("ERROR").upper()
+    _fv_line = _fv_theme.color("LINE").upper()
+    _fv_info = _fv_theme.color("INFO").upper()
+    _fv_data = Path(tempfile.mkdtemp(prefix="houtools_ext_data."))
+    _fv_proj = Path(tempfile.mkdtemp(prefix="houtools_ext_nocfg."))
+    win._dirty_timer.stop()   # win 自己挂起的 flush 不在本段派发（见上）
+    try:
+        with _fv_patch.object(dm.AutomationDataManager, "_hip_base",
+                              return_value=str(_fv_data)), \
+                _fv_patch.object(_ext_mod, "discover_apps",
+                                 return_value=_fv_apps), \
+                _fv_patch.object(os.path, "isfile", side_effect=_fv_isfile_spy):
+            _fv_win = AutomationWindow()   # 槽在打桩期内创建：版本下拉 = 打桩表
+            _fv_win._dirty_timer.stop()
+            _fv_win.setAttribute(_fv_qt.WA_DontShowOnScreen, True)
+            _fv_win.show()
+            app.processEvents()
+            _fv_slot = _fv_win._slot_widgets[0]
+            _fv_combo = _fv_slot.findChild(QComboBox, "taskType")
+            _fv_hip_le = _fv_slot.findChild(QLineEdit, "externalHipPath")
+            _fv_app_cb = _fv_slot.findChild(QComboBox, "externalApp")
+            _fv_cfg_cb = _fv_slot.findChild(QComboBox, "externalConfig")
+            assert [_fv_app_cb.itemText(i) for i in range(_fv_app_cb.count())] \
+                == ["DEAD", "GOOD"]
+            _fv_base_tip = _fv_app_cb.toolTip()
+
+            # ① 用户切到跨应用执行 → 立即检测：默认选中的 DEAD exe 缺失即红，
+            #    悬停说明带版本、缺失路径与修复入口；空值不标红
+            _fv_combo.setCurrentIndex(4)
+            assert _is_red(_fv_app_cb), \
+                "首次打开该选项即检测：DEAD 的 exe 缺失应标红"
+            assert not _is_red(_fv_hip_le) and not _is_red(_fv_cfg_cb), \
+                "空值不标红"
+            _fv_tip = _fv_app_cb.toolTip()
+            assert "DEAD" in _fv_tip and "nope.exe" in _fv_tip \
+                and "HouTools Settings" in _fv_tip, _fv_tip
+            assert _fv_edge(_fv_app_cb) == _fv_err, "红框未按 ERROR token 绘制"
+
+            def _fv_rows_geom():
+                return tuple((w.y(), w.width(), w.height()) for w in
+                             (_fv_hip_le, _fv_app_cb, _fv_cfg_cb))
+
+            _fv_geom_red = _fv_rows_geom()
+
+            # ② 换选可用版本 → 立即摘红、还原原 tooltip；只 stat 了新 exe
+            _fv_stats.clear()
+            _fv_app_cb.setCurrentIndex(1)
+            _fv_app_cb.activated.emit(1)
+            assert not _is_red(_fv_app_cb) \
+                and _fv_app_cb.toolTip() == _fv_base_tip
+            assert _fv_edge(_fv_app_cb) == _fv_line
+            assert _fv_stats.count("houdinifx.exe") == 1, _fv_stats
+
+            # ⑪ 两行布局完整落在页内（2026-12 用户截图：第二行下沉 8px 被裁、
+            #    上下两行红框贴成一条线）：行距 4、第二行两个下拉等高对齐、
+            #    页高正好容纳两行；红框态与常态同几何；图标按钮 22×22 居中
+            _fv_p4 = _fv_hip_le.parentWidget()
+            _fv_r1, _fv_r2, _fv_rc = (_fv_hip_le.geometry(), _fv_app_cb.geometry(),
+                                      _fv_cfg_cb.geometry())
+            _fv_end1, _fv_end2 = _fv_r1.y() + _fv_r1.height(), _fv_r2.y() + _fv_r2.height()
+            assert _fv_rows_geom() == _fv_geom_red, "红框出现/消失不得改变控件尺寸"
+            assert _fv_r1.y() == 0 and _fv_r2.y() - _fv_end1 == 4, \
+                "两行行距应为 4：{}".format(_fv_rows_geom())
+            assert _fv_r1.height() == _fv_r2.height() == _fv_rc.height(), \
+                "三个控件应等高（样式表统一）"
+            assert (_fv_r2.y(), _fv_r2.height()) == (_fv_rc.y(), _fv_rc.height()), \
+                "第二行两个下拉应等高对齐"
+            assert _fv_p4.height() == _fv_end2 \
+                and _fv_end2 == _fv_r1.height() + 4 + _fv_r2.height(), \
+                "第二行必须完整落在页内（曾下沉 8px 被裁）：{}".format(_fv_rows_geom())
+            _fv_browse = _fv_slot.findChild(QPushButton, "externalBrowseBtn")
+            assert (_fv_browse.width(), _fv_browse.height()) == (22, 22), \
+                "图标按钮被 QPushButton 的 min-height 撑高了"
+            assert abs(_fv_browse.geometry().center().y() - _fv_r1.center().y()) <= 1, \
+                "图标按钮应在行中线上"
+            for _fv_name in ("flipbookOpenFolder", "slotJumpBtn"):
+                _fv_ib = _fv_slot.findChild(QPushButton, _fv_name)
+                assert _fv_ib is not None \
+                    and _fv_ib.minimumHeight() <= _fv_ib.maximumHeight() \
+                    and _fv_ib.minimumWidth() <= _fv_ib.maximumWidth(), \
+                    "{} 的最小尺寸超过最大尺寸（内联样式缺 min-height/min-width 归零）".format(_fv_name)
+
+            # ③ 值没变不重测：非强制（落盘后/tracker 通知/类型来回切）零
+            #    stat；强制点（装载后/切回面板/设置窗口保存版本表）才无条件重测
+            _fv_stats.clear()
+            _fv_win._settle_external_fields()
+            _fv_win._refresh_missing_states(force=False)
+            _fv_combo.setCurrentIndex(0)
+            _fv_combo.setCurrentIndex(4)      # 来回切类型：值没变
+            assert _fv_stats == [], _fv_stats
+            _fv_win._refresh_missing_states(force=True)
+            assert _fv_stats.count("houdinifx.exe") == 1, _fv_stats
+
+            # ④ 焦点还留在工程路径框里（不 emit editingFinished）→
+            #    _collect_data 读取前兜底：配置下拉枚举 + 工程文件缺失标红；
+            #    工程路径自身无效时配置文件不标（一个原因不两处红）
+            _fv_hip_le.setText(str(_fv_hip))  # shot_B.hip 不存在，工程有 Alpha/Beta
+            assert _fv_cfg_cb.count() == 0, "逐键不枚举"
+            assert _fv_win._collect_data()[0]["params"]["config_name"] == "Beta"
+            assert _is_red(_fv_hip_le) and not _is_red(_fv_cfg_cb)
+            assert "工程文件不存在" in _fv_hip_le.toolTip()
+            assert _fv_edge(_fv_hip_le) == _fv_err
+
+            # ⑤ 红框优先级高于聚焦蓝环：objectName+动态属性选择器的特异度盖过
+            #    qss.py 的窗口级 :focus 规则（离屏渲染取边框像素实证）
+            _fv_win._dirty_timer.stop()
+            _fv_win.activateWindow()
+            _fv_hip_le.setFocus(_fv_qt.OtherFocusReason)
+            for _ in range(3):
+                app.processEvents()
+            if QApplication.focusWidget() is _fv_hip_le:
+                assert _fv_edge(_fv_hip_le) == _fv_err, \
+                    "聚焦态下红框被 INFO 聚焦环盖住"
+            else:
+                print("  (focus-ring precedence check skipped: no focus widget)")
+
+            # ⑥ 外部把工程文件建好：内容没变的失焦不重测，强制点（切回面板）
+            #    才摘红
+            _fv_hip.write_text("", encoding="utf-8")
+            _fv_hip_le.editingFinished.emit()
+            assert _is_red(_fv_hip_le), "内容没变就不重测：红框沿用上次结果"
+            _fv_win._refresh_missing_states(force=True)
+            assert not _is_red(_fv_hip_le) and _fv_hip_le.toolTip() == ""
+
+            # ⑦ 工程有效但该工程下没有任何配置 → 配置文件下拉标红；配置后来
+            #    建好 → 强制点补一次枚举自愈（下拉非空时不重枚举——枚举可能
+            #    把选中项悄悄换成回落项）
+            _fv_hip2 = _fv_proj / "shot.hip"
+            _fv_hip2.write_text("", encoding="utf-8")
+            _fv_hip_le.setText(str(_fv_hip2))
+            _fv_hip_le.editingFinished.emit()
+            assert not _is_red(_fv_hip_le) and _is_red(_fv_cfg_cb)
+            assert "没有找到 Automation 配置" in _fv_cfg_cb.toolTip()
+            assert _fv_edge(_fv_cfg_cb) == _fv_err
+            _fv_cfg2 = _fv_proj / "HouTools_cfg" / "Automation_json"
+            _fv_cfg2.mkdir(parents=True)
+            (_fv_cfg2 / "Alpha.json").write_text(
+                json.dumps({"tasks": [], "rev": 1}), encoding="utf-8")
+            _fv_win._refresh_missing_states(force=True)
+            assert [_fv_cfg_cb.itemText(i) for i in range(_fv_cfg_cb.count())] \
+                == ["Alpha"]
+            assert not _is_red(_fv_cfg_cb) \
+                and "Automation_json" in _fv_cfg_cb.toolTip()
+
+            # ⑧ 版本已不在版本表里（任务 JSON 还存着该 id）：装载保留幽灵项，
+            #    稳定处理后标红并指明修复入口
+            _fv_ghost = _fv_win._create_slot_widget(1, {
+                "type": "EXTERNAL_RUN",
+                "params": {"hip_path": str(_fv_hip2), "app_id": "GHOST",
+                           "config_name": "Alpha"},
+                "enabled": True})
+            _fv_gcb = _fv_ghost.findChild(QComboBox, "externalApp")
+            assert _fv_gcb.currentText() == "GHOST"   # 回填：不悄悄丢数据
+            _fv_win._settle_external_slot(_fv_ghost, force=True)
+            assert _is_red(_fv_gcb) and "已不在版本表里" in _fv_gcb.toolTip()
+            _fv_ghost.deleteLater()
+
+            # ⑨ 别的类型里隐藏的 page4 控件不评估：非跨应用槽收集零 stat
+            _fv_combo.setCurrentIndex(0)
+            _fv_stats.clear()
+            _fv_win._collect_data()
+            assert _fv_stats == [], _fv_stats
+
+            # ⑩ 设置窗口保存版本表后的推送：存活面板强制重测，坏面板不向外抛
+            class _FvPanel:
+                def __init__(self):
+                    self.forces = []
+
+                def window(self):
+                    return self
+
+                def _refresh_missing_states(self, force=True):
+                    self.forces.append(force)
+
+            class _FvBadPanel:
+                def window(self):
+                    return self
+
+                def _refresh_missing_states(self, force=True):
+                    raise RuntimeError("boom")
+
+            _fv_fake, _fv_bad = _FvPanel(), _FvBadPanel()
+            _fv_refs = [_fv_weakref.ref(_fv_fake), _fv_weakref.ref(_fv_bad)]
+            _fv_aw._PANEL_REFS.extend(_fv_refs)
+            try:
+                _fv_aw.refresh_path_states()
+                assert _fv_fake.forces == [True], _fv_fake.forces
+            finally:
+                for _r in _fv_refs:
+                    if _r in _fv_aw._PANEL_REFS:
+                        _fv_aw._PANEL_REFS.remove(_r)
+            _fv_win._dirty_timer.stop()
+            _fv_win._dirty_pending = False
+            _fv_win.hide()
+            _fv_win.deleteLater()
+
+        # 接线守卫：三个输入控件的红框选择器齐全（片段由
+        # qss.field_invalid_qss 生成，ERROR token，主题切换跟随）
+        assert _fv_styles.STYLE_SHEET.count('[htInvalid="true"]') == 4, \
+            _fv_styles.STYLE_SHEET.count('[htInvalid="true"]')
+        for _sel in ("#externalHipPath", "#externalApp", "#externalConfig",
+                     "QLabel#openDWHint"):
+            assert _sel + '[htInvalid="true"]' in _fv_styles.STYLE_SHEET, _sel
+        _fv_win_src = (ROOT / "python3.13libs/houtools/automation/window.py").read_text(
+            encoding="utf-8")
+        assert "ext_hip_le.textChanged.connect" not in _fv_win_src \
+            and "_ext_hip.textChanged.connect" not in _fv_win_src, \
+            "工程路径不得逐键触发磁盘访问（检测/枚举只走值稳定点）"
+        assert "editingFinished.connect(_on_ext_settled)" in _fv_win_src
+        assert "ext_app_combo.activated.connect(_on_ext_settled)" in _fv_win_src
+        # 布局守卫：输入类控件不得钉小于样式表最小高度的高度（qss.py 的
+        # min-height 28px + 内边距 + 边框 = 38px；setFixedHeight(22) 只压最大
+        # 值，min > max 时布局按 22 居中再被 38 撑回 → 第二行下沉被裁）
+        assert "setFixedHeight(22)" not in _fv_win_src, \
+            "输入类控件的固定高度与样式表 min-height 冲突（见 ⑪）"
+        assert "p4_layout.setSpacing(4)" in _fv_win_src
+        assert "min-height: 0px; min-width: 0px;" in _fv_aw._SLOT_ICON_BTN_STYLE
+    finally:
+        shutil.rmtree(_fv_data, ignore_errors=True)
+        shutil.rmtree(_fv_proj, ignore_errors=True)
+    print("EXTERNAL_RUN field validation OK")
     shutil.rmtree(_ext_dir, ignore_errors=True)
     print("EXTERNAL_RUN window slot round-trip OK")
+
+    # ── 「打开DW」软件路径检测（2026-12 用户追加）：路径不存在时该页的
+    # 提示标签红框红字。路径在应用级配置里、面板改不了——所以只有「切到
+    # 本类型」一个立即时机，其余（装载后 / showEvent / 设置窗口保存）都是
+    # 强制点；去重同跨应用字段（值没变不重测）
+    from PySide6.QtWidgets import QLabel as _dwQLabel
+    from houtools.automation import app_settings as _dw_aps
+    _dw_dir = Path(tempfile.mkdtemp(prefix="houtools_dwdetect."))
+    _dw_data = Path(tempfile.mkdtemp(prefix="houtools_dwdata."))
+    _dw_ok, _dw_dead = _dw_dir / "dw.exe", _dw_dir / "nope.exe"
+    _dw_ok.write_text("", encoding="utf-8")
+    try:
+        # 改路径走 as 拿到的 mock：patch.object() 返回的 _patch 对象上设
+        # return_value 只落在 _patch 自己身上、到不了替身（Python 3.13 实测）
+        with patch.object(dm.AutomationDataManager, "_hip_base",
+                          return_value=str(_dw_data)), \
+                patch.object(dm.AutomationDataManager, "load_dw_exe_path",
+                             return_value=str(_dw_dead)) as _dw_ld:
+            _dw_win = _fv_aw.create_panel_widget()   # 登记进 _PANEL_REFS
+            _dw_win._dirty_timer.stop()
+            _dw_win.setAttribute(_fv_qt.WA_DontShowOnScreen, True)
+            _dw_win.show()
+            app.processEvents()
+            _dw_slot = _dw_win._slot_widgets[0]
+            _dw_slot.findChild(QComboBox, "taskType").setCurrentIndex(3)
+            # 切类型会 _mark_dirty 重新武装 600ms 防抖——必须在打桩期内
+            # 再停，否则计时器在 patch 退出后才触发、落盘写进共享配置目录
+            _dw_win._dirty_timer.stop()
+            app.processEvents()
+            _dw_hint = _dw_slot.findChild(_dwQLabel, "openDWHint")
+            assert _dw_hint is not None and _dw_hint.text() == "启动 Deadline Worker"
+            assert _is_red(_dw_hint), "切到打开DW 即检测：软件路径缺失应标红"
+            assert str(_dw_dead) in _dw_hint.toolTip() \
+                and "HouTools Settings" in _dw_hint.toolTip() \
+                and "内置默认路径" not in _dw_hint.toolTip(), _dw_hint.toolTip()
+            assert _fv_edge(_dw_hint) == _fv_err, \
+                "打开DW 提示标签红框未按 ERROR token 绘制"
+            # 红字走 ERROR_TEXT token（styles.py 的 ID 选择器，不用内联样式）
+            _dw_rule = _fv_styles.STYLE_SHEET.split(
+                'QLabel#openDWHint[htInvalid="true"]', 1)[1][:160]
+            assert "color: {};".format(_fv_theme.color("ERROR_TEXT")) \
+                in _dw_rule, _dw_rule
+            # 未配置时的内置默认路径 → 提示特别说明（引擎报错同款口径）。
+            # 默认值打桩成临时缺失路径：不依赖本机有没有把 Deadline 装在
+            # 出厂位置
+            with patch.object(_dw_aps, "DW_EXE_PATH_DEFAULT", str(_dw_dead)):
+                _dw_ld.return_value = _dw_aps.DW_EXE_PATH_DEFAULT
+                _dw_win._refresh_missing_states(force=True)
+                assert _is_red(_dw_hint) \
+                    and "内置默认路径" in _dw_hint.toolTip(), _dw_hint.toolTip()
+            # 路径修好（设置窗口保存后的推送）→ 摘红、还原原 tooltip
+            # 面板的调用路径（类属性）确实落在这枚替身上，改它才改得到取值
+            assert dm.AutomationDataManager.load_dw_exe_path is _dw_ld
+            _dw_ld.return_value = str(_dw_ok)
+            assert dm.AutomationDataManager.load_dw_exe_path() == str(_dw_ok)
+            _fv_aw.refresh_path_states()
+            assert not _is_red(_dw_hint) \
+                and _dw_hint.toolTip().startswith("软件路径在配置文件中设置"), \
+                _dw_hint.toolTip()
+            # 推送是强制的：软件又被删掉 → 不用重开面板就现红
+            _dw_ld.return_value = str(_dw_dead)
+            _fv_aw.refresh_path_states()
+            assert _is_red(_dw_hint), "设置保存后的推送应覆盖打开DW 槽"
+            _dw_win._dirty_pending = False
+            _dw_win.hide()
+            _dw_win.deleteLater()
+            _fv_aw._PANEL_REFS.clear()
+        # 保存路径同源：引擎与面板同一取值函数 + 同一个 isfile
+        _ee_dw = (ROOT / "python3.13libs/houtools/automation/execution_engine.py"
+                  ).read_text(encoding="utf-8")
+        assert "AutomationDataManager.load_dw_exe_path()" in _ee_dw \
+            and 'if not os.path.isfile(exe_path):' in _ee_dw, \
+            "引擎 DW 判定变了：面板 _settle_dw_slot 要跟着同源"
+    finally:
+        shutil.rmtree(_dw_dir, ignore_errors=True)
+        shutil.rmtree(_dw_data, ignore_errors=True)
+    print("open-DW path detection OK")
 
     # 回归：Flipbook 参数在 stacked 之外,收集必须仍取到编辑值
     combo.setCurrentIndex(1)
@@ -8781,6 +9114,161 @@ def main():
         else:
             _apps_file.write_bytes(_apps_before)
 
+    # ── 设置页 Automation 的路径检测（2026-12 用户拍板：红框表示错误）──
+    # DW 输入框 / 版本表格里的 exe 不存在 → 红框（表格单元格由委托自绘）；
+    # id/exe 缺一、id 重复 → 出错格红框（且照旧阻止保存）。时机同面板：
+    # 输入框回车/失焦、表格编辑提交才评估，切到本页 / 窗口重新可见 /
+    # 保存后强制；值没变不重测。独立实例 + 配置文件快照还原，不动
+    # _set_win 的后续流程
+    from PySide6.QtCore import Qt as _sv_qt
+    from PySide6.QtWidgets import QTableWidgetItem as _svItem
+    from houtools.ui.components import InvalidCellDelegate as _svDelegate
+    _sv_role = _svDelegate.INVALID_ROLE
+    _sv_err = _fv_theme.color("ERROR").upper()
+    _sv_dir = Path(tempfile.mkdtemp(prefix="houtools_setval."))
+    _sv_ok, _sv_dead, _sv_dw = (_sv_dir / "ok.exe", _sv_dir / "dead.exe",
+                                _sv_dir / "dw.exe")
+    for _p in (_sv_ok, _sv_dw):
+        _p.write_text("", encoding="utf-8")
+    _sv_before = _apps_file.read_bytes() if _apps_file.exists() else None
+    _sv_win = None
+    try:
+        _sv_win = _hts._HouToolsSettingsDialog()
+        _sv_win.setAttribute(_sv_qt.WA_DontShowOnScreen, True)
+        _sv_win.cats.setCurrentRow(2)      # 切到 Automation 页 = 强制检测
+        _sv_win.show()
+        app.processEvents()
+        _sv_le = _sv_win._dw_path_le
+        _sv_tab = _sv_win._apps_table
+        assert isinstance(_sv_tab.itemDelegate(), _svDelegate), \
+            "版本表格应挂自绘红框的委托"
+
+        def _sv_edge(widget, x=1):
+            return widget.grab().toImage().pixelColor(
+                x, widget.height() // 2).name().upper()
+
+        def _sv_marks():
+            return [tuple(bool(_sv_tab.item(r, c).data(_sv_role))
+                          if _sv_tab.item(r, c) else False for c in (0, 1))
+                    for r in range(_sv_tab.rowCount())]
+
+        def _sv_cell_px(row, col, dx=0):
+            _r = _sv_tab.visualItemRect(_sv_tab.item(row, col))
+            _img = _sv_tab.viewport().grab().toImage()
+            return _img.pixelColor(_r.left() + dx,
+                                   _r.center().y()).name().upper()
+
+        # ① DW 输入框：回车/失焦才评估（逐键不评估）→ 红框真的画出来
+        _sv_le.setText(str(_sv_ok))
+        _sv_le.editingFinished.emit()
+        assert _sv_le.property("htInvalid") is not True
+        _sv_le.setText(str(_sv_dead))
+        assert _sv_le.property("htInvalid") is not True, "DW 输入框不得逐键评估"
+        _sv_le.editingFinished.emit()
+        assert _sv_le.property("htInvalid") is True \
+            and "不存在" in _sv_le.toolTip(), _sv_le.toolTip()
+        assert _sv_edge(_sv_le) == _sv_err, \
+            "DW 输入框红框未按 ERROR token 绘制"
+        _sv_le.setText(str(_sv_dw))
+        _sv_le.editingFinished.emit()
+        assert _sv_le.property("htInvalid") is not True \
+            and _sv_le.toolTip() == ""
+        assert _sv_edge(_sv_le) != _sv_err
+
+        # ② 表格逐格评估：exe 缺失 / exe 空 / id 空 / id 重复 / 空行不算错
+        while _sv_tab.rowCount():
+            _sv_tab.removeRow(0)
+        _sv_rows = [("A", str(_sv_ok)), ("B", str(_sv_dead)), ("C", ""),
+                    ("", str(_sv_ok)), ("A", str(_sv_ok)), ("", "")]
+        for _r, (_i, _e) in enumerate(_sv_rows):
+            _sv_tab.insertRow(_r)
+            _sv_tab.setItem(_r, 0, _svItem(_i))
+            _sv_tab.setItem(_r, 1, _svItem(_e))
+        assert _sv_marks() == [(False, False), (False, True), (False, True),
+                               (True, False), (True, False), (False, False)], \
+            _sv_marks()
+        assert "不存在" in _sv_tab.item(1, 1).data(_sv_qt.ToolTipRole)
+        assert "不能为空" in _sv_tab.item(2, 1).data(_sv_qt.ToolTipRole)
+        assert "不能为空" in _sv_tab.item(3, 0).data(_sv_qt.ToolTipRole)
+        assert "重复" in _sv_tab.item(4, 0).data(_sv_qt.ToolTipRole)
+        assert _sv_tab.item(0, 1).data(_sv_qt.ToolTipRole) is None
+        app.processEvents()
+        # ③ 委托自绘：出错格最内侧两列像素是 ERROR，正常格不是
+        assert _sv_cell_px(1, 1, 0) == _sv_err \
+            and _sv_cell_px(1, 1, 1) == _sv_err, "出错单元格没有红框"
+        assert _sv_cell_px(3, 0, 0) == _sv_err, "id 空的单元格没有红框"
+        assert _sv_cell_px(4, 0, 0) == _sv_err, "id 重复的单元格没有红框"
+        assert _sv_cell_px(0, 1, 0) != _sv_err \
+            and _sv_cell_px(0, 0, 0) != _sv_err, "正常单元格不应有红框"
+
+        # ④ 值没变不重测：改 id 不 stat exe；非强制评估零 stat；切到本页 /
+        #    窗口重新可见（强制）才无条件重测
+        _sv_real = os.path.isfile
+        _sv_hits = []
+
+        def _sv_spy(p):
+            _sv_hits.append(os.path.basename(str(p)))
+            return _sv_real(p)
+
+        with patch.object(os.path, "isfile", side_effect=_sv_spy):
+            _sv_hits.clear()
+            _sv_tab.item(0, 0).setText("Z")           # 提交 → itemChanged
+            assert _sv_hits == [], _sv_hits
+            _sv_tab.item(0, 1).setText(str(_sv_dw))   # 新值 → 检测一次
+            assert _sv_hits.count("dw.exe") == 1, _sv_hits
+            _sv_hits.clear()
+            _sv_win._validate_automation(force=False)
+            assert _sv_hits == [], _sv_hits
+            _sv_win._validate_automation(force=True)
+            # DW 输入框与表格 0 行的 exe 是同一个文件：强制点各测一次
+            assert _sv_hits.count("dw.exe") == 2, _sv_hits
+            # 文件外部被删：非强制沿用上次结果，切回本页（强制）现红
+            _sv_dw.unlink()
+            _sv_win._validate_automation(force=False)
+            assert not _sv_marks()[0][1], "值没变不重测"
+            _sv_win.cats.setCurrentRow(0)
+            _sv_win.cats.setCurrentRow(2)
+            assert _sv_marks()[0][1] and "不存在" in \
+                _sv_tab.item(0, 1).data(_sv_qt.ToolTipRole), _sv_marks()
+            # 窗口重新可见（停在本页）也是强制点
+            _sv_dw.write_text("", encoding="utf-8")
+            _sv_win._validate_automation(force=False)
+            assert _sv_marks()[0][1]
+            _sv_win.hide()
+            _sv_win.show()
+            app.processEvents()
+            assert not _sv_marks()[0][1], "窗口重新可见时应强制重测"
+
+        # ⑤ 保存：存在性错误只提示、照常保存；结构性错误照旧阻止（红框
+        #    已标在出错格上）
+        while _sv_tab.rowCount():
+            _sv_tab.removeRow(0)
+        for _r, (_i, _e) in enumerate([("SvOk", str(_sv_ok)),
+                                       ("SvDead", str(_sv_dead))]):
+            _sv_tab.insertRow(_r)
+            _sv_tab.setItem(_r, 0, _svItem(_i))
+            _sv_tab.setItem(_r, 1, _svItem(_e))
+        _sv_le.setText(str(_sv_dead))
+        _sv_le.editingFinished.emit()
+        _sv_ok_flag, _sv_msg = _sv_win._automation_apply()
+        assert _sv_ok_flag is True and "2 处路径不存在" in _sv_msg, _sv_msg
+        assert {"SvOk", "SvDead"} <= set(_xr_set.app_ids()), _xr_set.app_ids()
+        _sv_tab.item(1, 0).setText("SvOk")            # 重复 id → 阻止保存
+        _sv_ok_flag, _sv_msg = _sv_win._automation_apply()
+        assert _sv_ok_flag is False and "重复" in _sv_msg, _sv_msg
+        assert _sv_marks() == [(False, False), (True, True)], _sv_marks()
+        assert _sv_win.automation_error_count() == 3   # DW + 重复 id + exe
+    finally:
+        if _sv_win is not None:
+            _sv_win.close()   # closeEvent → _discard_staging（重置后销毁）
+            _sv_win.deleteLater()
+        if _sv_before is None:
+            _apps_file.unlink(missing_ok=True)
+        else:
+            _apps_file.write_bytes(_sv_before)
+        shutil.rmtree(_sv_dir, ignore_errors=True)
+    print("settings Automation path validation OK")
+
     # 外观页（暂存模型）：下拉/色块/恢复默认只改候选；「保存」才提交
     # 生效并落盘；「重置」回退本页候选；取名/删除主题仍立即执行
     from houtools.ui import appearance as _ap_mod
@@ -10802,6 +11290,56 @@ def main():
     _env_keys = {k for entry in _pkg["env"] for k in entry}
     assert not ({"HOUTOOLS_H21_EXE", "HOUTOOLS_H22_EXE"} & _env_keys)
     assert "Automation_Config.json" in _win_src
+
+    # 版本可用性判定（面板红框与执行前自检同一份查表）：四态；与
+    # resolve_exe 同源（返回非 None ⟺ 状态 OK）；apps 传入免读盘
+    from unittest.mock import patch as _ca_patch
+    _ca_dir = Path(tempfile.mkdtemp(prefix="houtools_checkapp."))
+    (_ca_dir / "ok.exe").write_text("", encoding="utf-8")
+    _ca_tab = [{"id": "OK", "exe": str(_ca_dir / "ok.exe")},
+               {"id": "DEAD", "exe": str(_ca_dir / "nope.exe")}]
+    assert _xr.check_app("", _ca_tab) == (_xr.APP_NO_SELECTION, "")
+    assert _xr.check_app("OK", _ca_tab) == (_xr.APP_OK, str(_ca_dir / "ok.exe"))
+    assert _xr.check_app("DEAD", _ca_tab) == (
+        _xr.APP_MISSING_EXE, str(_ca_dir / "nope.exe"))
+    assert _xr.check_app("GHOST", _ca_tab) == (_xr.APP_UNKNOWN_ID, "")
+    assert _xr.app_exe_path("GHOST", _ca_tab) == ""
+    assert _xr.app_exe_path("DEAD", _ca_tab) == str(_ca_dir / "nope.exe")
+    with _ca_patch.object(_xr, "discover_apps", return_value=_ca_tab):
+        for _ca_id in ("", "OK", "DEAD", "GHOST"):
+            assert (_xr.resolve_exe(_ca_id) is not None) \
+                == (_xr.check_app(_ca_id)[0] == _xr.APP_OK), _ca_id
+        assert _xr.resolve_exe("OK") == str(_ca_dir / "ok.exe")
+        assert _xr.resolve_exe("DEAD") is None \
+            and _xr.resolve_exe("GHOST") is None
+    # 旧包清单 env 兜底同样同源
+    with _ca_patch.object(_xr, "discover_apps", return_value=[]), \
+            _ca_patch.dict(os.environ,
+                           {"HOUTOOLS_H21_EXE": str(_ca_dir / "ok.exe")}):
+        assert _xr.check_app("H21")[0] == _xr.APP_OK
+        assert _xr.resolve_exe("H21") == os.path.normpath(
+            str(_ca_dir / "ok.exe"))
+    shutil.rmtree(_ca_dir, ignore_errors=True)
+    # 设置窗口保存 Automation 页后 → 通知存活面板重测路径类字段的红框
+    # （跨应用执行三字段 + 打开DW 提示标签）
+    _hts_src = (ROOT / "python3.13libs/houtools/tools/houtools_settings.py"
+                ).read_text(encoding="utf-8")
+    assert "refresh_path_states()" in _hts_src, \
+        "设置窗口保存 Automation 页后必须通知面板重测路径字段"
+    # 设置页自身的路径检测接线：输入框 editingFinished / 表格 itemChanged /
+    # 自绘红框委托；不得挂 textChanged 逐键评估
+    assert "editingFinished.connect(self._on_dw_path_settled)" in _hts_src
+    assert "itemChanged.connect(self._on_apps_item_changed)" in _hts_src
+    assert "setItemDelegate(InvalidCellDelegate(" in _hts_src
+    assert "textChanged.connect" not in _hts_src, \
+        "设置页不得逐键触发磁盘访问"
+    _qss_src = (ROOT / "python3.13libs/houtools/ui/qss.py").read_text(
+        encoding="utf-8")
+    assert "def field_invalid_qss(" in _qss_src
+    _cmp_src = (ROOT / "python3.13libs/houtools/ui/components.py").read_text(
+        encoding="utf-8")
+    assert "def set_field_invalid(" in _cmp_src \
+        and "class InvalidCellDelegate(" in _cmp_src
     shutil.rmtree(_root, ignore_errors=True)
     print("EXTERNAL_RUN pure logic OK")
 

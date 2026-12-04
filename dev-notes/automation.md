@@ -140,7 +140,37 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
 |---|---|---|---|
 | 工程路径 | QLineEdit + 22×22 文件夹图标按钮（复用 Flipbook `_folder_icon_cached()`） | **只用系统原生 `QFileDialog.getOpenFileName`**：旧实现先开 Houdini chooser、用户点关闭后又弹一次系统对话框（双重弹窗 bug，2026-11 反馈已修）；返回路径 normpath | ``hip_path``（绝对路径） |
 | Houdini 版本 | 只读下拉，**完全由配置文件驱动** | ``external_run.discover_apps()`` 读 ``{SETTINGS_DIR}/Automation_Config.json`` 的 ``apps`` 键（与 ``dw_exe_path`` 同文件，经 ``app_settings`` 的 JsonStore）；itemText=显示名、itemData=``app_id`` | ``app_id``（**不存路径**） |
-| 配置文件 | 只读下拉，选完工程路径自动刷新 | ``AutomationDataManager.list_configs_for_hip(hip_path)`` 扫外部工程 ``<dirname(hip)>/HouTools_cfg/Automation_json/*.json``；默认选中该工程按机器的「上次使用配置」标记，回落第一项 | ``config_name``（无后缀 basename） |
+| 配置文件 | 只读下拉，工程路径**值稳定时**刷新（见下节「字段级红框与检测时机」） | ``AutomationDataManager.list_configs_for_hip(hip_path)`` 扫外部工程 ``<dirname(hip)>/HouTools_cfg/Automation_json/*.json``；默认选中该工程按机器的「上次使用配置」标记，回落第一项 | ``config_name``（无后缀 basename） |
+
+三个字段（以及「打开DW」任务的软件路径）都有存在性检测与红框提示，
+机制与检测时机见下节「字段级红框与检测时机」。
+
+- **两行布局的高度规则（2026-12 用户截图修复）**：行距 4px，三个控件
+  高度不钉、由样式表统一（``qss.py`` 输入类 ``min-height: 28px`` + 内边距
+  ``4px`` + 边框 ``1px`` = 38px）。旧设计的「行距 0 + 控件
+  ``setFixedHeight(22)``」（2026-11 按用户「空白太多」反馈定的紧凑两行）在
+  品牌统一提交给输入类加 ``min-height`` 之后就失效了：样式表的 ``min-height``
+  是**控件级最小尺寸**，把最小高度抬回 38，而 ``setFixedHeight(22)`` 只把
+  最大高度压到 22——布局按 38px 的尺寸提示排行高、摆放时却把控件压到最大
+  值 22 并在行内垂直居中（下沉 8px）、最后控件又被自己的最小高度撑回 38：
+  两行整体下移，第二行底部被页边界裁掉 8px；叠加行距 0，上下两行的红框
+  贴成一条线（用户反馈「边框重叠、下面没显示完」）。**规则：不要对输入类
+  / 按钮控件 ``setFixedHeight`` / ``setFixedSize`` 钉小于样式表最小高度的
+  值**；要紧凑就给该控件写专门的 QSS（``min-height: 0`` + 更小内边距），
+  别在 Python 侧压高度。``QStackedWidget`` 的尺寸提示取各页最大——第 4 页
+  两行的高度是**所有槽**的高度来源（单行槽因此也是 92px），改行距等于改
+  全部槽高。
+- **22×22 图标按钮同理**：``qss.py`` 给 ``QPushButton`` 的 ``min-height:
+  28px`` 会越过 ``setFixedSize(22, 22)``（按钮实际 22×28、在行内比相邻
+  输入框中线低 3px，Flipbook 与跨应用执行两处文件夹按钮 + 跳转按钮同款）。
+  三枚按钮共用 ``_SLOT_ICON_BTN_STYLE``，内联样式显式 ``min-height: 0px;
+  min-width: 0px;`` 才让固定尺寸成立。
+- smoke ⑪：行距 4 / 第二行两个下拉等高对齐 / 页高正好容纳两行 / 红框态
+  与常态同几何 / 图标按钮 22×22 且在行中线 / 三枚图标按钮 min ≤ max；源码
+  守卫 ``setFixedHeight(22)`` 不得回归。离屏探针注意：在**已显示**的面板上
+  动态改布局行距，纵向 ``Fixed`` 策略的槽不会按新尺寸提示重排（量到的
+  「裁切」是探针假象）——每个候选值各建一个全新面板再量。H21（PySide6
+  6.5.3）几何与 H22 逐项一致。
 
 - ``list_configs()`` 走 ``get_data_path()`` → ``hou.getenv("HIP")``，**只能列
   当前会话工程**；列外部工程必须走 ``list_configs_for_hip()``。两者共用
@@ -155,8 +185,202 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
 - 类型索引 0..4 硬编码同步点：``task_types`` 枚举/``to_dict``/``from_dict``、
   ``data_manager.deserialize_params``、``execution_engine.run`` 派发、
   ``window`` 的 combo/stacked/``_populate_slot_from_data``/``_collect_data``/
-  ``_write_log_header``、``smoke_test`` 的 count 断言。未知类型占位槽
+  ``_write_log_header``/``_EXTERNAL_RUN_IDX``（字段级红框只评估这个索引）、
+  ``smoke_test`` 的 count 断言。未知类型占位槽
   追加 combo 项 + ``stacked.addWidget`` 后索引自动对齐（现为 5）。
+
+### 字段级红框与检测时机（2026-12 用户拍板）
+
+路径类字段的**存在性检测 + 红框**覆盖两处界面：Automation 面板（跨应用
+执行的三个字段 + 「打开DW」的软件路径，2026-12 同日追加）与
+`HouTools Settings → Automation` 页（打开DW 软件路径输入框 + 跨应用执行
+版本表格的 exe 单元格，2026-12 用户要求）。红框画在出问题的那个控件上
+（ERROR token），三处共用同一组实现件（见下「共享红框件」）。与槽级
+「丢失」互不占用——槽级红框 + 丢失标签仍只表示按钮点击任务的节点断链。
+
+**跨应用执行的三个字段：**
+
+| 字段 | 标红条件 | 悬停说明 |
+|---|---|---|
+| 工程路径 | 非空且文件不存在 | 工程文件不存在 + 路径 |
+| Houdini 版本 | 登记的 exe 不存在，或该版本已不在版本表里 | 缺失的 exe 路径 / 版本名 + 修复入口（HouTools Settings → Automation 页 + 配置文件路径） |
+| 配置文件 | 工程路径有效，但该工程下没有任何 Automation 配置 | 配置目录路径 |
+
+- **判定与引擎同源**：``external_run.check_app(app_id, apps)`` 与
+  ``resolve_exe`` 共用 ``_find_app`` / ``_legacy_env_exe`` 查表——
+  ``resolve_exe`` 非空 ⟺ 状态 ``APP_OK``，执行时会报「未找到可执行文件」
+  的任务面板里一定标红；工程路径与引擎同用 ``os.path.isfile``（strip 后
+  的文本，不展开 ``$HIP`` 等变量——引擎也不展开）。空值不标红（待填不是
+  错误）；只提示、**不拦截 Start**（引擎对该任务报错并继续队列的既有
+  行为不变）。
+- **检测时机**（用户明确「不希望频繁检测」：不逐键、不定时、不监听文件、
+  不在悬停/绘制时检测）。面板侧唯一入口是
+  ``AutomationWindow._settle_external_slot``：
+
+  | 类别 | 触发 | 入口 |
+  |---|---|---|
+  | 立即 | 用户切到跨应用执行 | ``_on_type_changed``（装载期 ``_dirty_loading`` 不走，由装载后的强制评估覆盖） |
+  | 立即 | 工程路径回车 / 失焦 | ``ext_hip_le.editingFinished`` |
+  | 立即 | 换选版本 | ``ext_app_combo.activated``（只响应用户换选） |
+  | 立即 | 浏览选完 | ``_on_ext_browse`` → ``force=True, refresh_configs=True`` |
+  | 兜底 | 焦点留在输入框里停手 600ms | 防抖落盘前的 ``_collect_data`` → ``_settle_external_fields`` |
+  | 强制 | 装载后 / showEvent / 设置窗口保存 Automation 页 | ``_refresh_missing_states(force=True)`` / ``window.refresh_path_states()`` |
+
+- **配置文件下拉的枚举跟着同一组时机走**：原先挂在 ``textChanged`` 上
+  逐键枚举外部工程的配置目录（每敲一个字符一次 ``isdir`` + ``listdir``
+  + 读标记文件，路径指向连不上的网络位置时打字会卡），现在只在值稳定
+  点枚举。兜底点必须在 ``_collect_data`` **读之前**——``_start_execution``
+  会先清脏标记再直接 ``_collect_data``，只挂在 ``_flush_dirty_tasks`` 上
+  覆盖不到「输入后立刻点执行」。
+- **去重 = 值没变不重测**：槽上的 ``_ht_ext`` 字典缓存三样——已枚举的
+  工程路径文本、版本的判定键 ``(app_id, 登记的 exe)`` 与检测结果、
+  工程路径的检测结果。非强制点（失焦/换选/类型来回切/落盘后/tracker
+  通知）键没变就不 stat、沿用上次结果；``force=True``（装载后 /
+  showEvent / 设置保存）才无条件重测。每轮只读一次版本表
+  （``ext.discover_apps()``，各槽共用）。**检测不写盘**：自动保存仍是
+  停手 600ms，失焦只是把检测提前。
+- **枚举不悄悄改选择**：重新枚举可能把选中项换成回落项（选中的配置已
+  被删时），所以强制点只在下拉为空时补一次枚举（该工程的配置是后来才
+  建好的，切回面板要能自愈）；非空列表不重枚举。手工刷新入口 = 重选
+  工程（浏览按钮，选同一个文件也算——``force + refresh_configs``）。
+- **``editingFinished`` 的语义**：回车，或失焦且内容确实变过才发——内容
+  没变的失焦零检测。只连 ``editingFinished`` 不连 ``returnPressed``（任务
+  数量框同款约定：Enter 同时触发两者，双连是潜伏的双执行）。中途失焦
+  （打到一半切去资源管理器复制路径）时半截路径也会被检测一次、可能先
+  红，继续输入停手后自动恢复——只是视觉提示。
+- **QSS 特异度**：字段级选择器用 objectName + 动态属性，特异度高于
+  ``qss.py`` 里窗口级的 ``:hover`` / ``:focus`` 规则——聚焦蓝环、悬停描边
+  都压不住红框（smoke 离屏渲染取边框像素固化）。边框 2px + padding
+  ``3px 7px`` 与聚焦态几何一致，红框出现/消失时框内文字不位移。
+- **网络路径（用户拍板暂不处理）**：检测在主线程同步做。本地盘微秒级；
+  exe 或工程指向连不上的网络位置（掉线的共享盘）时 Windows 要等系统
+  超时，期间界面卡住。现有代码在同批路径上本就同步访问磁盘（装载时
+  枚举配置），不是新增的一类风险。要保护就得放后台线程（回调返回时槽
+  可能已删、热重载、红框晚一拍），用户认为麻烦，先不做。
+- **待实机验证**：Houdini 面板里「点空白让输入框失焦」是否触发
+  ``editingFinished``——面板 ``mousePressEvent`` 已是点空白清焦，但这条
+  路径没在 GUI 会话实测过。不触发的话退路是在点空白处理里补一句
+  ``QApplication.focusWidget().clearFocus()``。
+- 设置窗口保存 Automation 页后调 ``window.refresh_path_states()`` 强制
+  重测存活面板的路径类字段（跨应用三字段 + 「打开DW」槽；懒 import，全程
+  兜底，单个面板抛异常只记一行 debug 不外抛）；**下拉里的版本选项列表
+  仍在创建槽时读文件**，「重开面板后生效」的约定只对它成立。
+- smoke：判定函数四态 + 与 ``resolve_exe`` 同源（含旧 env 兜底）；窗口级
+  十条（首次打开即检测 / 换选摘红并还原 tooltip / 去重 / ``_collect_data``
+  兜底 / 红框像素为 ERROR 且聚焦态不被 INFO 盖住 / 外部修复后强制点摘红
+  / 无配置标红与自愈 / 幽灵版本 / 非跨应用槽零 stat / 设置推送）；源码
+  守卫 ``textChanged`` 上不得再挂 ``_refresh_ext_configs``。**测试里新建
+  的 Automation 面板必须打桩 ``_hip_base`` 隔离数据目录**：它的防抖落盘
+  若写进 %TEMP% 的共享配置，会让别的面板挂起的 flush 撞 rev 冲突 → 无
+  dialogs 打桩的真模态挂死。**切任务类型会 ``_mark_dirty`` 重新武装 600ms
+  防抖计时器**——创建后停一次不够，切换后要再停，否则计时器在打桩退出
+  后才触发、落盘写进共享配置目录。H21（Python 3.11 / PySide6 6.5.3）另
+  做过离屏探针（经真实 `python3.11libs` 入口壳加载）：跨应用三字段 +
+  打开DW 标签 + 设置页（表格委托 / 保存语义）共 30 项通过，两版行为一致
+  （`Qt.UserRole` 上的 tuple 备忘在 6.5.3 同样原样往返，去重成立）。
+
+#### 共享红框件（`ui/qss.py` / `ui/components.py`，2026-12）
+
+三处界面同一种「字段级红框」，实现下沉成共享件，面板与设置窗口不再各
+写一份、也不再在各自的样式模板里手敲 ``[htInvalid="true"]`` 选择器：
+
+- ``qss.field_invalid_qss(*object_names, tokens=None)``：按 objectName 拼
+  ``#id[htInvalid="true"] { border: 2px solid ERROR; padding: 3px 7px }``
+  片段，接在各自的样式表后面（面板 ``styles.build_style_sheet`` 传三个
+  跨应用控件，设置窗口 ``build_style_sheet`` 传 ``dwExePath``）。ID +
+  属性选择器的特异度高于 ``qss.py`` 窗口级的 ``:hover`` / ``:focus``，
+  所以聚焦蓝环、悬停描边都压不住红框；边框 2px + padding 与聚焦态同
+  几何，红框出现/消失时框内文字不位移。
+- ``components.set_field_invalid(widget, invalid, tooltip="")``：切换
+  ``htInvalid`` 动态属性 + unpolish/polish 重算样式（状态没变不动）；
+  tooltip 首次调用时记下控件原本的说明（``_ht_base_tip``），标红期间换成
+  原因、摘红还原——各处控件自己的悬停说明不用调用方再管。
+- ``components.InvalidCellDelegate``：表格单元格没有边框属性可设，由
+  ``QStyledItemDelegate.paint`` 在原绘制之后叠一圈 2px ERROR 描边（矩形
+  ``rect.adjusted(1, 1, -2, -2)``，线落在本格**最内侧的两列像素**上）；
+  标记走条目数据 ``INVALID_ROLE``（``UserRole + 1``），原因走
+  ``ToolTipRole``（视图自动显示）。
+- 用法约束：**objectName 必须唯一且稳定**（选择器按 id 命中；面板里
+  ``externalHipPath`` / ``externalApp`` / ``externalConfig`` / ``openDWHint``
+  各槽一份，面板样式表挂在共同的祖先上、按 id 后代命中）；红框片段一律
+  在窗口 ``build_style_sheet()`` 里按 token 生成，主题切换自然跟随、
+  token lint 不破；需要「正常态也占边框」的控件（``openDWHint`` 标签）
+  把 ``border: 2px solid transparent`` 写进自己的 ID 规则，保证红框出现/
+  消失不跳版。
+
+#### 「打开DW」的软件路径检测（面板，2026-12 用户追加）
+
+「打开DW」槽里没有可编辑的路径——软件路径是应用级配置
+（``AutomationDataManager.load_dw_exe_path()``，空值回退出厂默认
+``aps.DW_EXE_PATH_DEFAULT``），面板里改不了。所以红框不画输入框，画在
+该页的提示标签 ``QLabel#openDWHint`` 上（红框 + ``ERROR_TEXT`` 红字，
+文字仍是「启动 Deadline Worker」），悬停给出缺失路径与修复入口（
+「HouTools Settings → Automation」页 + 配置文件路径）：
+
+- **时机**（没有「用户改了值」这个触发，比跨应用字段少两类）：用户切到
+  本类型（``_on_type_changed`` → ``_on_dw_settled``，立即；装载期
+  ``_dirty_loading`` 不走，由装载后的强制评估覆盖）/ 装载后 / showEvent /
+  设置窗口保存 Automation 页后（``refresh_path_states``，强制）。类型
+  来回切不重测（值没变不重测，``slot._ht_dw = (路径, 是否存在)``）。
+  没有失焦检测与 600ms 兜底——该页没有可编辑控件。
+- **与引擎同源**：``_execute_open_dw`` 用同一个取值函数 + 同一个
+  ``os.path.isfile``，引擎报「DW 软件路径不存在」的任务面板里一定标红
+  （smoke 守卫引擎源码里的这两处，改引擎判定要同步 ``_settle_dw_slot``）。
+  是未配置时的内置默认路径时，悬停说明里带一句「（这是未配置时的内置
+  默认路径）」（引擎报错同款口径）。
+- **标签不能写内联样式**：``openDWHint`` 的颜色/边框由 ``styles.py`` 的
+  ID 选择器给（内联样式会盖住红框规则），正常态 ``2px solid transparent``
+  与红框同几何、文字左缘与其它页输入框对齐。
+- 入口 ``AutomationWindow._settle_dw_slot(slot, dw_path, force=False)``，
+  由 ``_refresh_missing_states`` 逐槽分发（``_slot_type_index`` == 3）；路径
+  每轮只读一次，各打开DW 槽共用。无头（smoke）可评估、不依赖 hou。
+
+#### 设置窗口 Automation 页的路径检测（2026-12 用户要求）
+
+设置页与面板同一套时机规则——不逐键、不定时、不监听文件、不悬停检测：
+
+| 类别 | 触发 | 入口 |
+|---|---|---|
+| 立即 | DW 输入框回车 / 失焦（内容没变不发） | ``_dw_path_le.editingFinished`` → ``_validate_dw_path`` |
+| 立即 | 表格单元格编辑提交（``itemChanged``）、增删行、浏览回填 | ``_validate_apps_table``（非强制：值没变不重测） |
+| 立即 | DW「浏览」选完 | ``_on_browse_dw`` → ``_validate_dw_path(force=True)`` |
+| 强制 | 切到 Automation 页 | ``_on_cat_changed`` → ``_validate_automation(force=True)`` |
+| 强制 | 窗口重新可见且停在本页（关闭=隐藏的单例） | ``showEvent`` → ``_validate_automation(force=True)`` |
+| 强制 | 保存成功后（回填后的 DW 实际生效值、外部装好/删掉的软件在此现形） | ``_automation_apply`` → ``_validate_automation(force=True)`` |
+| — | 「重置」/ 关闭丢弃暂存（``setText`` 不发 ``editingFinished``） | 显式 ``_validate_dw_path()``（非强制）；表格由 ``_load_apps_table`` 的 ``itemChanged`` 评估 |
+
+- **规则**：DW 路径 / exe **非空且文件不存在 → 红框**。空值不标红——DW
+  空值保存时回落出厂默认并回填显示，按回填后的实际值评估；表格空行保存
+  时跳过。结构性错误——id / exe 只填一半、id 重复——**红框标在出错的
+  格子上**（重复只标后出现的行，与 ``_apps_from_table`` 的报错口径一致），
+  且**照旧阻止保存**。
+- **存在性错误只提示、不阻止保存**（用户可能在软件还没装好的机器上先把
+  版本表填好）：保存成功后提示「Automation 页已保存（面板上的红框已
+  刷新；版本下拉的选项列表重开面板后生效）；N 处路径不存在，已标红
+  （不影响保存）」，N 取 ``automation_error_count()``（结构性错误在更早
+  的 ``_apps_from_table`` 处已拦下，到不了这一步，所以 N 只数得到存在性
+  错误）。
+- **去重**：DW 记 ``(文本, 是否存在)``（``_dw_check``）；表格的记录写在
+  exe 条目数据 ``_EXE_MEMO_ROLE``（``Qt.UserRole``）上——随条目走，行增删
+  不错位。改 id 不重测 exe、值没变不重测，``force`` 才无条件重测。
+- ``itemChanged`` **在编辑提交时发**（``setText`` / ``setItem`` 也发，按键
+  输入过程中不发）——所以不逐键。``_validate_apps_table`` 写标记本身会
+  再触发 ``itemChanged``：``blockSignals`` + 重入护栏（``_apps_validation_guard``）
+  双保险。
+- **暂存协议不变**：检测只动红框与 tooltip，不写盘；「保存才生效」闸门
+  照旧（``_automation_has_changes`` / ``_automation_apply`` / 重置）。
+- **测试**：校验测试另起独立实例并给 ``Automation_Config.json`` 做字节
+  快照（前一段设置窗口测试共用同一份临时配置）；离屏取像素时委托红框
+  落在单元格**最内侧两列**（``visualItemRect`` 的 ``left`` 与 ``left+1``），
+  采 ``left+2`` 取到的是格内底色。同类坑（输入类控件）：红框 2px 占
+  ``x=0、1``，**常态边框只有 1px、在 ``x=0``**——常态取 ``x=1`` 是框内
+  底色，H21 探针因此误报过一次。标签类（透明背景）别用单点采样判断
+  文字颜色（容易落在透明处），扫全图找目标色像素。
+- **patcher 用法坑（2026-12 smoke 实测，Python 3.13）**：
+  ``p = patch.object(Cls, "m", return_value=a)`` 之后 ``p.return_value = b``
+  改不到替身——``_patch`` 对象上设属性只落在它自己身上，替身永远返回 a。
+  要中途改返回值必须 ``with patch.object(...) as mock:`` 用 ``as`` 拿到的
+  mock 改；顺带断言 ``Cls.m is mock`` 确认调用路径确实落在替身上。
 
 ### 应用级配置（Automation_Config.json，2026-11-25 用户拍板 A+B）
 
@@ -233,8 +457,14 @@ smoke 有专门的「另一实例写 dw、本实例写 apps、dw 不被冲掉」
 - 表格样式只在 ``ui/qss.py::table_qss()`` 用 token 拼，设置窗口
   ``qss.dialog_qss(qss.table_qss())`` 追加，窗口模块不写裸 hex；
   新增控件仍由 ``tool_fonts.apply(self)`` 逐控件刷字体。
-- 保存/删除只改表格与文件，**不自动刷新已打开的 Automation 面板**
-  （下拉在创建槽时读文件），提示文案明确「重开或刷新面板后生效」。
+- 保存/删除只改表格与文件，**不自动刷新已打开的 Automation 面板下拉里
+  的版本选项列表**（下拉在创建槽时读文件）。保存成功后会调
+  ``window.refresh_path_states()`` 让存活面板**强制重测路径类字段的红框**
+  （跨应用执行三字段 + 「打开DW」槽；exe 缺失的现红 / 修好后摘红，不用
+  重开面板），提示文案相应改为「面板上的红框已刷新；版本下拉的选项列表
+  重开面板后生效」。保存后本页自身也强制重测一次，存在性红框折成「N 处
+  路径不存在，已标红（不影响保存）」附在提示里——机制见上「设置窗口
+  Automation 页的路径检测」。
 - 反馈沿用窗口共享的 ``_hint``（错误走 ERROR_TEXT）与 ``status`` toast；
   「恢复默认」走 ``dialogs.question`` 二次确认。
 - smoke：设置窗口实例化断言左分类三项 / stacked 三页联动 / Close

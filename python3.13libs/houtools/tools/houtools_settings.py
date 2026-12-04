@@ -17,7 +17,10 @@
   （打开DW 软件路径，输入框 + 浏览 + 保存）与 ``apps``（跨应用执行版本
   列表，QTableWidget 两列增删改）都在此可视化编辑；两者共用
   ``automation.app_settings`` 的 JsonStore，脏键合并 + 跨进程互斥，
-  两个保存入口不会互相覆盖；
+  两个保存入口不会互相覆盖。路径存在性检测与 Automation 面板同一套
+  规则（2026-12 用户拍板）：DW 输入框与表格里的 exe 不存在时红框
+  （表格单元格由 ``InvalidCellDelegate`` 自绘红框），只提示、不阻止
+  保存；id/exe 缺一、id 重复照旧阻止保存，红框标在出错的格子上；
 - 外观（见 ``_AppearancePage``）：主题下拉（内置「墨青橙」/「曜黑橙」
   + 用户命名主题 + 「自定义」草稿项）+ 分组色卡取色 + 右侧 Home 主页
   布局静态预览——全部走暂存候选，点「保存」才提交生效；「保存主题」
@@ -46,7 +49,9 @@ from houtools.core import constants
 from houtools.core.log import get_logger
 from houtools.dev import status
 from houtools.ui import appearance, fonts as tool_fonts, qss, theme
-from houtools.ui.components import apply_window_surface
+from houtools.ui.components import (
+    apply_window_surface, set_field_invalid, InvalidCellDelegate,
+)
 from houtools.ui.dialogs import localize_buttons, localize_color_dialog
 
 logger = get_logger("tools.houtools_settings")
@@ -83,8 +88,13 @@ QListWidget#settingsCats::item:selected {
 
 
 def build_style_sheet():
-    """重建设置窗口 QSS（appearance.refresh_windows 主题重刷回放入口）。"""
-    return qss.dialog_qss(qss.table_qss() + qss.render(_CATS_QSS))
+    """重建设置窗口 QSS（appearance.refresh_windows 主题重刷回放入口）。
+
+    末段是 Automation 页 DW 路径输入框的字段级红框片段（表格单元格的
+    红框由委托自绘，不走 QSS）。
+    """
+    return qss.dialog_qss(qss.table_qss() + qss.render(_CATS_QSS)
+                          + qss.field_invalid_qss("dwExePath"))
 
 
 def run():
@@ -136,7 +146,12 @@ class _HouToolsSettingsDialog(QWidget):
             self.resize(980, 600)
         self.setStyleSheet(build_style_sheet())
 
-        # ---- 左分类列表 + 右内容页（照 recipelib._SettingsDialog） ----
+        # Automation 页路径检测的簿记（建页前初始化：建页会触发评估）：
+        # DW 输入框检测结果 (文本, 是否存在)；表格评估的重入护栏
+        self._dw_check = None
+        self._apps_validation_guard = False
+
+        # ---- 左侧分类列表 + 右内容页（照 recipelib._SettingsDialog） ----
         self.cats = QListWidget()
         self.cats.setObjectName("settingsCats")
         self.cats.setMinimumWidth(120)
@@ -152,6 +167,8 @@ class _HouToolsSettingsDialog(QWidget):
         self._appearance_page = self._build_appearance_page()
         self.stack.addWidget(self._appearance_page)
         self.cats.currentRowChanged.connect(self.stack.setCurrentIndex)
+        # 切到 Automation 页 = 强制重测路径（软件可能在外部装好/删掉）
+        self.cats.currentRowChanged.connect(self._on_cat_changed)
 
         body = QHBoxLayout()
         body.setSpacing(12)
@@ -215,6 +232,14 @@ class _HouToolsSettingsDialog(QWidget):
         self._discard_staging()
         super().closeEvent(event)
 
+    def showEvent(self, event):
+        # 窗口是「关闭=隐藏」的单例：重新可见时重测路径（软件可能在外部
+        # 装好/删掉）。只在停着 Automation 页时做——别的页没有要检测的路径
+        super().showEvent(event)
+        stack = getattr(self, "stack", None)
+        if stack is not None and stack.currentIndex() == 2:
+            self._validate_automation(force=True)
+
     def _discard_staging(self):
         """三页暂存全部回退到上次保存的状态 + hint 复位。"""
         from houtools.core import hotkeys
@@ -223,7 +248,8 @@ class _HouToolsSettingsDialog(QWidget):
             editor.setKeySequence(QKeySequence(
                 hotkeys.hotkey_current_key(name)))
         self._dw_path_le.setText(aps.get_dw_exe_path())
-        self._load_apps_table()
+        self._load_apps_table()   # itemChanged → 表格重新评估
+        self._validate_dw_path()  # setText 不发 editingFinished，显式评估
         self._appearance_page.revert()
         self._hint.setText(
             "修改后点「保存」写入并生效；「重置」把当前页恢复为"
@@ -315,9 +341,10 @@ class _HouToolsSettingsDialog(QWidget):
         page, lay = self._new_page()
 
         lay.addWidget(self._hint_label(
-            "打开DW 软件路径与跨应用执行版本都保存在 {}；"
-            "改完点底部「保存」写入，重开或刷新 Automation 面板后生效；"
-            "「重置」恢复出厂版本列表。"
+            "打开DW 软件路径与跨应用执行版本都保存在 {}；路径不存在时对应"
+            "输入框 / 单元格显示红框（只提示，不阻止保存）。改完点底部"
+            "「保存」写入，Automation 面板上的红框即时刷新、版本下拉的"
+            "选项列表重开面板后生效；「重置」恢复出厂版本列表。"
             .format(aps.config_path()), selectable=True))
 
         # dw_exe_path：输入框 + 系统对话框浏览 + 保存（只走 QFileDialog，
@@ -332,6 +359,8 @@ class _HouToolsSettingsDialog(QWidget):
         dw_browse = QPushButton("浏览…")
         dw_browse.setObjectName("dwBrowseBtn")
         dw_browse.clicked.connect(self._on_browse_dw)
+        # 回车 / 失焦且内容变过 → 立即检测（不逐键：见 _validate_automation）
+        self._dw_path_le.editingFinished.connect(self._on_dw_path_settled)
         dw_row.addWidget(self._dw_path_le, 1)
         dw_row.addWidget(dw_browse)
         lay.addLayout(dw_row)
@@ -348,8 +377,13 @@ class _HouToolsSettingsDialog(QWidget):
         self._apps_table.setEditTriggers(
             QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
         self._apps_table.setMinimumHeight(150)
+        # 出错单元格的红框由委托自绘（标记在条目数据 INVALID_ROLE）
+        self._apps_table.setItemDelegate(InvalidCellDelegate(self._apps_table))
         lay.addWidget(self._apps_table, 1)
         self._load_apps_table()
+        # itemChanged = 编辑提交 / 增删 / 浏览回填（提交才发，不是逐键）
+        # → 重新评估。接在初次装载之后：装载期不评估，切到本页时统一强制测
+        self._apps_table.itemChanged.connect(self._on_apps_item_changed)
 
         apps_btns = QHBoxLayout()
         apps_btns.setSpacing(6)
@@ -505,7 +539,121 @@ class _HouToolsSettingsDialog(QWidget):
         if path:
             # 逐字保留（不 normpath）：面板/配置文件/用户书写三者一致
             self._dw_path_le.setText(path)
+            # setText 不发 editingFinished；浏览是显式动作，强制重测——
+            # 重选同一路径（文件是后来才装好的）也要能摘红
+            self._validate_dw_path(force=True)
             self._set_hint("已选择路径，点「保存」写入配置文件。")
+
+    # ── Automation 页的路径检测（2026-12 用户拍板：红框只提示）──────
+    #
+    # 与 Automation 面板同一套时机规则——不逐键、不定时、不监听文件：
+    #   立即  DW 输入框回车/失焦（editingFinished，内容没变不发）/
+    #         表格单元格编辑提交（itemChanged，提交才发）/ 增删 / 浏览
+    #   强制  切到本页 / 窗口重新可见（停在本页）/ 保存成功后
+    # 去重 = 值没变不重测：DW 记 (文本, 是否存在)，表格记在 exe 条目数据
+    # ``_EXE_MEMO_ROLE`` 上（随条目走，行增删不错位）；``force`` 才重测。
+    # 红框规则：DW 路径 / exe 非空且文件不存在；id/exe 只填一半、id 重复
+    # （后者照旧阻止保存，见 ``_apps_from_table``）。空值不标红。
+    # 检测在主线程同步做（连不上的网络路径会等系统超时——用户拍板暂不
+    # 做后台线程保护，同面板）。
+
+    _EXE_MEMO_ROLE = Qt.UserRole
+
+    def _on_dw_path_settled(self):
+        self._validate_dw_path()
+
+    def _on_apps_item_changed(self, _item=None):
+        self._validate_apps_table()
+
+    def _on_cat_changed(self, row):
+        if row == 2:
+            self._validate_automation(force=True)
+
+    def _validate_automation(self, force: bool = False):
+        """Automation 页两处路径检测的总入口（切页 / 重开 / 保存后调）。"""
+        self._validate_dw_path(force=force)
+        self._validate_apps_table(force=force)
+
+    def _validate_dw_path(self, force: bool = False):
+        """打开DW 软件路径输入框：非空且文件不存在 → 红框。
+
+        空值不标红——保存时空值会回落成出厂默认（``set_dw_exe_path``），
+        保存后输入框被回填成实际生效值，届时再按实际值评估。
+        """
+        text = self._dw_path_le.text().strip()
+        memo = self._dw_check
+        if force or memo is None or memo[0] != text:
+            memo = (text, bool(text) and os.path.isfile(text))
+            self._dw_check = memo
+        bad = bool(text) and not memo[1]
+        set_field_invalid(
+            self._dw_path_le, bad,
+            "软件文件不存在：\n{}".format(text) if bad else "")
+
+    def _validate_apps_table(self, force: bool = False):
+        """版本表格逐格评估：出错的格子标记给委托画红框 + 悬停说明。
+
+        写标记本身会再触发 ``itemChanged``——屏蔽信号 + 重入护栏双保险。
+        重复 id 只标后出现的行（与 ``_apps_from_table`` 报错口径一致）。
+        """
+        table = self._apps_table
+        if self._apps_validation_guard:
+            return
+        self._apps_validation_guard = True
+        was_blocked = table.blockSignals(True)
+        try:
+            seen = set()
+            for row in range(table.rowCount()):
+                id_item = table.item(row, 0)
+                exe_item = table.item(row, 1)
+                app_id = id_item.text().strip() if id_item else ""
+                exe = exe_item.text().strip() if exe_item else ""
+                if not app_id and not exe:
+                    self._mark_cell(id_item, "")   # 空行：保存时跳过，不算错
+                    self._mark_cell(exe_item, "")
+                    continue
+                id_error = ""
+                if not app_id:
+                    id_error = "版本标识不能为空（已填写可执行文件）"
+                elif app_id in seen:
+                    id_error = "版本标识重复：{}".format(app_id)
+                seen.add(app_id)
+                exe_error = ""
+                if not exe:
+                    exe_error = "可执行文件不能为空（已填写版本标识）"
+                else:
+                    memo = exe_item.data(self._EXE_MEMO_ROLE)
+                    if force or not isinstance(memo, tuple) or memo[0] != exe:
+                        memo = (exe, os.path.isfile(exe))
+                        exe_item.setData(self._EXE_MEMO_ROLE, memo)
+                    if not memo[1]:
+                        exe_error = "可执行文件不存在：\n{}".format(exe)
+                self._mark_cell(id_item, id_error)
+                self._mark_cell(exe_item, exe_error)
+        finally:
+            table.blockSignals(was_blocked)
+            self._apps_validation_guard = False
+        table.viewport().update()
+
+    @staticmethod
+    def _mark_cell(item, error: str):
+        """单元格标成出错 / 正常：委托据 ``INVALID_ROLE`` 画红框，
+        ``ToolTipRole`` 给原因（视图自动显示，正常时清空）。"""
+        if item is None:
+            return
+        item.setData(InvalidCellDelegate.INVALID_ROLE, bool(error))
+        item.setData(Qt.ToolTipRole, error or None)
+
+    def automation_error_count(self) -> int:
+        """Automation 页当前的红框数（保存后的提示摘要用）。"""
+        count = 1 if getattr(self._dw_path_le, "_ht_invalid", False) else 0
+        role = InvalidCellDelegate.INVALID_ROLE
+        for row in range(self._apps_table.rowCount()):
+            for col in (0, 1):
+                item = self._apps_table.item(row, col)
+                if item is not None and item.data(role):
+                    count += 1
+        return count
 
     # ── Automation 页协议（暂存 = 输入框/表格内容；保存才写盘）──
 
@@ -526,7 +674,21 @@ class _HouToolsSettingsDialog(QWidget):
             return False, "Automation 页保存失败：配置文件不可写"                           "（原因见控制台日志）。"
         # 空值会被统一层回落成出厂默认，回填让用户看到实际生效值
         self._dw_path_le.setText(aps.get_dw_exe_path())
-        return True, "Automation 页已保存（重开或刷新面板后生效）"
+        # 保存 = 显式动作：本页强制重测（回填后的 DW 实际生效值、外部
+        # 装好/删掉的软件都在这里现形），有红框就在提示里给出数量
+        self._validate_automation(force=True)
+        missing = self.automation_error_count()
+        note = ("；{} 处路径不存在，已标红（不影响保存）".format(missing)
+                if missing else "")
+        # DW 路径 / 版本表已落盘：让存活的 Automation 面板立即重测路径类
+        # 字段的红框（打开DW 提示标签 + 跨应用执行三字段；软件缺失的现红 /
+        # 修好后摘红，不用重开面板）。只刷新红框状态——下拉里的版本选项
+        # 列表仍在创建槽时读文件。懒 import：面板模块较重，设置窗口独立
+        # 使用时不必带上它
+        from houtools.automation import window as _auto_window
+        _auto_window.refresh_path_states()
+        return True, ("Automation 页已保存（面板上的红框已刷新；版本下拉的"
+                      "选项列表重开面板后生效）" + note)
 
     # ── 跨应用执行版本列表 ────────────────────────────────────
 
@@ -605,6 +767,8 @@ class _HouToolsSettingsDialog(QWidget):
             self._apps_table.insertRow(row)
             self._apps_table.setItem(row, 0, QTableWidgetItem(app["id"]))
             self._apps_table.setItem(row, 1, QTableWidgetItem(app["exe"]))
+        # 回填触发的 itemChanged 已评估表格；DW 输入框 setText 不发信号
+        self._validate_dw_path()
 
 
 # ---------------------------------------------------------------------------

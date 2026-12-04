@@ -37,6 +37,7 @@ from houtools.automation.data_manager import (
     AutomationDataManager,
     ConfigConflictError,
 )
+from houtools.automation import app_settings as aps
 from houtools.automation import path_tracker
 from houtools.automation import external_run as ext
 from houtools.automation.task_types import (
@@ -60,6 +61,7 @@ from houtools.dev import status
 from houtools.core.log import get_logger
 from houtools.ui import dialogs, qss, theme
 from houtools.ui import fonts as tool_fonts
+from houtools.ui.components import set_field_invalid
 from houtools.ui.icons import svg_icon
 from houtools.ui.networknav import (
     frame_node as _networknav_frame,
@@ -120,6 +122,17 @@ _SLOT_OP_BTN_STYLE = (
          line=theme.color("LINE"), hover=theme.color("INK_800"),
          pressed=theme.color("INK_900"))
 
+# 任务槽里的 22×22 图标按钮(文件夹 / 跳转)的内联样式。min-height / min-width
+# 必须显式归零:qss.py 给 QPushButton 的 ``min-height: 28px`` 是控件级最小
+# 高度,会越过 ``setFixedSize(22, 22)`` 把 minimumSize 抬到 28——min > max
+# 时最小值胜出,按钮实际是 22×28、在行内比相邻输入框的中线低 3px
+# (2026-12 离屏实测,与跨应用执行两行的裁切同一个根因)。
+_SLOT_ICON_BTN_STYLE = (
+    "QPushButton { border: none; padding: 0px; background: transparent;"
+    " min-height: 0px; min-width: 0px; }"
+    "QPushButton:hover { background: rgba(255,255,255,0.15); border-radius: 3px; }"
+)
+
 
 # ── Windows 文件名保留名(用于 _get_save_target_name 拒绝) ─────────
 # 含 ``CON`` / ``PRN`` / ``AUX`` / ``NUL`` / ``COM1-9`` / ``LPT1-9``,
@@ -129,6 +142,13 @@ _WINDOWS_RESERVED = frozenset({
     *(f"COM{i}" for i in range(1, 10)),
     *(f"LPT{i}" for i in range(1, 10)),
 })
+
+
+# 任务类型下拉里「打开DW」/「跨应用执行」的索引（与 ``_create_slot_widget``
+# 的 combo.addItems / stacked 页序同步）。字段级红框只评估这两种类型的槽：
+# 打开DW 检测应用级配置里的软件路径，跨应用执行检测三个字段
+_OPEN_DW_IDX = 3
+_EXTERNAL_RUN_IDX = 4
 
 
 def _sanitize_config_name(text) -> str | None:
@@ -391,7 +411,9 @@ def _combine_parm_path(node_path: str, parm_name: str) -> str:
 def _fill_external_configs(cfg_combo, hip_path: str, preferred: str = "") -> None:
     """按**外部工程**路径刷新配置文件下拉（纯读盘、不创建目录）。
 
-    选完工程路径即刷新；默认选中顺序 = 当前仍有效的选择 → 该工程自己的
+    工程路径的值稳定时刷新（回车/失焦/浏览选完/停手 600ms，见
+    ``AutomationWindow._settle_external_slot``——不挂在 textChanged 上
+    逐键枚举）。默认选中顺序 = 当前仍有效的选择 → 该工程自己的
     「上次使用配置」标记 → 字典序第一项。标记在 ``HouTools_cfg/`` 顶层，
     不会被 ``list_configs`` 枚举进下拉（与本机标记同一套防污染约定）。
 
@@ -500,6 +522,23 @@ def find_live_panel():
     """
     panels = _iter_live_panels()
     return panels[0] if panels else None
+
+
+def refresh_path_states() -> None:
+    """让存活面板强制重测路径类字段的红框（设置窗口保存 Automation 页后调用）。
+
+    DW 路径或版本表刚被改过：面板上因软件/exe 缺失标红的「打开DW」提示
+    标签与跨应用执行字段要立即摘红/现红，不用重开面板。只刷新红框状态——
+    下拉里的版本选项列表仍在创建槽时读文件，「重开面板后生效」的约定只
+    对它成立。全程兜底不向外抛。
+    """
+    for widget in _iter_live_panels():
+        try:
+            widget._refresh_missing_states(force=True)
+        except Exception as exc:
+            # 一行 debug、不带栈：houtools 日志器的 DEBUG 也进控制台，
+            # 带栈会把整段 traceback 刷给用户（尽力而为的兜底同款惯例）
+            logger.debug("Automation: 路径字段重测失败: %s", exc)
 
 
 def activate_existing():
@@ -1253,8 +1292,9 @@ class AutomationWindow(QWidget):
                 self._config_rev = AutomationDataManager.read_config_rev(
                     self._current_config_name)
             # 文本已对齐新路径 → 重评估丢失态（新路径有效则摘红）；
-            # 当前配置没被改写时 rev 基线不动
-            self._refresh_missing_states()
+            # 当前配置没被改写时 rev 基线不动。force=False：改名只关乎
+            # 按钮点击路径，跨应用字段按值去重
+            self._refresh_missing_states(force=False)
 
     def _detach_path_tracker(self) -> None:
         """destroyed 兜底：面板销毁时摘除 path_tracker 观察者。
@@ -1290,24 +1330,50 @@ class AutomationWindow(QWidget):
         slot.style().unpolish(slot)
         slot.style().polish(slot)
 
-    def _refresh_missing_states(self) -> None:
-        """逐槽解析 BUTTON_CLICK 的 node_path，同步丢失视觉态。
+    def _refresh_missing_states(self, force: bool = True) -> None:
+        """逐槽同步丢失视觉态：按钮点击的节点断链 + 跨应用执行的字段级红框。
 
-        解析是 ``hou.node`` O(任务数) 哈希查找（无扫描）；无头（smoke）
-        静默跳过。空路径不算丢失（空槽是待填状态，不是断链）；非按钮
-        类型不评估（Flipbook 输出路径是文件路径、Webhook 是 URL）。
-        时机：装载后/落盘后（与 reconcile 同点）+ tracker 改名/删除
+        按钮点击（槽级「丢失」）：解析是 ``hou.node`` O(任务数) 哈希查找
+        （无扫描）；无头（smoke）静默跳过。空路径不算丢失（空槽是待填
+        状态，不是断链）；非按钮类型不评估（Flipbook 输出路径是文件路径、
+        Webhook 是 URL）。时机：落盘后（与 reconcile 同点）+ tracker 改名
         通知后——用户输入无效路径时红色在停手 600ms（防抖）后出现，
         输入过程不闪红。
+
+        跨应用执行（字段级 ``htInvalid``）：走 ``_settle_external_slot``，
+        不依赖 hou、无头也可评估。打开DW（提示标签 ``openDWHint`` 红框）：
+        走 ``_settle_dw_slot``，同样无头可评估。``force`` 只作用于这两类
+        的磁盘重测——True = 无条件重测（装载后 / showEvent / 设置窗口保存
+        Automation 页后），False = 值没变不重测（落盘后、tracker 通知后）。
         """
         try:
             import hou
         except ImportError:
-            return
+            hou = None
+        apps = None  # 版本表一轮只读一次，各跨应用槽共用
+        dw_path = None  # DW 软件路径一轮只读一次（与版本表同文件，各读各的键）
         for slot in self._slot_widgets:
             if getattr(slot, "_raw_data", None) is not None:
-                self._set_slot_missing(slot, False)  # 未知类型槽不评估
+                if hou is not None:
+                    self._set_slot_missing(slot, False)  # 未知类型槽不评估
                 continue
+            slot_type = self._slot_type_index(slot)
+            if slot_type == _EXTERNAL_RUN_IDX:
+                if hou is not None:
+                    self._set_slot_missing(slot, False)
+                if apps is None:
+                    apps = ext.discover_apps()
+                self._settle_external_slot(slot, apps, force=force)
+                continue
+            if slot_type == _OPEN_DW_IDX:
+                if hou is not None:
+                    self._set_slot_missing(slot, False)
+                if dw_path is None:
+                    dw_path = AutomationDataManager.load_dw_exe_path()
+                self._settle_dw_slot(slot, dw_path, force=force)
+                continue
+            if hou is None:
+                continue  # 无头：按钮点击丢失态静默跳过
             combo = slot.findChild(QComboBox, "taskType")
             if combo is None or combo.currentIndex() != 0:  # 0=BUTTON_CLICK
                 self._set_slot_missing(slot, False)
@@ -1323,6 +1389,162 @@ class AutomationWindow(QWidget):
                 except Exception:
                     missing = False
             self._set_slot_missing(slot, missing)
+
+    @staticmethod
+    def _slot_type_index(slot: QWidget) -> int:
+        """槽当前的任务类型下拉索引；未知类型占位槽 / 没有下拉返回 -1。
+
+        字段级红框只认这个索引——别的类型里隐藏的参数页控件不碰。
+        """
+        if getattr(slot, "_raw_data", None) is not None:
+            return -1
+        combo = slot.findChild(QComboBox, "taskType")
+        return combo.currentIndex() if combo is not None else -1
+
+    def _is_external_slot(self, slot: QWidget) -> bool:
+        """槽当前是否为「跨应用执行」类型。"""
+        return self._slot_type_index(slot) == _EXTERNAL_RUN_IDX
+
+    def _settle_dw_slot(self, slot: QWidget, dw_path: str,
+                        force: bool = False) -> None:
+        """「打开DW」槽的软件路径检测：路径不存在时提示标签红框红字。
+
+        路径来自应用级配置（``AutomationDataManager.load_dw_exe_path``，
+        空值回退出厂默认），面板里改不了它——所以没有「用户改了值」这个
+        触发，时机只有：用户切到本类型（立即）/ 装载后 / showEvent /
+        设置窗口保存 Automation 页后（``refresh_path_states``，强制）。
+        判定与引擎 ``_execute_open_dw`` 同源：同一取值函数 + 同一个
+        ``os.path.isfile``，引擎报「DW 软件路径不存在」的任务面板里一定
+        标红。去重同跨应用字段：路径没变不重测，``force`` 才重测。
+        是未配置时的内置默认路径时提示里特别说明（引擎报错同款口径）。
+        """
+        hint = slot.findChild(QLabel, "openDWHint")
+        if hint is None:
+            return
+        memo = getattr(slot, "_ht_dw", None)
+        if force or memo is None or memo[0] != dw_path:
+            memo = (dw_path, bool(dw_path) and os.path.isfile(dw_path))
+            slot._ht_dw = memo
+        path, exists = memo
+        bad = bool(path) and not exists
+        tip = ""
+        if bad:
+            note = ("（这是未配置时的内置默认路径）\n"
+                    if path == aps.DW_EXE_PATH_DEFAULT else "")
+            tip = ("DW 软件路径不存在：\n{}\n{}\n"
+                   "请在「HouTools Settings → Automation」页修改：\n"
+                   "{}").format(path, note, ext.apps_config_path())
+        set_field_invalid(hint, bad, tip)
+
+    def _settle_external_slot(self, slot: QWidget, apps=None, force: bool = False,
+                              refresh_configs: bool = False) -> None:
+        """跨应用执行槽的「值稳定」处理：配置下拉刷新 + 三个字段的红框。
+
+        面板侧跨应用执行存在性检测的**唯一入口**。时机（2026-12 用户拍板
+        ——不逐键、不定时、不监听文件）：
+          立即   用户切到本类型 / 工程路径回车或失焦（editingFinished）/
+                 换选版本 / 浏览选完（force + refresh_configs）
+          兜底   焦点还在输入框里时停手 600ms——防抖落盘前的
+                 ``_collect_data`` 统一经 ``_settle_external_fields`` 调这里
+          强制   装载后 / showEvent / 设置窗口保存版本表后（force=True）
+
+        检测在主线程同步做：本地盘微秒级；路径指向连不上的网络位置时
+        会等系统超时（用户拍板暂不做后台线程保护）。
+
+        去重 = **值没变不重测**：版本的判定键 ``(app_id, 登记的 exe)``、
+        工程路径的判定键（文本）与上次检测一致时不再 stat、沿用上次结果，
+        ``force`` 才无条件重测。所以失焦检测过后 600ms 的落盘不会再测一
+        遍，来回切任务类型也不反复访问磁盘。检测不写盘——自动保存仍是
+        停手 600ms。
+
+        红框规则（空值不标红：待填不是错误；只提示、不拦截 Start——引擎
+        对该任务报错并继续队列的既有行为不变）：
+          工程路径   非空且文件不存在
+          版本       登记的 exe 不存在，或该版本已不在版本表里
+          配置文件   工程路径有效，但该工程下没有任何 Automation 配置
+        工程路径自身无效时配置文件不标——一个原因不两处红。
+        """
+        if not self._is_external_slot(slot):
+            return
+        hip_le = slot.findChild(QLineEdit, "externalHipPath")
+        app_cb = slot.findChild(QComboBox, "externalApp")
+        cfg_cb = slot.findChild(QComboBox, "externalConfig")
+        if hip_le is None or app_cb is None or cfg_cb is None:
+            return
+
+        memo = getattr(slot, "_ht_ext", None)
+        if memo is None:
+            memo = {}
+            slot._ht_ext = memo
+
+        # ── 配置文件下拉：工程路径文本变了（或浏览重选）才重新枚举 ──
+        # 枚举可能把选中项换成回落项（选中的配置已被删时）——非用户动作
+        # 不悄悄改选择。强制点只在下拉为空时补一次枚举：该工程的配置是
+        # 后来才建好的，切回面板要能自愈
+        hip_text = hip_le.text().strip()
+        if memo.get("hip") != hip_text or refresh_configs:
+            _fill_external_configs(cfg_cb, hip_le.text(), cfg_cb.currentText())
+            memo["hip"] = hip_text
+        elif force and hip_text and cfg_cb.count() == 0:
+            _fill_external_configs(cfg_cb, hip_le.text(), cfg_cb.currentText())
+
+        if apps is None:
+            apps = ext.discover_apps()
+
+        # ── Houdini 版本 ──
+        app_id = str(app_cb.currentData() or "")
+        app_key = (app_id, ext.app_exe_path(app_id, apps))
+        app_res = memo.get("app")
+        if force or app_res is None or app_res[0] != app_key:
+            app_res = (app_key,) + ext.check_app(app_id, apps)
+            memo["app"] = app_res
+        app_state, app_path = app_res[1], app_res[2]
+        app_tip = ""
+        if app_state == ext.APP_MISSING_EXE:
+            app_tip = (
+                "未找到 {} 的 Houdini 可执行文件：\n{}\n\n"
+                "请在「HouTools Settings → Automation」页修改版本表：\n"
+                "{}").format(app_id, app_path, ext.apps_config_path())
+        elif app_state == ext.APP_UNKNOWN_ID:
+            app_tip = (
+                "版本「{}」已不在版本表里（任务里还存着这个版本）。\n\n"
+                "请在「HouTools Settings → Automation」页添加该版本，"
+                "或改选其它版本：\n{}").format(app_id, ext.apps_config_path())
+
+        # ── 工程路径 ──
+        hip_res = memo.get("hip_exists")
+        if force or hip_res is None or hip_res[0] != hip_text:
+            hip_res = (hip_text, bool(hip_text) and os.path.isfile(hip_text))
+            memo["hip_exists"] = hip_res
+        hip_exists = hip_res[1]
+        hip_bad = bool(hip_text) and not hip_exists
+
+        # ── 配置文件：工程有效但该工程下没有任何配置 ──
+        cfg_bad = hip_exists and cfg_cb.count() == 0
+
+        set_field_invalid(
+            hip_le, hip_bad,
+            "工程文件不存在：\n{}".format(hip_text) if hip_bad else "")
+        set_field_invalid(app_cb, bool(app_tip), app_tip)
+        set_field_invalid(
+            cfg_cb, cfg_bad,
+            "该工程下没有找到 Automation 配置：\n{}".format(
+                ext.config_dir_for_hip(hip_text)) if cfg_bad else "")
+
+    def _settle_external_fields(self, force: bool = False) -> None:
+        """全部跨应用执行槽的值稳定处理（``_collect_data`` 读取前兜底）。
+
+        焦点还留在工程路径框里就停手/Start/隐藏收尾时，防抖落盘前的
+        ``_collect_data`` 会走到这里：先把工程路径变了却还没枚举的槽补上
+        配置下拉，保证收集到的 config_name 与该工程磁盘上的配置一致。
+        ``force=False`` 按值去重——没改动的槽零 stat（只共用读一次版本表）。
+        """
+        ext_slots = [s for s in self._slot_widgets if self._is_external_slot(s)]
+        if not ext_slots:
+            return
+        apps = ext.discover_apps()
+        for slot in ext_slots:
+            self._settle_external_slot(slot, apps, force=force)
 
     def _is_own_native_window(self, obj) -> bool:
         """判断事件源 ``obj``(QWindow) 是否为本面板专属的原生窗口。
@@ -1640,16 +1862,18 @@ class AutomationWindow(QWidget):
         p2_layout.addWidget(webhook_url_le)
         stacked.addWidget(page2)
 
-        # Page 3: 打开DW —— 无任务参数,软件路径在应用级配置文件中设置
+        # Page 3: 打开DW —— 无任务参数,软件路径在应用级配置文件中设置。
+        # 提示标签兼作软件路径检测的红框载体（2026-12 用户要求 DW 也要
+        # 检测路径）：颜色/边框走 styles.py 的 ID 选择器,不能用内联样式
+        # ——内联会盖住红框规则。常态透明边框 + 与输入框同几何的 padding,
+        # 文字左缘和其它页的输入框文字对齐,标红时零位移（页高仍由两行
+        # 的 page4 决定,不改变槽高）
         page3 = QWidget()
         p3_layout = QHBoxLayout(page3)
         p3_layout.setContentsMargins(0, 0, 0, 0)
         p3_layout.setSpacing(4)
         dw_hint = QLabel("启动 Deadline Worker")
         dw_hint.setObjectName("openDWHint")
-        dw_hint.setStyleSheet(
-            "color: {}; background: transparent;".format(
-                theme.color("TEXT_3")))
         dw_hint.setToolTip(
             "软件路径在配置文件中设置:\n"
             + AutomationDataManager.get_app_config_path()
@@ -1658,13 +1882,25 @@ class AutomationWindow(QWidget):
         stacked.addWidget(page3)
 
         # Page 4: 跨应用执行 —— 工程路径 / Houdini 版本 / 配置文件
-        # （2026-11 用户逐轮拍板：参数栏严格三个选项，两行布局）
-        # 行距 0、控件统一 22px、第二行两个下拉等宽：减少两行槽在类型
-        # 下拉上下与下拉框内部留下的空白（用户截图反馈「空白太多」）。
+        # （2026-11 用户逐轮拍板：参数栏严格三个选项，两行布局；第二行两个
+        # 下拉等宽，窄面板里不互相挤）
+        #
+        # 控件高度不钉：输入类控件的高度由样式表统一（qss.py 的
+        # min-height 28px + 内边距 + 边框 = 38px）。**不要对它们
+        # setFixedHeight(小于这个值)**——样式表的 min-height 会把控件的
+        # 最小高度抬回 38、而 setFixedHeight 只把最大高度压到 22，min > max
+        # 时布局按 38 排行高、摆放时却按 22 在行内垂直居中（下沉 8px）、
+        # 最后又被最小高度撑回 38：两行整体下移，第二行底部被页边界裁掉
+        # （2026-12 用户截图「边框重叠、下面没显示完」；22px 紧凑两行是
+        # 品牌统一之前的旧设计，min-height 进来之后就没真正生效过）。
         page4 = QWidget()
         p4_layout = QVBoxLayout(page4)
         p4_layout.setContentsMargins(0, 0, 0, 0)
-        p4_layout.setSpacing(0)
+        # 行间留 4px 缝：行距 0 时上下两行的红框（字段级 htInvalid，各 2px）
+        # 会贴成一条 4px 粗线（2026-12 用户反馈「边框重叠」）。注意两行页的
+        # 高度是所有槽的高度来源（QStackedWidget 的尺寸提示取各页最大），
+        # 改这里等于改全部槽高
+        p4_layout.setSpacing(4)
 
         ext_row1 = QHBoxLayout()
         ext_row1.setContentsMargins(0, 0, 0, 0)
@@ -1672,7 +1908,6 @@ class AutomationWindow(QWidget):
         ext_hip_le = QLineEdit()
         ext_hip_le.setObjectName("externalHipPath")
         ext_hip_le.setPlaceholderText("工程路径 (.hip)")
-        ext_hip_le.setFixedHeight(22)
         # 复用 Flipbook 的文件夹图标按钮（22×22）。不再用「浏览…」文字
         # 按钮：窄面板里文字被裁切，且图标按钮给路径框让出宽度。
         ext_browse_btn = QPushButton()
@@ -1683,10 +1918,7 @@ class AutomationWindow(QWidget):
         if _folder is not None:
             ext_browse_btn.setIcon(_folder)
         ext_browse_btn.setIconSize(QSize(18, 18))
-        ext_browse_btn.setStyleSheet(
-            "QPushButton { border: none; padding: 0px; background: transparent; }"
-            "QPushButton:hover { background: rgba(255,255,255,0.15); border-radius: 3px; }"
-        )
+        ext_browse_btn.setStyleSheet(_SLOT_ICON_BTN_STYLE)
         ext_row1.addWidget(ext_hip_le, 1)
         ext_row1.addWidget(ext_browse_btn)
 
@@ -1700,7 +1932,6 @@ class AutomationWindow(QWidget):
         # itemText = 显示名，itemData = 存进任务 JSON 的 app_id
         for _app in ext.discover_apps():
             ext_app_combo.addItem(_app["id"], _app["id"])
-        ext_app_combo.setFixedHeight(22)
         ext_app_combo.setPlaceholderText("请在 Automation_Config.json 配置版本")
         ext_app_combo.setToolTip(
             "版本列表来自 {} 的 apps 键（可自行增删改）".format(
@@ -1708,7 +1939,6 @@ class AutomationWindow(QWidget):
         ext_cfg_combo = _NoWheelComboBox()
         ext_cfg_combo.setObjectName("externalConfig")
         ext_cfg_combo.setMinimumWidth(36)  # 唯一让位项，窄面板防挤压
-        ext_cfg_combo.setFixedHeight(22)
         ext_cfg_combo.setPlaceholderText("无配置文件")
         ext_cfg_combo.setToolTip("该工程 $HIP/HouTools_cfg/Automation_json/ 下的配置")
         ext_row2.addWidget(ext_app_combo, 1)
@@ -1717,9 +1947,20 @@ class AutomationWindow(QWidget):
         p4_layout.addLayout(ext_row2)
         stacked.addWidget(page4)
 
-        # 选完工程路径后立即刷新配置下拉（来自外部工程目录，不是当前 $HIP）
-        def _refresh_ext_configs(preferred: str = ""):
-            _fill_external_configs(ext_cfg_combo, ext_hip_le.text(), preferred)
+        # ── 值稳定点：配置下拉刷新 + 三个字段的红框评估 ──
+        # 检测时机（2026-12 用户拍板）：工程路径回车/失焦（editingFinished）、
+        # 换选版本、浏览选完、用户切到本类型 → 立即；焦点还留在输入框里 →
+        # 停手 600ms（_collect_data 读取前兜底）。绝不挂在 textChanged 上
+        # ——逐键访问磁盘既闪红又拖慢打字。全表见 _settle_external_slot
+        def _on_ext_settled(*_args, force: bool = False,
+                            refresh_configs: bool = False):
+            try:
+                self._settle_external_slot(
+                    slot, force=force, refresh_configs=refresh_configs)
+            except RuntimeError as exc:
+                # 正常情况下走不到（信号派发间隙槽不会被销毁），走到了
+                # 就是真异常——留痕不静默
+                logger.warning("Automation: 跨应用字段稳定处理失败: %s", exc)
 
         def _on_ext_browse():
             # 只用系统原生文件对话框。旧实现先开 Houdini chooser、用户点
@@ -1733,9 +1974,22 @@ class AutomationWindow(QWidget):
                 return
             if path:
                 ext_hip_le.setText(os.path.normpath(path))
-                _refresh_ext_configs(ext_cfg_combo.currentText())
+                # 用户显式重选工程 = 无条件重测该槽、重新枚举配置下拉。
+                # 重选同一个文件同样刷新：目标工程的配置是后来才建好时，
+                # 这里是手工刷新入口
+                _on_ext_settled(force=True, refresh_configs=True)
 
         ext_browse_btn.clicked.connect(lambda: _on_ext_browse())
+
+        # 打开DW：用户切到本类型时立即检测软件路径（路径在应用级配置里，
+        # 面板改不了——其余时机都是强制点，见 _settle_dw_slot）
+        def _on_dw_settled():
+            try:
+                self._settle_dw_slot(
+                    slot, AutomationDataManager.load_dw_exe_path())
+            except RuntimeError as exc:
+                # 正常情况下走不到，走到了就是真异常——留痕不静默
+                logger.warning("Automation: 打开DW 路径检测失败: %s", exc)
 
         # Flipbook — 独立 widget，不放入 stacked（避免宽度被拉大）
         flipbook_widget = QWidget()
@@ -1790,10 +2044,7 @@ class AutomationWindow(QWidget):
         if folder_icon is not None:
             open_folder_btn.setIcon(folder_icon)
         open_folder_btn.setIconSize(QSize(18, 18))
-        open_folder_btn.setStyleSheet(
-            "QPushButton { border: none; padding: 0px; background: transparent; }"
-            "QPushButton:hover { background: rgba(255,255,255,0.15); border-radius: 3px; }"
-        )
+        open_folder_btn.setStyleSheet(_SLOT_ICON_BTN_STYLE)
         out_row.addWidget(out_label)
         out_row.addWidget(output_path_le, 1)
         out_row.addWidget(open_folder_btn)
@@ -1817,10 +2068,7 @@ class AutomationWindow(QWidget):
             jump_btn.setIconSize(QSize(16, 16))
         else:  # QtSvg 缺失/渲染失败：回退旧文字箭头
             jump_btn.setText("→")
-        jump_btn.setStyleSheet(
-            "QPushButton { border: none; padding: 0px; background: transparent; }"
-            "QPushButton:hover { background: rgba(255,255,255,0.15); border-radius: 3px; }"
-        )
+        jump_btn.setStyleSheet(_SLOT_ICON_BTN_STYLE)
         jump_btn.clicked.connect(lambda: _on_jump())
 
         # ── 启用勾选框 / 丢失标签 ──
@@ -1861,6 +2109,13 @@ class AutomationWindow(QWidget):
                 flipbook_widget.hide()
                 stacked.show()
                 stacked.setCurrentIndex(idx)
+            if idx == _EXTERNAL_RUN_IDX and not self._dirty_loading:
+                # 用户切到跨应用执行：该选项一打开就检测（版本下拉当前选中
+                # 项的 exe、已填的工程路径）。装载期的程序化切换不走这里——
+                # 由 _load_data 末尾的强制评估覆盖
+                _on_ext_settled()
+            elif idx == _OPEN_DW_IDX and not self._dirty_loading:
+                _on_dw_settled()  # 同上：切到打开DW 即检测软件路径
 
         combo.currentIndexChanged.connect(_on_type_changed)
 
@@ -1926,18 +2181,21 @@ class AutomationWindow(QWidget):
             _cb = slot.findChild(QCheckBox, _name)
             if _cb is not None:
                 _cb.toggled.connect(self._mark_dirty)
-        # 跨应用执行：版本/配置下拉改动也算编辑；工程路径变化要立即重新
-        # 枚举外部工程的配置（程序化重建下拉在 _fill_external_configs 里
-        # 已 blockSignals，不会把刷新本身误记成用户改动）
+        # 跨应用执行：版本/配置下拉改动也算编辑。配置下拉的枚举与三个
+        # 字段的红框评估不再挂 textChanged（原先逐键枚举外部工程的配置），
+        # 统一走值稳定点 _settle_external_slot：工程路径回车/失焦立即，
+        # 焦点留在框里则停手 600ms 由 _collect_data 读取前兜底
         for _name in ("externalApp", "externalConfig"):
             _cb = slot.findChild(QComboBox, _name)
             if _cb is not None:
                 _cb.currentIndexChanged.connect(self._mark_dirty)
-        _ext_hip = slot.findChild(QLineEdit, "externalHipPath")
-        if _ext_hip is not None:
-            _ext_hip.textChanged.connect(
-                lambda _text: _refresh_ext_configs(
-                    ext_cfg_combo.currentText()))
+        # editingFinished = 回车，或失焦且内容确实变过（内容没变不发——
+        # 失焦不会多检测）。只连 editingFinished：QLineEdit 里按 Enter 会
+        # 同时触发 returnPressed 与 editingFinished，双连同一槽是潜伏的
+        # 双执行（任务数量框同款约定）。activated 只响应用户换选版本，
+        # 程序化 setCurrentIndex 不触发
+        ext_hip_le.editingFinished.connect(_on_ext_settled)
+        ext_app_combo.activated.connect(_on_ext_settled)
 
         return slot
 
@@ -2001,11 +2259,15 @@ class AutomationWindow(QWidget):
                     ext_app_combo.addItem(app_id, app_id)
                     idx = ext_app_combo.count() - 1
                 ext_app_combo.setCurrentIndex(idx)
-            # 装载期显式刷一次：textChanged 的刷新接线在 populate 之后，
-            # 此刻还没有信号可用；外部工程的配置不来自当前 $HIP
+            # 装载期显式刷一次：值稳定点的接线在 populate 之后，此刻还没有
+            # 信号可用；外部工程的配置不来自当前 $HIP
             _fill_external_configs(
                 ext_cfg_combo, hip_path,
                 str(params.get("config_name") or ""))
+            # 装载期已枚举过该工程的配置：记进槽的稳定态缓存，_load_data
+            # 末尾的强制评估不再重复枚举（强制只重测版本与工程路径）
+            _memo = getattr(slot, "_ht_ext", None)
+            slot._ht_ext = dict(_memo or {}, hip=ext_hip_le.text().strip())
         else:
             # 未知任务类型(新版数据被旧版面板打开/手工编辑)或缺失 type
             # 字段：绝不静默落到默认 BUTTON_CLICK —— 那会把原始数据悄悄
@@ -3058,6 +3320,13 @@ class AutomationWindow(QWidget):
         不依赖 stacked 当前页 —— Flipbook 的控件在 stacked 之外，且
         stacked 页序号会随类型切换而变化。
         """
+        # 跨应用执行的配置下拉在值稳定点枚举（不逐键）：读取前兜底一次，
+        # 焦点还留在工程路径框里就 Start/落盘时 config_name 也不缺。
+        # 全程兜底——稳定处理失败不能连累收集与保存
+        try:
+            self._settle_external_fields()
+        except Exception as exc:
+            logger.debug("Automation: 跨应用字段稳定处理失败: %s", exc)
         tasks: list[dict] = []
         for slot in self._slot_widgets:
             # 未知类型槽:原样透传创建时挂上的原始 dict(仅 enabled 跟随
@@ -3220,7 +3489,7 @@ class AutomationWindow(QWidget):
             path_tracker.reconcile()
         except Exception as exc:
             logger.debug("Automation: 保存后路径对账失败: %s", exc)
-        self._refresh_missing_states()
+        self._refresh_missing_states(force=False)
         return tasks_data
 
     # ── 自动保存（改动即存，2026-11 用户拍板） ───────────────
@@ -3275,8 +3544,9 @@ class AutomationWindow(QWidget):
             except Exception as exc:
                 logger.debug("Automation: 保存后路径对账失败: %s", exc)
             # 落盘后重评估丢失态：手输无效路径停手 600ms 后现红，
-            # 改成有效路径自动摘红
-            self._refresh_missing_states()
+            # 改成有效路径自动摘红。force=False：跨应用字段在 _collect_data
+            # 里刚按值测过，这里不重复访问磁盘（值没变不重测）
+            self._refresh_missing_states(force=False)
             return True
         self._dirty_pending = True
         logger.warning("Automation: 自动保存失败 filename=%s",

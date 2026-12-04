@@ -64,7 +64,7 @@ Houdini 生效。当前生效位置可随时在 `HouTools → HouTools Settings.
 | 工具 | 菜单项 / 键位 | 说明 |
 |------|--------|------|
 | Home | 顶部菜单 `HouTools → HouTools Home`（嵌进当前三维视窗所在面板）+ 面板栏 `+`（New Pane Tab Type）菜单底部的 `HouTools Home`（嵌入标签页） | 控制台主页：左侧边栏导航（总览 + 按分类分组的 6 个工具 + 最近使用 + 环境状态，拖动侧栏分界线可收成图标列），右侧工具图谱卡片（Automation / HDR / Recipe / Package / Video / Settings / 使用手册），搜索框 + 分类胶囊过滤；**点卡片在当前面板内切入工具页**，侧栏「总览」随时返回；节点快捷操作区列出网络编辑器/右键操作与键位（只做提示）；也可作为 `HouTools Home` Python Panel 标签停靠进任意布局 |
-| Automation | `HouTools → Automation`（Python Panel） | 自动化批处理：节点按钮点击 / Flipbook 拍屏 / HomeAssistant Webhook / 打开DW / 跨应用执行（用指定版本 Houdini 打开别的工程跑它的配置，多个工程可排队顺序执行；版本在 `Documents/HouTools/settings/Automation_Config.json` 的 `apps` 键自定义） |
+| Automation | `HouTools → Automation`（Python Panel） | 自动化批处理：节点按钮点击 / Flipbook 拍屏 / HomeAssistant Webhook / 打开DW / 跨应用执行（用指定版本 Houdini 打开别的工程跑它的配置，多个工程可排队顺序执行；版本在 `Documents/HouTools/settings/Automation_Config.json` 的 `apps` 键自定义；工程路径 / 版本 / 配置文件三项自动做存在性检测——版本的可执行文件或工程文件不存在、工程下没有配置时对应控件显示红框，悬停可看原因与修复位置，检测在回车、点击别处让输入框失焦或停手片刻后进行，不随打字逐字进行；「打开DW」的软件路径不存在时，该任务的提示文字显示红框，悬停可看缺失的路径） |
 | 重置视口相机 | `HouTools → Reset Viewport Camera`（主菜单与网络编辑器菜单，均置顶） | 修复 H22 偶发 bug：三维视口的相机下拉列表丢失。临时选中 `/obj` 子树全部相机触发视口重绘（列表随之重建），随后两拍自动还原：先恢复原选区，再把因"跟随选择"跳走层级的网络编辑器送回原处——等效于手动在视口里点选一下相机，选区不留痕、不改参数；场景无相机时黄色提示 |
 | 粘贴为 Object Merge | 网络编辑器 `HouTools` 菜单 / `Ctrl+Shift+V` | 复制节点后，按"目标上下文 × 源类别"在鼠标位置粘贴引用节点；键位在 `HouTools → HouTools Settings...` 修改 |
 | 复制输出路径 | 网络编辑器 `HouTools` 菜单 / `Ctrl+Shift+C` | 选中带输出路径参数的节点（与右键 Open Cache Folder 同规则：filecache / mantra / karma / usdrender / rop geometry 等，第三方 Arnold 节点亦支持），把输出文件**所在的文件夹**（展开后的绝对路径，不含文件名）复制到系统剪贴板；目录未落盘时不复制并红色报错；多选时去重逐行合并 |
@@ -77,7 +77,7 @@ Houdini 生效。当前生效位置可随时在 `HouTools → HouTools Settings.
 | Package Project | `HouTools → Package Project`（主菜单与网络编辑器菜单） | 打包工程：只扫**启用节点**上用户填过的路径（默认值不收），filecache 按 `sopoutput` 求值整段收帧、改写目标为 `basedir`；素材按文件类型归入 Houdini 官方 New Project 目录 `geo/hda/sim/abc/tex/render/flip/scripts/other`（不再有统一 `assets/` 层），参数按包根写成 `$HIP/<类型>/…` 或 `$JOB/<包名>/<类型>/…`；**包根只 `$HIP` / `$JOB` 两项**，两者都可在共用的「输出目录」输入框指定任意绝对目录（留空 = 当前工程目录），只改变打包产物落点、不改参数写法；选 `$JOB` 时额外用 `hou.putenv` 把本次会话 `$JOB` 指向该目录，不读也不改任何环境变量配置；帧模板 `$F4` 原样保留、表达式驱动参数跳过不改写；**生成方式固定「另存到包目录」**：生成 `<包名>/<hip>_packed.hip`（原工程不动，包名默认「工程名 + `-pack`」）；底部「打包」只做复制/改写/另存，「打包+zip」在打包成功后自动压缩成 `<包根>/<包名>.zip`（包内附 `package_log.txt` 明细）上传渲染农场；扫描旁的「重置」可随时清空列表；运行中可暂停/继续或中断（扫描遮罩上也有同款按钮） |
 | HDR Library | `HouTools → HDR Library` | HDR 环境贴图库浏览器：缩略图网格（后台生成）、子文件夹分类 + 收藏，选中灯光后双击即贴图 |
 | Recipe Library | `HouTools → Recipe Library` | recipes 资产库浏览器：官方 recipes 卡片网格浏览（缩略图/标签/主题色），树形侧栏过滤，双击/拖拽应用到网络，**自有 HDA 卡片**（库目录里的普通 .hda 直接浏览：收藏/标签/缩略图，拖拽/双击即用——临时安装不写用户配置，重启会话自动卸载），VEX/Python 代码块卡片（双击追加到选中节点），Markdown 文档，数据导入/导出 |
-| HouTools Settings | `HouTools → HouTools Settings...` | 设置窗口（与 Recipe Library 设置同构：**左侧分类 + 右侧内容**，底部全局反馈行）：「配置目录」展示生效路径与修改方法；「快捷键」捕获式改键（Paste as Object Merge / Copy Output Path，会话即时生效）；「Automation」编辑打开DW 软件路径 + 跨应用执行版本列表（id / exe 两列，可视化增删改保存） |
+| HouTools Settings | `HouTools → HouTools Settings...` | 设置窗口（与 Recipe Library 设置同构：**左侧分类 + 右侧内容**，底部全局反馈行）：「配置目录」展示生效路径与修改方法；「快捷键」捕获式改键（Paste as Object Merge / Copy Output Path，会话即时生效）；「Automation」编辑打开DW 软件路径 + 跨应用执行版本列表（id / exe 两列，可视化增删改保存；填了路径但文件不存在时，对应输入框 / 表格单元格显示红框，悬停可看原因——只提示、不阻止保存） |
 | About HouTools | `HouTools → About HouTools` | 用默认浏览器打开离线使用手册（`docs/index.html` + 本地截图，零外部网络资源）：全部工具的功能与用法 |
 
 ### Home

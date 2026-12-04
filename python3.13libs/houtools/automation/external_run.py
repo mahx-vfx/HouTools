@@ -119,7 +119,8 @@ def discover_apps() -> list[dict]:
     """下拉数据源：配置文件里的所有条目 + 旧 env 兜底，按 id 字典序。
 
     这里**不做 isfile 过滤**：用户写进配置的版本就该在下拉里看得见，
-    路径写错时由 ``resolve_exe`` 给明确报错，而不是让这一项凭空消失。
+    路径写错时由 ``resolve_exe`` 给明确报错（面板侧由 ``check_app`` 提前
+    标红），而不是让这一项凭空消失。
     """
     by_id = {app["id"]: app for app in load_apps()}
     for legacy_id, env_key in LEGACY_ENV_KEYS.items():
@@ -134,6 +135,58 @@ def app_ids() -> list[str]:
     return [app["id"] for app in discover_apps()]
 
 
+# ``check_app`` 的判定状态：面板红框与执行前口径共用一套
+APP_NO_SELECTION = "none"        # 未选版本：待填状态，不算错误
+APP_OK = "ok"                    # exe 存在
+APP_MISSING_EXE = "missing_exe"  # 版本在表里，但登记的 exe 不在磁盘上
+APP_UNKNOWN_ID = "unknown"       # 版本不在版本表里（任务 JSON 还存着这个 id）
+
+
+def _find_app(app_id: str, apps: Optional[list]) -> Optional[dict]:
+    """版本表里按 id 查条目；``apps=None`` 时现读（含旧 env 兜底合并）。"""
+    key = str(app_id or "")
+    for app in (discover_apps() if apps is None else apps):
+        if app["id"] == key:
+            return app
+    return None
+
+
+def _legacy_env_exe(app_id: str) -> str:
+    """旧包清单 env 登记的 exe（**不验证存在**）；没登记返回空串。"""
+    return (os.environ.get(LEGACY_ENV_KEYS.get(str(app_id or ""), ""))
+            or "").strip()
+
+
+def app_exe_path(app_id: str, apps: Optional[list] = None) -> str:
+    """``app_id`` 登记的 exe 路径，**不验证存在**；没登记返回空串。
+
+    面板拿 ``(app_id, 这个路径)`` 当「值是否变过」的判定键——键没变就
+    不重复访问磁盘。``apps`` 传入已读好的版本表可免一次读盘（面板一轮
+    评估多个任务时共用一次 ``discover_apps()``）。
+    """
+    key = str(app_id or "")
+    app = _find_app(key, apps)
+    if app is not None:
+        return app["exe"]
+    return _legacy_env_exe(key)
+
+
+def check_app(app_id: str, apps: Optional[list] = None) -> tuple[str, str]:
+    """跨应用执行版本的可用性判定，返回 ``(状态, 相关路径)``。
+
+    与 ``resolve_exe`` 共用同一份查表（``resolve_exe`` 返回非 None ⟺ 状态
+    为 ``APP_OK``）：执行时会报「未找到可执行文件」的任务，面板里一定标
+    红。这里只是多区分了原因，供红框的悬停提示分别给修复入口。
+    """
+    key = str(app_id or "")
+    if not key:
+        return APP_NO_SELECTION, ""
+    exe = app_exe_path(key, apps)
+    if not exe:
+        return APP_UNKNOWN_ID, ""
+    return (APP_OK if os.path.isfile(exe) else APP_MISSING_EXE), exe
+
+
 def resolve_exe(app_id: str) -> Optional[str]:
     """``app_id`` → exe 绝对路径；路径不存在返回 None。
 
@@ -141,10 +194,10 @@ def resolve_exe(app_id: str) -> Optional[str]:
     「未配置」。优先配置文件，旧包清单 env 变量只作兼容兜底。
     """
     key = str(app_id or "")
-    for app in discover_apps():
-        if app["id"] == key:
-            return app["exe"] if os.path.isfile(app["exe"]) else None
-    value = (os.environ.get(LEGACY_ENV_KEYS.get(key, "")) or "").strip()
+    app = _find_app(key, None)
+    if app is not None:
+        return app["exe"] if os.path.isfile(app["exe"]) else None
+    value = _legacy_env_exe(key)
     if value and os.path.isfile(value):
         return os.path.normpath(value)
     return None

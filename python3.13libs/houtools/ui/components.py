@@ -73,6 +73,29 @@ def apply_window_surface(widget, tokens=None, qss_builder=_REGISTER_AUTO):
         widget, None if qss_builder is _REGISTER_AUTO else qss_builder)
 
 
+def set_field_invalid(widget, invalid, tooltip=""):
+    """切换单个控件的字段级红框（动态属性 ``htInvalid``）。
+
+    选择器由 ``qss.field_invalid_qss`` 按控件的 objectName 生成，窗口模块
+    把片段并进自己的样式表即可。``tooltip`` 是红框态的悬停说明（原因 +
+    修复位置）；摘红时恢复控件原有的 tooltip。幂等：状态未变化不重新
+    unpolish/polish（动态属性要 repolish 才重评估，与 taskSlot 的
+    ``missing`` 同一机制）。
+    """
+    base = getattr(widget, "_ht_base_tip", None)
+    if base is None:
+        base = widget.toolTip()
+        widget._ht_base_tip = base
+    if getattr(widget, "_ht_invalid", False) != invalid:
+        widget._ht_invalid = invalid
+        widget.setProperty("htInvalid", invalid)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+    tip = tooltip if invalid else base
+    if widget.toolTip() != tip:
+        widget.setToolTip(tip)
+
+
 class BrandHeader(QtWidgets.QWidget):
     """品牌头：产品图标 + “HouTools” 字标 + 工具名 + 版本胶囊。
 
@@ -415,3 +438,29 @@ class EmptyState(QtWidgets.QWidget):
                        (self.width() - 1, self.height() - 1)):
             painter.drawEllipse(QtCore.QPointF(px, py), 2, 2)
         painter.end()
+
+
+class InvalidCellDelegate(QtWidgets.QStyledItemDelegate):
+    """给出错的表格单元格画红框的委托（表格单元格没有「边框」可设）。
+
+    标记放条目数据 ``INVALID_ROLE``（bool），悬停说明走 ``Qt.ToolTipRole``
+    （视图自动显示，不必另写 helpEvent）。``paint`` 先按原样式画格子，再
+    在单元格内侧画 2px ERROR 边框——颜色绘制时实时取 token，主题切换即时
+    跟随。编辑器弹出期间盖住单元格，此时不显示红框（提交后重新评估）。
+    """
+
+    INVALID_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 1
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if not index.data(self.INVALID_ROLE):
+            return
+        painter.save()
+        painter.setPen(QtGui.QPen(
+            QtGui.QColor(theme.color("ERROR")), 2.0,
+            QtCore.Qt.PenStyle.SolidLine,
+            QtCore.Qt.PenCapStyle.SquareCap,
+            QtCore.Qt.PenJoinStyle.BevelJoin))
+        painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        painter.drawRect(option.rect.adjusted(1, 1, -2, -2))
+        painter.restore()

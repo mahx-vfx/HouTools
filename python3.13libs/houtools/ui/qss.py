@@ -445,6 +445,25 @@ QHeaderView::section {{
 """)
 
 
+def field_invalid_qss(*object_names, tokens=None):
+    """字段级红框片段：给定 objectName 的控件在 ``htInvalid="true"`` 时画
+    2px ERROR 边（属性由 ``ui.components.set_field_invalid`` 置位）。
+
+    只适用输入类控件（QLineEdit / QComboBox）：ID + 属性选择器的特异度
+    高于本表里的 ``:hover`` / ``:focus`` 规则——聚焦蓝环、悬停描边都压不
+    住红框；边框 2px + padding ``3px 7px`` 与聚焦态几何一致，红框出现/
+    消失时框内文字不位移。标签类控件没有这条 padding 基线，由调用方
+    自带规则。``tokens`` 缺省取全局 token（候选态预览可传表）。
+    """
+    if not object_names:
+        return ""
+    selector = ",\n".join('#{}[htInvalid="true"]'.format(name)
+                          for name in object_names)
+    return render_with(_tokens() if tokens is None else tokens, (
+        selector + " {\n    border: 2px solid {ERROR};\n"
+        "    padding: 3px 7px;\n}"))
+
+
 def menu_qss():
     """独立菜单 QSS（QMenu 顶层弹层用）。"""
     return window_qss()
