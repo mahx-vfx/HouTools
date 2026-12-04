@@ -2953,6 +2953,53 @@ def main():
                     and _fv_ib.minimumWidth() <= _fv_ib.maximumWidth(), \
                     "{} 的最小尺寸超过最大尺寸（内联样式缺 min-height/min-width 归零）".format(_fv_name)
 
+            # ⑫ 槽高随类型（2026-12 用户反馈「任务项不应统一过宽」）：参数
+            #    容器的尺寸提示只认当前页——单行类型回到「类型下拉高 + 边距
+            #    12」，两行的跨应用执行不被压缩；已显示的面板上切换类型即时
+            #    重排（翻页 → updateGeometry → 父布局重算）
+            def _fv_pump():
+                _fv_win._dirty_timer.stop()
+                for _ in range(3):
+                    app.processEvents()
+                _fv_win._dirty_timer.stop()
+
+            _fv_pump()
+            _fv_h_ext = _fv_win._slot_widgets[0].height()
+            for _fv_t in (0, 2, 3):
+                _fv_combo.setCurrentIndex(_fv_t)
+                _fv_pump()
+                _fv_h1 = _fv_win._slot_widgets[0].height()
+                assert _fv_h1 < _fv_h_ext - 20 \
+                    and _fv_h1 == _fv_combo.height() + 12, (_fv_t, _fv_h1)
+            _fv_combo.setCurrentIndex(4)
+            _fv_pump()
+            assert _fv_win._slot_widgets[0].height() == _fv_h_ext, \
+                "切回跨应用执行后槽高应恢复"
+
+            # ⑬ 错误红框是红、不是品牌橙（2026-12 用户反馈同色易误解）；
+            #    文本拖选是电光蓝（与输入焦点环同 token）。只数边框以内的
+            #    像素：聚焦态的 2px 焦点环本身也是 INFO，不能拿来充数
+            assert _fv_theme.color("ERROR").upper() != \
+                _fv_theme.color("ACCENT").upper(), "错误色不得等于品牌橙"
+
+            def _fv_inner_info_px():
+                _fv_img = _fv_hip_le.grab().toImage()
+                _fv_info = _fv_theme.color("INFO").upper()
+                return sum(1 for _y in range(4, _fv_img.height() - 4)
+                           for _x in range(4, _fv_img.width() - 4)
+                           if _fv_img.pixelColor(_x, _y).name().upper() == _fv_info)
+
+            _fv_hip_le.setFocus(_fv_qt.OtherFocusReason)
+            _fv_pump()
+            assert _fv_inner_info_px() == 0, "无选区时框内不应有 INFO 像素"
+            _fv_hip_le.setText("D:/proj/shot_010.hip")
+            _fv_hip_le.setSelection(0, 9)
+            _fv_pump()
+            assert _fv_inner_info_px() > 100, "拖选文字底色应为 INFO 电光蓝"
+            _fv_hip_le.deselect()
+            _fv_hip_le.setText("")
+            _fv_pump()
+
             # ③ 值没变不重测：非强制（落盘后/tracker 通知/类型来回切）零
             #    stat；强制点（装载后/切回面板/设置窗口保存版本表）才无条件重测
             _fv_stats.clear()
@@ -3088,6 +3135,19 @@ def main():
             "输入类控件的固定高度与样式表 min-height 冲突（见 ⑪）"
         assert "p4_layout.setSpacing(4)" in _fv_win_src
         assert "min-height: 0px; min-width: 0px;" in _fv_aw._SLOT_ICON_BTN_STYLE
+        # 槽高随类型：参数容器是「只认当前页」的子类；不要退回 QStackedWidget
+        # 的全页最大尺寸提示（单行槽会被两行页撑高）
+        assert "class _PageSizedStacked(QStackedWidget)" in _fv_win_src \
+            and "stacked = _PageSizedStacked()" in _fv_win_src \
+            and "stacked = QStackedWidget()" not in _fv_win_src
+        # 拖选文字 = INFO 电光蓝（输入类规则 + 文本编辑类规则各一条）；下拉
+        # 弹层里的行高亮仍是实色 ACCENT_FILL（列表选中是品牌橙，不随拖选走）
+        from houtools.ui import qss as _fv_qss
+        _fv_base = _fv_qss._BASE_TEMPLATE
+        assert _fv_base.count("selection-background-color: {INFO};") == 2 \
+            and "QTextEdit, QPlainTextEdit, QTextBrowser {{" in _fv_base
+        assert _fv_base.count("selection-background-color: {ACCENT_FILL};") == 1 \
+            and "QComboBox QAbstractItemView" in _fv_base
     finally:
         shutil.rmtree(_fv_data, ignore_errors=True)
         shutil.rmtree(_fv_proj, ignore_errors=True)
@@ -9315,7 +9375,9 @@ def main():
     assert _ap_page._swatches["ACCENT"][1].text() == "#00ff00"
     _set_win._on_save_all()
     assert _ap_theme.TOKENS["ACCENT"] == "#00ff00"
-    assert _ap_theme.TOKENS["ERROR"] == "#00ff00"
+    # 错误色与品牌橙解耦（2026-12）：改强调色不再连带改错误提示色
+    assert _ap_theme.TOKENS["ERROR"] == _ap_theme.DEFAULT_TOKENS["ERROR"] \
+        != "#00ff00", "错误色不得跟随强调色"
     assert _ap_theme.TOKENS["INK_900"] == "#0a1116"
     _cfg = json.loads(_ap_cfg_file.read_text(encoding="utf-8"))
     assert _cfg["theme"] == "custom"

@@ -14,7 +14,6 @@ Usage:
 """
 
 import atexit
-import json
 import os
 import shutil
 import sys
@@ -70,7 +69,9 @@ SHOT_W, SHOT_H = 1080, 620
 
 # 用户提供的精修展示图：只校验在位，不参与离屏重生成。
 # 删掉或改坏时脚本会失败，提醒从源图/版本库恢复，绝不回退到合成截图。
-CURATED_SHOTS = ("hdr.png",)
+# hdr.png = 用户精修的 HDR Library 图；automation.png = 用户 2026-12 提供
+# 的实机截图（五种任务类型 + 字段校验红框，642×533，轮播 contain 兜底）
+CURATED_SHOTS = ("hdr.png", "automation.png")
 
 from PySide6 import QtGui, QtWidgets  # noqa: E402
 from unittest.mock import patch  # noqa: E402
@@ -94,52 +95,6 @@ def _grab(win, name):
     ok = pm.save(str(out), "PNG")
     print("shot %-14s %sx%s -> %s (%s)" % (
         name, pm.width(), pm.height(), out, "ok" if ok else "FAIL"))
-    return ok
-
-
-# -------------------------------------------------------------------
-# 1) Automation — temp config with three demo tasks
-# -------------------------------------------------------------------
-def shot_automation(tmp: Path):
-    from houtools.automation import data_manager as dm
-    from houtools.automation.window import AutomationWindow
-
-    cfg_dir = tmp / "HouTools_cfg" / "Automation_json"
-    cfg_dir.mkdir(parents=True, exist_ok=True)
-    tasks = {
-        "tasks": [
-            {"type": "BUTTON_CLICK",
-             "params": {"node_path": "/obj/cache_ropnet1",
-                        "parm_name": "execute"},
-             "enabled": True},
-            {"type": "FLIPBOOK",
-             "params": {"start_frame": "1001", "end_frame": "1080",
-                        "output_path": "$HIP/flipbook/$HIPNAME.$F4.jpg",
-                        "save_to_disk": True},
-             "enabled": True},
-            {"type": "OPEN_DW", "params": {}, "enabled": False},
-        ]
-    }
-    (cfg_dir / "Automation.json").write_text(
-        json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    # 默认配置名 = 计算机名（2026-11 按机器隔离），截图环境固化为
-    # "Automation" 才能对上演示数据文件名。「打开DW」槽会检测软件路径
-    # （2026-12）：截图环境读不到真实配置、走出厂默认路径，机器上没装
-    # Deadline 就会把红框红字烤进展示图——打桩成一定存在的文件，
-    # 展示图固定是健康态
-    with patch.object(dm.AutomationDataManager, "_hip_base",
-                      classmethod(lambda cls: str(tmp))), \
-         patch.object(dm.AutomationDataManager, "config_hostname",
-                      classmethod(lambda cls: "Automation")), \
-         patch.object(dm.AutomationDataManager, "load_dw_exe_path",
-                      return_value=sys.executable):
-        win = AutomationWindow()
-        win.resize(SHOT_W, SHOT_H)
-        win.show()
-        _settle(win, 500)
-        ok = _grab(win, "automation.png")
-        win.deleteLater()
     return ok
 
 
@@ -379,7 +334,6 @@ def main():
     with tempfile.TemporaryDirectory(prefix="about_shots_") as td:
         tmp = Path(td)
         results = [
-            shot_automation(tmp),
             shot_home(tmp),
             shot_videoseq(tmp),
             shot_recipe(tmp),

@@ -73,6 +73,11 @@ def render_with(tokens, template):
 # ---------------------------------------------------------------------------
 # 基础窗口
 # ---------------------------------------------------------------------------
+# 文本拖选 = 电光蓝 INFO（与输入焦点环同 token，2026-12 用户拍板；原为深砖
+# 橙 ACCENT_FILL）：输入类规则里一条；QTextEdit / QPlainTextEdit /
+# QTextBrowser（日志 / 代码编辑器 / 文档预览）不走输入类规则、选区默认取
+# palette 的 Highlight（品牌橙），另有单独一条同色规则。列表行高亮仍是
+# 品牌橙（ACCENT_SOFT / palette Highlight）。
 _BASE_TEMPLATE = """
 QWidget {{
     color: {TEXT};
@@ -173,7 +178,11 @@ QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox, QKeySequenceEdit {{
     padding: 4px 8px;
     min-height: 28px;
     font-size: 12px;
-    selection-background-color: {ACCENT_FILL};
+    selection-background-color: {INFO};
+    selection-color: {ON_ACCENT};
+}}
+QTextEdit, QPlainTextEdit, QTextBrowser {{
+    selection-background-color: {INFO};
     selection-color: {ON_ACCENT};
 }}
 QComboBox:hover, QLineEdit:hover, QSpinBox:hover, QKeySequenceEdit:hover {{

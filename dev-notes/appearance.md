@@ -53,7 +53,7 @@
 
 | 基础色被改 | 重算的派生 token |
 |---|---|
-| `ACCENT` | `ACCENT_HOVER`（混白 10%）/ `ACCENT_PRESSED`（混黑 12%）/ `ACCENT_SOFT`(0.12) / `ACCENT_SOFT_STRONG`(0.22) / `ACCENT_LINE`(0.35) / `ERROR`（别名） |
+| `ACCENT` | `ACCENT_HOVER`（混白 10%）/ `ACCENT_PRESSED`（混黑 12%）/ `ACCENT_SOFT`(0.12) / `ACCENT_SOFT_STRONG`(0.22) / `ACCENT_LINE`(0.35)。**`ERROR` 不再是别名**（2026-12 用户拍板：错误色与品牌橙解耦——同色时「选中/强调」与「出错」分不清；错误色由外观页「反馈」组的「错误提示」色卡单独控制，两套内置预设都继承默认红 `#f5222d`） |
 | `INFO` | `INFO_SOFT`(0.14) / `INFO_LINE`(0.42) / `FOCUS_RING` / `SUCCESS` / `GRID_DOT`（别名） |
 
 规则：派生键若被**显式给出**（预设 colors / 覆盖层）则以显式值为准（曜黑橙显式给了 `SUCCESS #70c9a0`，不跟随 INFO）。默认主题 colors 为空 → 合成结果逐字节等于源码默认（`check_themes` 断言）。`commit_tokens` 另重绑模块属性 `FOCUS_RING / NEUTRAL_CONTENT / DOC_*` 系列 + `DOC_HEADINGS[1-3]` 原地条目重建（**不换新 dict**——`recipelib/docs.py` 的 `_HEAD_STYLES` 持引用）。

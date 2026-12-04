@@ -945,6 +945,38 @@ class _SlotHandle(QLabel):
         super().mouseReleaseEvent(event)
 
 
+class _PageSizedStacked(QStackedWidget):
+    """任务参数容器：尺寸提示只认**当前页**。
+
+    QStackedWidget 默认取所有页的最大尺寸提示——两行页（跨应用执行）会把
+    单行类型（按钮点击 / Webhook / 打开DW）的槽也撑到同一高度，类型下拉
+    上下留出大片空白（2026-12 用户反馈「任务项不应统一过宽」）。这里按
+    当前页给 sizeHint / minimumSizeHint：每种类型的槽高 = 自身内容高度 +
+    边距，切换类型即时跟随。
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        # 切页 = 尺寸提示变了，主动通知父布局重排。QStackedWidget 自己只在
+        # 收到 LayoutRequest 时才 updateGeometry，切页不保证走到
+        self.currentChanged.connect(self._on_page_changed)
+
+    def _on_page_changed(self, _index):
+        self.updateGeometry()
+
+    def sizeHint(self):
+        page = self.currentWidget()
+        if page is None:
+            return super().sizeHint()
+        return page.sizeHint().expandedTo(page.minimumSizeHint())
+
+    def minimumSizeHint(self):  # noqa: N802 — Qt 命名约定
+        page = self.currentWidget()
+        if page is None:
+            return super().minimumSizeHint()
+        return page.minimumSizeHint()
+
+
 class _NoWheelComboBox(QComboBox):
     """QComboBox 子类:屏蔽 hover 滚轮改值,让事件穿透到父滚动区。
 
@@ -1831,8 +1863,8 @@ class AutomationWindow(QWidget):
                         "跨应用执行"])
         combo.setFixedWidth(120)
 
-        # ── 参数区域（QStackedWidget） ──
-        stacked = QStackedWidget()
+        # ── 参数区域（QStackedWidget）── 尺寸提示只认当前页：槽高随类型 ──
+        stacked = _PageSizedStacked()
         stacked.setObjectName("paramsStacked")
 
         # Page 0: 按钮点击
@@ -1897,9 +1929,7 @@ class AutomationWindow(QWidget):
         p4_layout = QVBoxLayout(page4)
         p4_layout.setContentsMargins(0, 0, 0, 0)
         # 行间留 4px 缝：行距 0 时上下两行的红框（字段级 htInvalid，各 2px）
-        # 会贴成一条 4px 粗线（2026-12 用户反馈「边框重叠」）。注意两行页的
-        # 高度是所有槽的高度来源（QStackedWidget 的尺寸提示取各页最大），
-        # 改这里等于改全部槽高
+        # 会贴成一条 4px 粗线（2026-12 用户反馈「边框重叠」）
         p4_layout.setSpacing(4)
 
         ext_row1 = QHBoxLayout()

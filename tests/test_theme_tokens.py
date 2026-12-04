@@ -87,6 +87,23 @@ def check_themes():
     built = theme.build_tokens(theme.DEFAULT_THEME_ID, {})
     assert built == theme.DEFAULT_TOKENS, \
         "default theme build must be byte-identical to source defaults"
+    # 错误色与品牌橙解耦（2026-12 用户拍板：同色时「选中/强调」与「出错」
+    # 分不清）：默认不是 ACCENT、改 ACCENT 不连带改 ERROR、两套预设都成立；
+    # 显式给出 ERROR 仍以显式值为准
+    assert theme.DEFAULT_TOKENS["ERROR"].lower() != \
+        theme.DEFAULT_TOKENS["ACCENT"].lower(), "错误色不得等于品牌橙"
+    recolored = theme.build_tokens(theme.DEFAULT_THEME_ID,
+                                   {"ACCENT": "#00ff00"})
+    assert recolored["ACCENT"] == "#00ff00" \
+        and recolored["ERROR"] == theme.DEFAULT_TOKENS["ERROR"], \
+        "改强调色不得连带改错误色（ERROR 不再是 ACCENT 的别名）"
+    assert theme.build_tokens(theme.DEFAULT_THEME_ID,
+                              {"ERROR": "#112233"})["ERROR"] == "#112233"
+    for theme_id in theme.THEMES:
+        _t = theme.build_tokens(theme_id, {})
+        assert _t["ERROR"].lower() not in (_t["ACCENT"].lower(),
+                                           _t["WARNING"].lower()), \
+            "preset %s: 错误色与品牌橙/警告色撞色" % theme_id
     # 每个内置预设的完整合成表也必须过对比度（预设是我们交付的一部分；
     # 用户自定义的即时提示走 ui/appearance.py 的同一组配对）
     from houtools.ui import appearance as _appearance
@@ -146,6 +163,9 @@ def check_contrast():
         # 描边/光晕表达；按下压深 ACCENT_FILL_PRESSED（对比度更高，方向安全）
         ("主按钮文字/深砖", "ON_ACCENT", "ACCENT_FILL", 4.5),
         ("错误文字/浮层", "ERROR_TEXT", "INK_850", 4.5),
+        # 错误红框画在输入框底上（字段级 htInvalid / 丢失槽边框）：非文字
+        # 图形对比按 WCAG 1.4.11 的 3:1 把关（2026-12 错误色与品牌橙解耦）
+        ("错误提示/输入框底", "ERROR", "FIELD", 3.0),
         ("成功文字/浮层", "SUCCESS_TEXT", "INK_850", 7.0),
         ("警告文字/浮层", "WARNING_TEXT", "INK_850", 7.0),
     ]

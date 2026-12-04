@@ -234,17 +234,20 @@ def check_resources(src):
 
 
 def check_curated_shots():
-    """hdr.png 是用户精修展示图：生成脚本只能校验在位，不能重生成。"""
+    """精修展示图（hdr.png / automation.png 等用户提供的实机图）：生成脚本
+    只能校验在位，不能重生成——CURATED_SHOTS 里每一张都照此办理。"""
     gen = (ROOT / "tests" / "gen_about_shots.py").read_text(encoding="utf-8")
     match = re.search(r"CURATED_SHOTS\s*=\s*\(([^)]*)\)", gen)
     assert match, "gen_about_shots.py must declare CURATED_SHOTS"
-    assert '"hdr.png"' in match.group(1), (
-        "hdr.png must be declared as a curated (never regenerated) shot")
-    assert not re.search(r"_grab\([^)]*hdr\.png", gen), (
-        "gen_about_shots.py must not grab/regenerate hdr.png")
-    assert (DOCS / "about_shots" / "hdr.png").is_file(), (
-        "curated hdr.png is missing; restore it from the source image")
-    print("curated shots OK (hdr.png kept, not regenerated)")
+    curated = re.findall(r'"([^"]+)"', match.group(1))
+    assert curated, "CURATED_SHOTS must not be empty"
+    assert not re.search(r"_grab\([^)]*(?:hdr|automation)\.png", gen), (
+        "gen_about_shots.py must not grab/regenerate curated shots")
+    for name in curated:
+        assert (DOCS / "about_shots" / name).is_file(), (
+            "curated %s is missing; restore it from the source image" % name)
+    print("curated shots OK (%d kept, not regenerated: %s)"
+          % (len(curated), ", ".join(curated)))
 
 
 def check_offline(src):

@@ -9,6 +9,8 @@
 - 午夜石墨底 + 品牌橙强调 + 深砖色动作面 + 浅冰蓝动作字
 - 主操作/已勾选：深砖 #c93b23 + 冰蓝 #e6f7ff；品牌橙 #ff5c38 只做
   选中/强调/警示；电光蓝 #0297de 只做链接/焦点/进度反馈
+- 错误 = 红 #f5222d（2026-12 用户拍板与品牌橙解耦——同色时「选中/强调」
+  与「出错」分不清；错误色是独立语义色，不随 ACCENT 派生）
 - 状态不能只靠颜色：必须同时有图标或文字
 """
 
@@ -53,13 +55,14 @@ TOKENS = {
     "INFO_HOVER": "#33b3f2",
     "INFO_SOFT": "rgba(2,151,222,.14)",
     "INFO_LINE": "rgba(2,151,222,.42)",
-    # 语义（option A 收敛为两色：正常/反馈=电光蓝，警示/错误=品牌橙）
+    # 语义（option A：正常/反馈=电光蓝，警示=暖橙；错误=红——2026-12
+    # 用户拍板与品牌橙解耦，两套预设都不覆盖 ERROR、统一走这里）
     "SUCCESS": "#0297de",
     "SUCCESS_TEXT": "#6cc6f5",
     "WARNING": "#ff8a5c",
     "WARNING_TEXT": "#ffb49e",
-    "ERROR": "#ff5c38",
-    "ERROR_TEXT": "#ff9a7e",
+    "ERROR": "#f5222d",
+    "ERROR_TEXT": "#ff7875",
     # 蓝图网格（About / 空状态）
     "GRID_LINE": "#0e3a4a",
     "GRID_DOT": "#0297de",
@@ -295,8 +298,10 @@ def _derive_on_override(tokens, explicit):
 
     派生关系与源码默认值一一对应：
     - ACCENT → ACCENT_SOFT/_STRONG/_LINE（rgba 变体）、ACCENT_HOVER
-      （混白 10%）、ACCENT_PRESSED（混黑 12%）、ERROR（别名）
+      （混白 10%）、ACCENT_PRESSED（混黑 12%）
     - INFO → INFO_SOFT/_LINE、FOCUS_RING、SUCCESS、GRID_DOT（别名）
+    ERROR **不再**是 ACCENT 的别名（2026-12）：错误色与品牌橙解耦，改
+    强调色不会连带把错误提示变成强调色；要改错误色在外观页单独编辑。
     explicit = 被预设/覆盖显式给出过的键集合；派生键若也被显式给出，
     以显式值为准（预设作者想精确控制 hover/pressed 就直接写进 colors）。
     """
@@ -311,7 +316,6 @@ def _derive_on_override(tokens, explicit):
         _recompute("ACCENT_SOFT", with_alpha(accent, 0.12))
         _recompute("ACCENT_SOFT_STRONG", with_alpha(accent, 0.22))
         _recompute("ACCENT_LINE", with_alpha(accent, 0.35))
-        _recompute("ERROR", accent)
     if "INFO" in explicit:
         info = tokens["INFO"]
         _recompute("INFO_SOFT", with_alpha(info, 0.14))
