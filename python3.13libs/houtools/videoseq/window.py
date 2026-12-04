@@ -20,6 +20,12 @@ node_type_filter=ObjCamera 原生过滤只列 OBJ cam）选相机，前面带跳
 文件夹拖入（2026-11 新增）：拖入文件夹自动扫描第一层中的静帧序列
 （scan_folder_sequences 归组 stem.<数字>.ext），唯一序列直接装载，
 多条弹出列表选择；单帧编号文件不算序列。
+
+越界水印帧（2026-12 新增，默认开）：相机背景 clamp 表达式让播放条
+出界时背景停在首/末帧，但用户无法从画面判断是否已出界。勾选后转换
+完成时在真帧范围前后各外扩一帧——内容为相邻真帧 + 「序列外」上下
+横幅水印（风格 B，2026-12 用户选定），clamp 范围随之扩到
+[首-1, 末+1]，播放条越界即停在带水印的标记帧上，一眼可见。
 """
 
 import os
@@ -34,9 +40,13 @@ from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QSpinBox, QAbstractSpinBox, QSlider, QGroupBox, QFormLayout,
     QFileDialog, QProgressBar, QMenu, QToolTip, QWidget,
-    QListWidget, QListWidgetItem, QDialogButtonBox,
+    QListWidget, QListWidgetItem, QDialogButtonBox, QCheckBox,
 )
-from PySide6.QtCore import Qt, QThread, Signal, QTimer, QSize
+from PySide6.QtCore import Qt, QThread, Signal, QTimer, QSize, QRectF
+from PySide6.QtGui import (
+    QImage, QPainter, QColor, QFont, QFontDatabase, QFontMetrics,
+    QPen, QBrush, QPainterPath,
+)
 
 from houtools.videoseq.ffmpeg import find_ffprobe as _get_ffprobe_path
 from houtools.videoseq.ffmpeg import get_startup_kwargs as _get_startup_kwargs
@@ -232,6 +242,101 @@ def expand_houdini_path(path: str) -> str:
             logger.debug("expandString 失败，保留原目录 %r: %s", dirname, e)
         return os.path.join(dirname, basename)
     return path
+
+
+# ── 越界水印帧（2026-12 新增，用户选定风格 B 上下横幅）──────────────
+# clamp 表达式让背景在序列范围外停在首/末帧，但用户无法从画面判断是否
+# 已出界（痛点）。开启后转换完成时在真帧范围前后各外扩一帧：内容为相邻
+# 真帧 + 「序列外」上下横幅水印，clamp 范围随之扩到 [首-1, 末+1]，播放
+# 条越界即停在带水印的标记帧上，一眼可见。
+#
+# 横幅配色说明：烤进图像内容（非 UI chrome），需要压住任意明暗画面并保
+# 持警报可读性——暗红底白字（对比 ≈9:1）+ 亮红强调，不用主题 ERROR token
+# （亮橙底白字对比不足）。数值 QColor，不含裸 hex（token lint 合规）。
+_MARKER_BAND_BG = QColor(120, 12, 12, 218)
+_MARKER_BAND_FG = QColor(255, 255, 255, 255)
+_MARKER_BAND_ALERT = QColor(255, 82, 82, 255)
+_MARKER_FONT_FAMILY = "Microsoft YaHei"
+_MARKER_FONT_LOADED = False
+
+
+def marker_bounds(start_frame, total_frames, markers):
+    """越界水印帧开启时的相机背景 clamp 范围（first, last）。
+
+    markers=True：真帧 [start, start+total-1]，clamp 扩到
+    [start-1, start+total]。起始帧为 0 时首侧不外扩（负帧号文件名
+    无意义），首侧 clamp 停在 0。markers=False 即真帧范围本身。
+    """
+    first = start_frame - 1 if (markers and start_frame > 0) else start_frame
+    last = start_frame + max(1, total_frames) - 1 + (1 if markers else 0)
+    return first, last
+
+
+def marker_plan(start_frame, total_frames):
+    """越界水印帧任务计划（写帧与横幅文字共用，语义在此锁定）。
+
+    返回 (clamp_first, clamp_last, real_first, real_last, jobs)：
+    clamp 槽位范围喂相机背景表达式；real 范围喂横幅下条「真实序列」
+    文字（两者首尾各差一帧，曾因此写错横幅文案）；jobs 为
+    (槽位, 底图槽位, 是否首侧) 列表，起始帧 0 首侧不排任务。
+    """
+    clamp_first, clamp_last = marker_bounds(start_frame, total_frames, True)
+    real_last = start_frame + max(1, total_frames) - 1
+    jobs = []
+    if clamp_first < start_frame:
+        jobs.append((clamp_first, start_frame, True))
+    jobs.append((clamp_last, clamp_last - 1, False))
+    return clamp_first, clamp_last, start_frame, real_last, jobs
+
+
+def _marker_font(px):
+    global _MARKER_FONT_FAMILY, _MARKER_FONT_LOADED
+    if not _MARKER_FONT_LOADED:
+        _MARKER_FONT_LOADED = True
+        try:
+            fid = QFontDatabase.addApplicationFont(
+                "C:/Windows/Fonts/msyhbd.ttc")
+            fams = QFontDatabase.applicationFontFamilies(fid)
+            if fams:
+                _MARKER_FONT_FAMILY = fams[0]
+        except Exception:
+            pass   # 字体缺失走 Qt 回退链，横幅文字仍可读
+    f = QFont(_MARKER_FONT_FAMILY, -1)
+    f.setPixelSize(max(8, int(px)))
+    f.setBold(True)
+    return f
+
+
+def draw_marker_banners(image, base_slot, first, last, is_start):
+    """在真帧 QImage 上绘制越界水印（风格 B 上下横幅，2026-12 用户选定）。
+
+    上条：<<< 序列外（首帧之前）· 画面为第 N 帧（末帧侧箭头 >>>）；
+    下条：真实序列 first – last ＋ 右侧 OUT OF RANGE 强调。只画上下
+    两条横幅、画面主体零遮挡。返回同一 image（便于链式 save）。
+    """
+    w, h = image.width(), image.height()
+    band_h = max(12, int(h * 0.115))
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.TextAntialiasing)
+    for y0 in (0, h - band_h):
+        painter.fillRect(QRectF(0, y0, w, band_h), _MARKER_BAND_BG)
+    arrow = "<<<" if is_start else ">>>"
+    side = "首帧之前" if is_start else "末帧之后"
+    top = "{} 序列外（{}） · 画面为第 {} 帧".format(
+        arrow, side, str(base_slot).zfill(4))
+    painter.setFont(_marker_font(band_h * 0.52))
+    painter.setPen(QPen(_MARKER_BAND_FG, 1))
+    painter.drawText(QRectF(w * 0.03, 0, w * 0.94, band_h),
+                     Qt.AlignVCenter | Qt.AlignLeft, top)
+    painter.setPen(QPen(_MARKER_BAND_FG, 1))
+    painter.drawText(QRectF(w * 0.03, h - band_h, w * 0.94, band_h),
+                     Qt.AlignVCenter | Qt.AlignLeft, "真实序列 {} – {}".format(
+                         str(first).zfill(4), str(last).zfill(4)))
+    painter.setPen(QPen(_MARKER_BAND_ALERT, 1))
+    painter.drawText(QRectF(w * 0.03, h - band_h, w * 0.94, band_h),
+                     Qt.AlignVCenter | Qt.AlignRight, "OUT OF RANGE")
+    painter.end()
+    return image
 
 
 def prefix_error(prefix: str) -> str:
@@ -1514,6 +1619,17 @@ class _VideoToSequenceWindow(QWidget):
         dir_row.addWidget(self._output_dir_btn)
         layout.addLayout(dir_row)
 
+        # 首尾越界水印帧（2026-12 新增，默认开）：clamp 后播放条出界
+        # 无感知——外扩帧打「序列外」上下横幅水印作提示
+        self._marker_chk = QCheckBox("首尾外扩越界水印帧")
+        self._marker_chk.setChecked(True)
+        self._marker_chk.setToolTip(
+            "转换完成后在首帧前、末帧后各写一帧越界标记：画面为相邻真帧\n"
+            "＋「序列外」上下横幅水印。相机背景的 clamp 范围随之扩展，\n"
+            "播放条越界时背景停在带水印的标记帧上，一眼可见。\n"
+            "注意：这两帧会留在输出目录，同前缀序列扫描会把它们算进去。")
+        layout.addWidget(self._marker_chk)
+
         # 输出路径预览
         self._output_path_label = QLabel(
             "输出路径示例: $HIP/images/{视频或序列名}/cam.1001.jpg"
@@ -1528,6 +1644,7 @@ class _VideoToSequenceWindow(QWidget):
         self._start_frame_spin.valueChanged.connect(self._update_output_preview)
         self._padding_spin.valueChanged.connect(self._update_output_preview)
         self._prefix_edit.textChanged.connect(self._update_output_preview)
+        self._marker_chk.toggled.connect(self._update_output_preview)
 
         parent_layout.addWidget(group)
 
@@ -1604,9 +1721,10 @@ class _VideoToSequenceWindow(QWidget):
         prefix = self._prefix_edit.text().strip() or "cam"
         padding = self._padding_spin.value()
         start = self._start_frame_spin.value()
-        self._output_path_label.setText(
-            f"输出路径示例: .../{prefix}.{str(start).zfill(padding)}.jpg"
-        )
+        text = f"输出路径示例: .../{prefix}.{str(start).zfill(padding)}.jpg"
+        if self._marker_chk.isChecked():
+            text += "（首尾各外扩一帧越界水印）"
+        self._output_path_label.setText(text)
 
     # ── Event Handlers ───────────────────────────────────────────────
 
@@ -2079,6 +2197,8 @@ class _VideoToSequenceWindow(QWidget):
         self._last_prefix = prefix
         self._last_padding = padding
         self._last_start_frame = start_frame
+        self._last_quality = quality
+        self._last_markers = self._marker_chk.isChecked()
         self._last_camera = self._camera_edit.text().strip()
 
         # 切换到转换中状态
@@ -2265,19 +2385,75 @@ class _VideoToSequenceWindow(QWidget):
         # 若选择了相机，设置其 Background Image 参数（读开工快照：转换
         # 期间用户可能已切换相机，不能把上一轮的背景路径写到新选的相机
         # 上——与目录/前缀快照同一契约）
+        # 越界水印帧（勾选时）：真帧范围前后各外扩一帧「序列外」横幅标记
+        # ——属于序列产物本身，与是否选择相机无关。首末帧取本次实际写出
+        # 帧号（成功路径 frames_done == 计划帧数），不用 UI 当前值——
+        # 转换期间用户可能已改起始帧输入框，与目录/前缀快照同一契约
+        start = getattr(self, "_last_start_frame", None)
+        markers = bool(getattr(self, "_last_markers", False))
+        first = last = None
+        if start is not None:
+            if markers:
+                marker_failures = self._write_marker_frames(
+                    output_dir, start, total_frames)
+                if marker_failures:
+                    self._show_status_hint(
+                        "转换完成，但越界水印帧写入失败："
+                        + "；".join(marker_failures))
+                else:
+                    self._status_label.setText(
+                        "转换完成！共提取 {} 帧（含首尾越界水印帧）".format(
+                            total_frames))
+            first, last = marker_bounds(start, total_frames, markers)
+
+        # 若选择了相机，设置其 Background Image 参数（读开工快照：转换
+        # 期间用户可能已切换相机，不能把上一轮的背景路径写到新选的相机
+        # 上——与目录/前缀快照同一契约）；clamp 范围含越界水印帧槽位
         cam_path = getattr(self, "_last_camera", "")
         if cam_path:
-            # 序列首末帧取本次实际写出帧号（成功路径 frames_done == 计划
-            # 帧数），不用 UI 当前值——转换期间用户可能已改起始帧输入框，
-            # 与目录/前缀快照同一契约
-            first = getattr(self, "_last_start_frame", None)
-            last = None if first is None else first + total_frames - 1
             self._set_camera_background(cam_path, output_dir, first, last)
 
         dialogs.info(
             self, "完成",
             f"成功提取 {total_frames} 帧序列图\n\n输出目录:\n{output_dir}",
         )
+
+    def _write_marker_frames(self, output_dir, start_frame, total_frames):
+        """转换成功后写首尾越界水印帧（勾选时，2026-12 用户选定风格 B）。
+
+        槽位 = 真帧范围两端的（首-1 / 末+1，起始帧 0 时首侧不写），
+        底图 = 相邻真帧重编码（JPG，质量与输出设置一致）。返回失败说明
+        列表（空=全部成功）。装饰性步骤：失败不绑架转换结果，调用方
+        黄字提示（与 vm_background 同口径）。
+        """
+        prefix = getattr(self, "_last_prefix", "cam")
+        padding = getattr(self, "_last_padding", 4)
+        quality = getattr(self, "_last_quality", 90)
+        clamp_first, clamp_last, real_first, real_last, jobs = marker_plan(
+            start_frame, total_frames)
+        failures = []
+        for slot, base_slot, is_start in jobs:
+            slot_path = os.path.join(
+                output_dir,
+                "{}.{}.jpg".format(prefix, str(slot).zfill(padding)))
+            try:
+                base_path = os.path.join(
+                    output_dir,
+                    "{}.{}.jpg".format(prefix,
+                                       str(base_slot).zfill(padding)))
+                base = QImage(base_path)
+                if base.isNull():
+                    failures.append(
+                        "{}（底图缺失或读取失败）".format(base_path))
+                    continue
+                marked = draw_marker_banners(
+                    base.convertToFormat(QImage.Format_RGB32),
+                    base_slot, real_first, real_last, is_start)
+                if not marked.save(slot_path, "JPG", quality):
+                    failures.append("{}（写出失败）".format(slot_path))
+            except Exception as exc:   # 权限/盘符等 IO 异常同装饰性口径
+                failures.append("{}（{}）".format(slot_path, exc))
+        return failures
 
     def _set_camera_background(self, cam_path, output_dir,
                                first_frame=None, last_frame=None):

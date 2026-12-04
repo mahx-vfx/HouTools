@@ -81,6 +81,12 @@
 
 - 转换完成后写所选相机 `vm_background`（用开工快照的原始目录文本构建路径，**目录部分经 `expand_houdini_path` 展开成绝对路径再填入**——2026-11 用户指定，工程挪动后背景不悬空；basename 原样保留，`expandString` 在这里会把序列标记展开成当前帧号、背景退化成单帧）**并确保 `vm_bgenable`=1**（启用背景，用户指定）。
 - **basename 帧号走 padzero+clamp 表达式（2026-12 用户指定，H21/H22 hython 双版实证）**：`` `padzero(位数,clamp($F位数,首,末))` ``（如 `` cam.`padzero(4,clamp($F4,12,53))`.jpg ``）——播放条超出序列范围时背景钳在首/末帧而不是空白（旧 `$F4` 形态在范围外找不到文件、背景消失）。首末帧 = **本次实际写出帧号范围**（`_last_start_frame` 快照 + `done` 信号的 frames_done 推导，转换期间用户改 UI 不影响——与目录/前缀快照同一契约）；位数沿用帧号位数（clamp 内 `$F<pad>` 取数值帧号）。padzero 溢出不截断（`padzero(4,12000)`→"12000"）与 ffmpeg `%04d` 一致，起始帧+总帧数超位时背景仍与文件名对得上（「帧号位数不足」弹窗里旧"背景路径会失配"的说法随此删除）。范围快照缺失的异常路径回退旧 `$F<pad>` 形态（smoke 两条分支都锁）。
+- **首尾越界水印帧（2026-12 新增，默认开，用户痛点：clamp 后出界无感知）**：输出设置勾选项，转换成功后 `_write_marker_frames` 在真帧范围前后各外扩一帧——相邻真帧打底 + 风格 B 上下横幅水印（2026-12 用户从三风格样张中选定；上条「<<< 序列外（首帧之前）· 画面为第 N 帧」/「>>> 序列外（末帧之后）…」，下条「真实序列 … – …」+ 右侧 OUT OF RANGE；只画两条横幅、画面主体零遮挡）。机制要点：
+  - **clamp 范围由纯函数 `marker_bounds()` 统一给出**（完成回调与写帧共用）：markers=True 时 [首-1, 末+1]；**起始帧 0 首侧不外扩**（负帧号文件名无意义，`first < start_frame` 才排首侧任务）。
+  - **与相机选择无关**：marker 属于序列产物本身，`_on_extract_finished` 里在相机背景写回之前执行；底图 = 相邻真帧（`QImage` 读 → `draw_marker_banners` → JPG 重编码，质量用 `_last_quality` 快照，与输出设置一致）；底图缺失/写出失败计入失败列表 → `_show_status_hint` 黄字（vm_background 同口径，不绑架主流程），全部成功时状态文案追加「（含首尾越界水印帧）」。
+  - **横幅配色为数值 QColor（无裸 hex，token lint 合规）**：暗红底 `(120,12,12,218)` 白字 + 亮红 `(255,82,82)` 强调——烤进图像内容非 UI chrome，暗红底白字对比 ≈9:1 压得住任意明暗画面，不用 ERROR token（亮橙底白字对比不足）；218 alpha 是用户选定样张的微透观感，勿改纯色。字体 Microsoft YaHei（`addApplicationFont(C:/Windows/Fonts/msyhbd.ttc)` 失败走 Qt 回退链，`_MARKER_FONT_LOADED` 幂等）。
+  - **marker 与真帧同前缀同模式**：旧序列 `.bak` 让位/取消还原机制天然覆盖上一轮 marker；本工具「文件夹拖入」、MPlay `seqls` 等按序号扫描的下游会把它们当真帧（勾选项 tooltip 已说明，用户知情接受）。marker 槽位文件名 `str(n).zfill(padding)` 与 ffmpeg `%0Nd` 同为"不足补零、超位自然宽度"，溢出场景不失配。
+  - **测试**：smoke 固化 `marker_bounds` 五例（含起始帧 0 与单帧序列）+ 横幅四角特征断言（218 alpha 叠底非纯色，按红高绿蓝低判定）+ 画面主体中心像素不被改写 + 底图缺失失败路径（无头必走）+ IO 成功路径按 qjpeg 能力分流（裸环境无 qjpeg 跳过，GUI 会话完整）。
 - **该步骤只捕 ImportError 曾让锁定参数的 PermissionError 掀翻 `_on_extract_finished`、"完成"弹窗永不出现**——现补 except Exception + 状态栏黄字（帧已导出，装饰性步骤失败不绑架主流程）。
 - **缺帧序列提前结束判为失败（2026-11 复审修复）**：image2 在缺口断流且 rc=0（既有记录），旧版当"成功"收尾会把全部旧序列 `.bak` 清掉——缺口后的原始帧不可恢复。现 `_ExtractWorker` 检测 `frames_done < 帧号完整范围` 走 error 路径，`_on_extract_error` 还原备份；缺口前已写帧留在输出目录由提示说明。
 - **让位失败即中止转换（同批复审）**：任一旧文件 `.bak` 让位/崩溃备份保底改名失败时，旧版只记日志继续带 `-y` 开工——失败文件无备份、取消时不可恢复。现中止整次转换、还原已让位文件并弹窗列出失败路径。

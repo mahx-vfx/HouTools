@@ -4130,12 +4130,16 @@ def main():
     try:
         sys.modules["hou"] = _BgHou(bg_cam)
         bg_win._set_camera_background("/obj/camA", "C:/out", 12, 53)
+        bg_plain = bg_cam.values.get("vm_background", "")
+        # 越界水印帧开启时 clamp 范围外扩（marker_bounds 结果直接流入）
+        bg_win._set_camera_background("/obj/camA", "C:/out", 11, 54)
+        bg_marker = bg_cam.values.get("vm_background", "")
     finally:
         if _saved_hou_bg is None:
             sys.modules.pop("hou", None)
         else:
             sys.modules["hou"] = _saved_hou_bg
-    bg = bg_cam.values.get("vm_background", "")
+    bg = bg_plain
     assert bg_cam.values.get("vm_bgenable") == 1, bg_cam.values
     assert "$HIP" not in bg, "背景路径必须落成绝对路径"
     assert "`padzero(4,clamp($F4,12,53))`" in bg, bg
@@ -4143,6 +4147,7 @@ def main():
     assert "mantra1" in bg and (
         bg.startswith("C:/proj/shot01")
         or bg.startswith("C:\\proj\\shot01")), bg
+    assert "`padzero(4,clamp($F4,11,54))`" in bg_marker, bg_marker
 
     # 范围快照缺失的异常路径回退旧 $F<pad> 形态
     bg_cam_fb = _BgCam()
@@ -4163,6 +4168,71 @@ def main():
     bg_win.deleteLater()
     bg_win_fb.deleteLater()
     print("videoseq camera background absolute path OK")
+
+    # 越界水印帧（2026-12 新增）：marker_bounds 纯函数 + 风格 B 横幅绘制
+    # （上下横幅暗红底白字，画面主体零遮挡；起始帧 0 首侧不外扩）
+    from houtools.videoseq.window import (
+        marker_bounds, marker_plan, draw_marker_banners, _MARKER_BAND_BG)
+    from PySide6.QtGui import QImageWriter as _QImgWriter
+    from PySide6.QtGui import QImage, QColor
+    assert marker_bounds(12, 42, True) == (11, 54)
+    assert marker_bounds(12, 42, False) == (12, 53)
+    assert marker_bounds(0, 42, True) == (0, 42), "起始帧 0 首侧不外扩"
+    assert marker_bounds(1, 1, True) == (0, 2)
+    assert marker_bounds(1001, 3, True) == (1000, 1004)
+    # 任务计划语义锁定：clamp 槽位喂背景表达式、real 范围喂横幅
+    # 「真实序列」文字（两者首尾各差一帧）、jobs=（槽位, 底图槽位, 首侧）
+    assert marker_plan(12, 42) == (
+        11, 54, 12, 53, [(11, 12, True), (54, 53, False)])
+    assert marker_plan(0, 42) == (
+        0, 42, 0, 41, [(42, 41, False)]), "起始帧 0 只排末侧任务"
+    assert marker_plan(1, 1) == (
+        0, 2, 1, 1, [(0, 1, True), (2, 1, False)]), "单帧序列两侧同底图"
+    img = QImage(320, 180, QImage.Format_RGB32)
+    img.fill(QColor(90, 130, 90))
+    marked = draw_marker_banners(img.copy(), 10, 10, 59, True)
+
+    def _band_like(px):
+        # 横幅底色带 218 alpha（用户选定样张的微透观感），叠在底图上
+        # 不是 exact 纯色——按暗红特征断言（红高、绿蓝低），JPEG 路径
+        # 同口径容忍编解码位移
+        return px.red() > 100 and px.green() < 60 and px.blue() < 60
+
+    for px_x, py in ((2, 2), (317, 2), (2, 177), (317, 177)):
+        assert _band_like(QColor(marked.pixel(px_x, py))), \
+            "上下横幅底色必须压满两条带（四角验证）"
+    mid = QColor(marked.pixel(160, 90))
+    assert (mid.red(), mid.green(), mid.blue()) == (90, 130, 90), \
+        "风格 B 只画上下横幅，画面主体不得被改写"
+
+    # 写盘失败路径（无头必走）：底图缺失 → 两侧各一条失败说明，不抛异常
+    mk_win = _VideoToSequenceWindow()
+    mk_win._last_prefix = "cam"
+    mk_win._last_padding = 4
+    mk_win._last_quality = 90
+    with tempfile.TemporaryDirectory(prefix="houtools_marker_empty.") as md:
+        fails = mk_win._write_marker_frames(md, 12, 42)
+    assert len(fails) == 2, fails
+
+    # 成功路径按 qjpeg 能力分流（裸环境无 qjpeg，GUI 会话完整）
+    if b"jpg" in _QImgWriter.supportedImageFormats():
+        with tempfile.TemporaryDirectory(prefix="houtools_marker_io.") as md:
+            for slot in (12, 53):
+                base = QImage(160, 90, QImage.Format_RGB32)
+                base.fill(QColor(90, 130, 90))
+                assert base.save(os.path.join(md, "cam.%04d.jpg" % slot),
+                                 "JPG", 90)
+            fails = mk_win._write_marker_frames(md, 12, 42)
+            assert fails == [], fails
+            lo = QImage(os.path.join(md, "cam.0011.jpg"))
+            hi = QImage(os.path.join(md, "cam.0054.jpg"))
+            assert not lo.isNull() and not hi.isNull(), "两张水印帧必须落盘"
+            assert _band_like(QColor(lo.pixel(2, 2))), \
+                "水印帧横幅底色应压住角部"
+    else:
+        print("videoseq marker IO skipped (no qjpeg in bare env)")
+    mk_win.deleteLater()
+    print("videoseq marker bounds + banners OK")
 
     # ExecutionEngine 构造（回归：曾因缺 data_manager import 在此 NameError）
     from houtools.automation.execution_engine import ExecutionEngine
