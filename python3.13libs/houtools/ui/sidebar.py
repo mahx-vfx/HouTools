@@ -178,8 +178,8 @@ def _draw_tag_icon(p, color):
 
 
 def sidebar_icon_pixmap(kind, size, dpr, tint=None):
-    """侧栏行首图标：grid/star/folder/tag/level/sliders/code 扁平线稿，
-    toolbox/tag 为矢量文件渲染（icons/*.svg，见 _SVG_ICONS 注册表）。
+    """侧栏行首图标：grid/star/folder/tag/level/sliders/code/hda 扁平
+    线稿，toolbox/tag 为矢量文件渲染（icons/*.svg，见 _SVG_ICONS 注册表）。
 
     线稿 QPainter 手绘（颜色随主题实时取、不新增资源文件）；矢量
     图 QSvgRenderer 直渲染，fill 整体替换实现着色。统一在 14×14 逻辑
@@ -267,6 +267,25 @@ def sidebar_icon_pixmap(kind, size, dpr, tint=None):
         p.drawLine(QtCore.QPointF(9.2, 3.6), QtCore.QPointF(12.2, 7.0))
         p.drawLine(QtCore.QPointF(12.2, 7.0), QtCore.QPointF(9.2, 10.4))
         p.drawLine(QtCore.QPointF(8.0, 2.8), QtCore.QPointF(6.0, 11.2))
+    elif kind == "hda":
+        # 立方体线框（数字资产语义：单文件打包的节点箱体，2026-12 随
+        # operator HDA 卡片加入；侧栏行/显示开关同用）
+        pen = QtGui.QPen(QtGui.QColor(color), 1.5)
+        pen.setJoinStyle(QtCore.Qt.RoundJoin)
+        p.setPen(pen)
+        p.setBrush(QtCore.Qt.NoBrush)
+        p.drawRoundedRect(QtCore.QRectF(2.0, 5.0, 7.5, 7.5), 1.2, 1.2)
+        path = QtGui.QPainterPath()
+        path.moveTo(2.0, 5.0)      # 前面左上 → 顶面展开
+        path.lineTo(4.5, 2.5)
+        path.lineTo(12.0, 2.5)
+        path.lineTo(12.0, 10.0)    # 右侧面右缘
+        path.lineTo(9.5, 12.5)     # 收回前面右下角
+        path.moveTo(9.5, 5.0)      # 前面右上 → 顶面右前
+        path.lineTo(12.0, 2.5)
+        path.moveTo(4.5, 2.5)      # 顶面左缘垂线
+        path.lineTo(4.5, 5.0)
+        p.strokePath(path, pen)
     elif kind == "star":
         # 与卡片收藏角标同一素材（favorite_badge.svg）；QtSvg 缺失或
         # 文件损坏时回退 QPainter 手绘星

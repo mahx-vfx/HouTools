@@ -65,6 +65,7 @@ CATEGORY_LABELS = {
     "decoration": "Decoration（装饰）",
     "parmTemplate": "Parm Template（参数模板）",
     "data": "Data（数据）",
+    "hda": "HDA（数字资产）",
     "code": "Code（代码块）",
 }
 
@@ -83,6 +84,7 @@ class RecipeInfo:
     houdini_version: str = ""  # 保存该 recipe 时的 Houdini 版本（info 块）
     net_category: str = ""     # 目标网络类别（"Sop"/"Lop"/...，卡片展示用）
     node_count: int = -1       # 内含节点总数；-1 = 不适用（参数预设等）
+    icon: str = ""             # HDA 图标名（operator 卡片缩略图回退，GUI 取图）
 
     @property
     def display_label(self):
@@ -189,6 +191,9 @@ def scan_library_files(lib_dirs):
 # 会话改动种类（_scan_library_actions 的待办项）
 INSTALL = "install"
 UNINSTALL = "uninstall"
+# 用户显式拖入意图的会话级安装（change_oplibraries_file=False，不写
+# OPlibraries——重启会话自动消失，与扫描安装的持久语义区分开）
+INSTALL_SESSION = "install_session"
 
 
 def _file_size(path):
@@ -198,26 +203,89 @@ def _file_size(path):
         return -1
 
 
+def _hfs_prefix():
+    """$HFS 归一前缀（under_hfs 判定用；读不到返回 None）。"""
+    try:
+        import hou
+        hfs = hou.text.expandString("$HFS")
+    except Exception:
+        hfs = os.environ.get("HFS", "")
+    if not hfs:
+        return None
+    try:
+        return os.path.realpath(hfs).lower() + os.sep
+    except (OSError, ValueError):
+        return None
+
+
+def _hda_info_from_definition(defn, path):
+    """从 operator 类定义读卡片元信息（未安装的文件同样可读，实测）。
+
+    读不到名字的定义跳过（返回 None）；其余属性逐个兜底——第三方
+    .hda 是不可信输入，任何字段异常都不该掀翻扫描。
+    """
+    try:
+        cat = defn.nodeTypeCategory()
+        name = defn.nodeTypeName()
+    except Exception as exc:
+        log.debug("read operator definition in %s failed: %s", path, exc)
+        return None
+    if not name:
+        return None
+    try:
+        label = str(defn.description() or "")
+    except Exception:
+        label = ""
+    try:
+        icon = str(defn.icon() or "")
+    except Exception:
+        icon = ""
+    info = RecipeInfo(
+        name=str(name), label=label, category="hda", library=path,
+        net_category=cat.name() if cat is not None else "", icon=icon)
+    hfs_prefix = _hfs_prefix()
+    if hfs_prefix:
+        try:
+            info.under_hfs = os.path.realpath(
+                path).lower().startswith(hfs_prefix)
+        except (OSError, ValueError):
+            pass
+    return info
+
+
 def _scan_library_actions(lib_dirs):
-    """扫描 + 预检，不改动会话：返回 (keep, actions)。
+    """扫描 + 预检，不改动会话：返回 (keep, actions, hda_infos)。
 
     keep = 已装载且确含 recipe 定义的文件（_norm 键）；actions = 待执行的
     会话改动 (kind, path, key, size)，kind 为 INSTALL / UNINSTALL，按扫描
-    序排列。日志与取舍见 ensure_libraries_installed。
+    序排列；hda_infos = 扫描中顺带收集的 operator 类定义卡片（普通 HDA，
+    复用同一次 definitionsInFile 调用，零额外 I/O）。日志与取舍见
+    ensure_libraries_installed。
     """
     import hou
     loaded = {_norm(p) for p in hou.hda.loadedFiles()}
     data_cat = hou.dataNodeTypeCategory().name()
     keep = set()
     actions = []
+    hda_infos = []
+    seen_hda = set()
     for path in scan_library_files(lib_dirs):
         key = _norm(path)
         try:
             defns = hou.hda.definitionsInFile(path)
-            has_recipe = any(
-                d.nodeTypeCategory() is not None
-                and d.nodeTypeCategory().name() == data_cat
-                for d in defns)
+            has_recipe = False
+            for d in defns:
+                try:
+                    cat = d.nodeTypeCategory()
+                except Exception:
+                    cat = None
+                if cat is not None and cat.name() == data_cat:
+                    has_recipe = True
+                    continue
+                info = _hda_info_from_definition(d, path)
+                if info is not None and info.name not in seen_hda:
+                    seen_hda.add(info.name)
+                    hda_infos.append(info)
         except Exception as exc:
             # 读不到定义（83B 空壳、损坏、杀软/同步盘瞬时占用）：文件
             # 保留，只在其仍占着会话时卸载还原（历史安装残留）
@@ -229,18 +297,16 @@ def _scan_library_actions(lib_dirs):
                             " kept for manual cleanup: %s", path, size, exc)
             continue
         if not has_recipe:
-            # 误放进来的普通 OTL：不装（也就不存在"装了再卸"），文件
-            # 保留、静默跳过。lib_dirs 与 OTL 目录重叠是常态——在扫描
-            # 路径上的文件会话里本来就装载着，未装载的是真不相关文件
-            # （2026-11 用户拍板：两类一律不刷屏；本 logger DEBUG 全放
-            # 行，降级无意义，只能不发）。已装载的也不卸载——可能正被
-            # 场景节点引用，卸载会把引用打挂
+            # 纯 operator 文件（普通 HDA）：不装不卸——卡片按需会话级
+            # 安装；lib_dirs 与 OTL 目录重叠是常态，已装载的更不能卸
+            # （可能正被场景节点引用，卸载会把引用打挂）。未装载的不刷
+            # 屏（2026-11 用户拍板；本 logger DEBUG 全放行，降级无意义）
             continue
         if key in loaded:
             keep.add(key)
         else:
             actions.append((INSTALL, path, key, -1))
-    return keep, actions
+    return keep, actions, hda_infos
 
 
 def _apply_library_action(pacer, kind, path, key, size=-1, keep=None):
@@ -259,6 +325,14 @@ def _apply_library_action(pacer, kind, path, key, size=-1, keep=None):
         except Exception as exc2:
             log.warning("uninstall unreadable recipe library %s "
                         "failed: %s", path, exc2)
+        return
+    if kind == INSTALL_SESSION:
+        # 用户显式拖入的 operator HDA：仅本会话安装（不写 OPlibraries，
+        # 重启会话自动消失——拖入 HDA 不应常驻用户库）
+        try:
+            hou.hda.installFile(path, change_oplibraries_file=False)
+        except Exception as exc:
+            log.warning("session install %s failed: %s", path, exc)
         return
     try:
         hou.hda.installFile(path)
@@ -286,10 +360,15 @@ class _InstallChain:
         self.pacer = hdaindex.Pacer()
 
     def next_action(self):
+        # 手工入队的待办（如 operator HDA 的会话级安装）优先排空——
+        # provider 链每步重扫不断产出新待办，后置会被永久饿死
+        if self.actions:
+            return self.actions.pop(0)
         if self.provider is not None:
-            _keep, actions = _scan_library_actions(self.provider() or [])
+            _keep, actions, _infos = _scan_library_actions(
+                self.provider() or [])
             return actions[0] if actions else None
-        return self.actions.pop(0) if self.actions else None
+        return None
 
     def run(self):
         global _CHAIN
@@ -350,11 +429,45 @@ def install_libraries_when_idle(lib_dirs_provider, on_complete=None):
             on_complete()
         return
     global _CHAIN
+    if on_complete is not None:
+        # 完成回调先注册再起链（新链条分支此前会把 on_complete 静默
+        # 丢弃——只有"已有链条"分支注册；operator HDA 拖入安装依赖
+        # 该回调创建节点，2026-12 修复）
+        _DEFER_DONE_CALLBACKS.append(on_complete)
     if _CHAIN is None:
         _CHAIN = _InstallChain(provider=lib_dirs_provider)
         _CHAIN.run()
-    elif on_complete is not None:
-        _DEFER_DONE_CALLBACKS.append(on_complete)
+
+
+def _ensure_and_scan(lib_dirs):
+    """ensure_libraries_installed 的完整形态：同一次扫描里顺带收集
+    operator HDA 卡片，返回 (keep, hda_infos)。语义与坑表见
+    ensure_libraries_installed 文档。"""
+    keep, actions, hda_infos = _scan_library_actions(lib_dirs)
+    if actions:
+        if hdaindex.has_event_loop():
+            # GUI：入队事件循环驱动的链条（在跑链条则并入，防同一文件双
+            # 重装库）；keep 不含待装文件——枚举暂缺，链条完成后由
+            # when_deferred_installs_done 的补刷新兜底
+            global _CHAIN
+            chain = _CHAIN
+            if chain is None:
+                chain = _CHAIN = _InstallChain(actions=actions)
+                chain.run()
+            elif chain.provider is None:
+                # provider 链条每步重扫（覆盖同源 lib_dirs），新文件自动
+                # 纳入；仅排队的固定动作链需要并入新待办
+                queued = {a[2] for a in chain.actions}
+                for action in actions:
+                    if action[2] not in queued:
+                        chain.actions.append(action)
+                        queued.add(action[2])
+        else:
+            # 无头（无 Qt 事件循环）：同步执行，阻塞等待有界
+            pacer = hdaindex.Pacer()
+            for kind, path, key, size in actions:
+                _apply_library_action(pacer, kind, path, key, size, keep)
+    return keep, hda_infos
 
 
 def ensure_libraries_installed(lib_dirs):
@@ -387,31 +500,7 @@ def ensure_libraries_installed(lib_dirs):
       录，未经确认的自动删除不可接受；原 <512B 空壳自愈已按用户要求
       撤除）。
     """
-    keep, actions = _scan_library_actions(lib_dirs)
-    if actions:
-        if hdaindex.has_event_loop():
-            # GUI：入队事件循环驱动的链条（在跑链条则并入，防同一文件双
-            # 重装库）；keep 不含待装文件——枚举暂缺，链条完成后由
-            # when_deferred_installs_done 的补刷新兜底
-            global _CHAIN
-            chain = _CHAIN
-            if chain is None:
-                chain = _CHAIN = _InstallChain(actions=actions)
-                chain.run()
-            elif chain.provider is None:
-                # provider 链条每步重扫（覆盖同源 lib_dirs），新文件自动
-                # 纳入；仅排队的固定动作链需要并入新待办
-                queued = {a[2] for a in chain.actions}
-                for action in actions:
-                    if action[2] not in queued:
-                        chain.actions.append(action)
-                        queued.add(action[2])
-        else:
-            # 无头（无 Qt 事件循环）：同步执行，阻塞等待有界
-            pacer = hdaindex.Pacer()
-            for kind, path, key, size in actions:
-                _apply_library_action(pacer, kind, path, key, size, keep)
-    return keep
+    return _ensure_and_scan(lib_dirs)[0]
 
 
 def _run_deferred(pacer, steps):
@@ -530,40 +619,45 @@ def category_mapping():
 
 
 def list_recipes(lib_dirs=None):
-    """枚举用户库里的 recipe（lib_dirs 空 → 返回空列表）。"""
+    """枚举用户库里的 recipe 与 operator HDA 卡片（lib_dirs 空 → 空列表）。
+
+    HDA 卡片来自扫描时顺带收集的 operator 类定义（未安装的普通 .hda 也
+    枚举，按需会话级安装）——keep 为空也不能吞掉它们。
+    """
     if not lib_dirs:
         return []
     import hou
     import recipeutils as ru
 
-    keep = ensure_libraries_installed(lib_dirs)
-    if not keep:
-        return []
-
-    mapping = category_mapping()
-    hfs = hou.text.expandString("$HFS")
-    seen = set()
+    keep, hda_infos = _ensure_and_scan(lib_dirs)
     out = []
-    for cat_key, cat in mapping:
-        try:
-            names = ru.recipeNames(cat, include_label=False, pad=False)
-        except Exception as exc:
-            log.warning("recipeNames(%s) failed: %s", cat_key, exc)
-            continue
-        for name in names:
-            if name in seen:
+    if keep:
+        mapping = category_mapping()
+        hfs = hou.text.expandString("$HFS")
+        seen = set()
+        for cat_key, cat in mapping:
+            try:
+                names = ru.recipeNames(cat, include_label=False, pad=False)
+            except Exception as exc:
+                log.warning("recipeNames(%s) failed: %s", cat_key, exc)
                 continue
-            seen.add(name)
-            # 先按库文件过滤：非用户库（出厂 $HFS / Labs / 偏好库）的
-            # definition 不解析 data.recipe.json——全量枚举里大头是出厂
-            # recipe，逐个 JSON 解析白烧时间
-            lib_path = _definition_library(name)
-            if not lib_path or _norm(lib_path) not in keep:
-                continue
-            info = RecipeInfo(name=name, category=cat_key, library=lib_path)
-            _read_header(info, hfs)
-            if info.library and _norm(info.library) in keep:
-                out.append(info)
+            for name in names:
+                if name in seen:
+                    continue
+                seen.add(name)
+                # 先按库文件过滤：非用户库（出厂 $HFS / Labs / 偏好库）的
+                # definition 不解析 data.recipe.json——全量枚举里大头是出厂
+                # recipe，逐个 JSON 解析白烧时间
+                lib_path = _definition_library(name)
+                if not lib_path or _norm(lib_path) not in keep:
+                    continue
+                info = RecipeInfo(name=name, category=cat_key, library=lib_path)
+                _read_header(info, hfs)
+                if info.library and _norm(info.library) in keep:
+                    out.append(info)
+    # 同名 operator 定义跨文件撞名：扫描序先者胜（与 Houdini 库优先级
+    # 二选一的语义对齐，只是命中哪个库由扫描序决定）
+    out.extend(hda_infos)
     order = {k: i for i, k in enumerate(CATEGORY_LABELS)}
     out.sort(key=lambda r: (order.get(r.category, 99),
                             r.display_label.lower()))
@@ -902,6 +996,136 @@ def _align_items_to_position(name, result, position):
     for node in items.values():
         p = node.position()
         node.setPosition(hou.Vector2(p.x() + dx, p.y() + dy))
+
+
+# --------------------------------------------------------------------------
+# operator HDA（普通数字资产）：会话级安装 + 实例化
+# --------------------------------------------------------------------------
+
+def hda_installed(info):
+    """operator HDA 卡片对应的节点类型当前是否已装载。
+
+    卡片在未安装时就存在（扫描即枚举），实例化前用它判定是否需要临时
+    安装；任何异常/类别缺失一律按未安装处理。
+    """
+    import hou
+    try:
+        cat = hou.nodeTypeCategories().get(info.net_category or "")
+        if cat is None:
+            return False
+        ntype = hou.nodeType(cat, info.name)
+        if ntype is None:
+            return False
+        defn = ntype.definition()
+        return defn is not None and bool(defn.isInstalled())
+    except Exception as exc:
+        log.debug("check hda installed for %s failed: %s", info.name, exc)
+        return False
+
+
+def install_hda_files_deferred(paths, on_complete=None):
+    """把指定 .hda 文件会话级安装（INSTALL_SESSION，不写 OPlibraries）。
+
+    用户显式拖入意图的安装入口，不走扫描预检（卡片本身即扫描产物）。
+    GUI 下入队装库链条——provider 链条运行期间也允许并入（全插件同时刻
+    只发一个 HDA 事件的节奏约束由 _CHAIN 单实例保证），完成后主线程回调
+    on_complete；无头下同步执行后回调。
+    """
+    import hou
+    loaded = {_norm(p) for p in hou.hda.loadedFiles()}
+    pending = []
+    seen = set()
+    for p in paths or []:
+        key = _norm(p)
+        if key in seen or key in loaded:
+            continue
+        seen.add(key)
+        pending.append((INSTALL_SESSION, p, key, _file_size(p)))
+    if not pending:
+        if on_complete is not None:
+            hdaindex.call_later(on_complete, 0)
+        return
+    if hdaindex.has_event_loop():
+        global _CHAIN
+        chain = _CHAIN
+        if chain is None:
+            chain = _CHAIN = _InstallChain(actions=pending)
+            chain.run()
+        else:
+            # INSTALL_SESSION 是显式用户意图，provider 链条运行期间也允许
+            # 并入（next_action 先排空手工待办再走 provider 重扫）
+            queued = {a[2] for a in chain.actions}
+            for action in pending:
+                if action[2] not in queued:
+                    chain.actions.append(action)
+                    queued.add(action[2])
+        if on_complete is not None:
+            when_deferred_installs_done(on_complete)
+    else:
+        pacer = hdaindex.Pacer()
+        for action in pending:
+            _apply_library_action(pacer, *action)
+        if on_complete is not None:
+            on_complete()
+
+
+def check_hda_context(info, pane):
+    """operator HDA 与目标网络层级的匹配检查，不匹配抛 ContextMismatch。
+
+    定义只属于一个节点类别（definition 的 nodeTypeCategory），比对
+    pane.pwd().childTypeCategory()（不能用 pwd.type().category，见
+    _check_tool_context 注释——pwd 是容纳网络的节点）。装库之前先调它，
+    层级不匹配就不必白装一次库。
+    """
+    import hou
+    if pane is None:
+        raise RuntimeError("找不到网络编辑器面板，请先打开一个网络视图")
+    try:
+        pwd_cat = pane.pwd().childTypeCategory().name()
+    except Exception as exc:
+        log.debug("read editor pwd category failed: %s", exc)
+        return
+    if info.net_category and pwd_cat != info.net_category:
+        need = _CONTEXT_HINTS.get(info.net_category, info.net_category)
+        have = _CONTEXT_HINTS.get(pwd_cat, pwd_cat)
+        raise ContextMismatch(
+            "层级不匹配：「{}」是 {} 资产，当前是 {} 网络".format(
+                info.display_label, need, have))
+
+
+def apply_hda(info, pane=None, position=None, mode="shelf"):
+    """把 operator HDA 卡片实例化到 pane 的当前网络（定义须已装载）。
+
+    mode="shelf"：双击体验——立即创建、落点在视图外则挪到视图中心
+    （只平移不动缩放）、单选节点。
+    mode="drag"：拖拽松手即建——按 position（网络坐标）落位。
+    层级不匹配抛 ContextMismatch（中文提示，UI 发 warning toast）。
+    返回创建的节点。
+    """
+    if mode not in ("shelf", "drag"):
+        log.warning("apply_hda: unknown mode %r, treated as drag", mode)
+        mode = "drag"
+    check_hda_context(info, pane)
+    import hou
+    pwd = pane.pwd()
+    node = pwd.createNode(info.name)
+    if mode == "drag" and position is not None:
+        node.setPosition(position)
+    else:
+        try:
+            bounds = pane.visibleBounds()
+            pos = node.position()
+            if bounds is not None and not (
+                    bounds.min().x() <= pos.x() <= bounds.max().x()
+                    and bounds.min().y() <= pos.y() <= bounds.max().y()):
+                node.setPosition(bounds.center())
+        except Exception as exc:
+            log.debug("place hda node in view failed: %s", exc)
+        try:
+            node.setSelected(True, clear_all_selected=True)
+        except Exception:
+            pass
+    return node
 
 
 def apply_node_preset(name, node):

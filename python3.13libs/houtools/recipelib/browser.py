@@ -33,7 +33,7 @@ from houtools.recipelib.docs import (
     DocEditorDialog, DocInfoPopup, GIF_MOVIE_MAX_TOTAL_PIXELS,
     MarkdownMediaView, MediaDialog, _gif_over_budget)
 from houtools.ui import fonts as tool_fonts
-from houtools.ui import qss, qtcompat, theme
+from houtools.ui import qss, qtcompat, reveal, theme
 from houtools.ui.components import EmptyState, apply_window_surface
 from houtools.ui.sidebar import (SIDEBAR_COLOR_ROLE, SIDEBAR_COUNT_ROLE,
                                  SIDEBAR_HEADER_ROLE, SIDEBAR_ICON_ROLE,
@@ -73,6 +73,7 @@ def _cover_crop(src, w, h):
 KEY_ALL = "__all__"
 KEY_FAV = "__fav__"
 KEY_CODE = "__code__"          # 侧栏「代码块」段（文本卡片，见 codeblock.py）
+KEY_HDA = "__hda__"            # 侧栏「HDA」段（operator 数字资产卡片）
 CAT_PREFIX = "cat::"
 TAG_PREFIX = "tag::"
 LEVEL_PREFIX = "net::"         # 层级（net_category："Sop"/"Lop"/...）
@@ -223,7 +224,8 @@ class _CardDelegate(QtWidgets.QStyledItemDelegate):
                 painter, option, path, card, thumb_h,
                 pixmap_fn=lambda s, d: codeblock.code_watermark_pixmap(
                     lang, s, d))
-        elif info is not None and not self._win._submenus_of(info):
+        elif info is not None and info.category != "hda" \
+                and not self._win._submenus_of(info):
             self._draw_watermark(painter, option, path, card, thumb_h)
 
         m = self.MARGIN
@@ -345,7 +347,7 @@ class _CardDelegate(QtWidgets.QStyledItemDelegate):
         cat = info.net_category or {
             "tool": "Tool", "node": "Node", "parm": "Parm",
             "decoration": "Deco", "parmTemplate": "ParmTpl",
-            "data": "Data"}.get(info.category, "")
+            "data": "Data", "hda": "HDA"}.get(info.category, "")
         if cat:
             parts.append(cat)
         if info.node_count >= 0:
@@ -359,11 +361,12 @@ _UI_SETTINGS = JsonStore("recipelib_ui.json", defaults={
     "tag_expanded": True,   # 「标签」段折叠状态
     "level_expanded": True,   # 「层级」段折叠状态
     "last_export_dir": "",  # 上次导出的目录（导出对话框起始位置）
-    # 侧栏顶部三个显示开关（工具/代码块/参数）：对应类型的卡片是否显示，
+    # 侧栏顶部显示开关（工具/代码块/参数/HDA）：对应类型的卡片是否显示，
     # 默认全开（2026-10 用户指定）
     "show_tools": True,       # 有 submenu 的 recipe（子菜单分组）
     "show_code": True,        # 代码块卡片
     "show_nodeparm": True,    # 无 submenu 的 recipe（节点参数分组）
+    "show_hda": True,         # operator HDA 卡片（普通数字资产，2026-12）
     # 版本过滤（设置面板「显示」页）：默认不显示保存版本高于当前 Houdini
     # 的 recipe（H22 的 recipe 在 H21 可能用到不存在的节点；关闭过滤则
     # 显示并加左上角感叹角标，2026-11 用户拍板）
@@ -390,6 +393,7 @@ _TYPE_TOGGLES = (
     ("show_tools", "工具", "toolbox"),
     ("show_code", "代码块", "code"),
     ("show_nodeparm", "参数", "sliders"),
+    ("show_hda", "HDA", "hda"),
 )
 
 
@@ -1939,7 +1943,8 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         info(parent, "导入完成", msg)
 
     def _type_visible(self, info):
-        """侧栏顶部三个显示开关 + 版本过滤对该卡片是否生效。
+        """侧栏顶部显示开关（工具/代码块/参数/HDA）+ 版本过滤对该卡片
+        是否生效。
 
         全局显示过滤：关闭的类型在所有分组视图里都不显示（2026-10 用户
         指定"开启则显示对应的卡片，关闭则不显示"）。版本过滤（设置面板
@@ -1948,6 +1953,9 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         一处收敛。代码块 houdini_version 恒空，永远不在高版本集合里。"""
         if getattr(info, "is_code", False):
             return bool(_UI_SETTINGS.get("show_code"))
+        if getattr(info, "category", "") == "hda":
+            # operator HDA 卡片（普通数字资产）：第 4 枚显示开关
+            return bool(_UI_SETTINGS.get("show_hda"))
         if self._hide_higher and info.name in self._higher_version_names:
             return False
         if self._submenus_of(info):
@@ -1973,16 +1981,23 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         level_counts = {}
         fav_count = 0
         ungrouped = 0
+        hda_count = 0
         all_count = 0
         for r in self._recipes:
             if not self._type_visible(r):
                 continue
             all_count += 1
-            subs = self._submenus_of(r)
+            if getattr(r, "category", "") == "hda":
+                # operator HDA 卡：独立「HDA」段（不归节点参数/子菜单）；
+                # 标签/层级/收藏计数与 recipe 同池（下方公共段）
+                hda_count += 1
+                subs = ()
+            else:
+                subs = self._submenus_of(r)
             if subs:
                 for sub in subs:
                     cat_counts[sub] = cat_counts.get(sub, 0) + 1
-            else:
+            elif getattr(r, "category", "") != "hda":
                 ungrouped += 1
             tags = metadata.get_tags(r.name)
             for t in tags:
@@ -2028,9 +2043,11 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
 
         _add(None, "全部", all_count, KEY_ALL, "grid")
         _add(None, "收藏", fav_count, KEY_FAV, "star")
-        # 「代码块」「节点参数」恒显（空段计 0，2026-10 用户指定统一语义）
+        # 「代码块」「节点参数」「HDA」恒显（空段计 0，2026-10 用户指定
+        # 统一语义；HDA 段 2026-12 随 operator HDA 卡片加入）
         _add(None, "代码块", code_count, KEY_CODE, "code")
         _add(None, "节点参数", ungrouped, CAT_PREFIX, "sliders")
+        _add(None, "HDA", hda_count, KEY_HDA, "hda")
         if cat_counts:
             grp = _add(None, "子菜单", len(cat_counts), KEY_GRP_HDR,
                        header=True)
@@ -2162,9 +2179,13 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
             return metadata.is_favorite(info.name)
         if key == KEY_CODE:
             return getattr(info, "is_code", False)
+        if key == KEY_HDA:
+            return getattr(info, "category", "") == "hda"
         if key.startswith(CAT_PREFIX):
             if getattr(info, "is_code", False):
                 return False   # 代码块不归「节点参数」/子菜单任何段
+            if getattr(info, "category", "") == "hda":
+                return False   # HDA 卡不归「节点参数」/子菜单任何段
             sub = key[len(CAT_PREFIX):]
             if not sub:   # 节点参数：没有任何 submenu 的 recipe
                 return not self._submenus_of(info)
@@ -2197,7 +2218,7 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         current = self.list.currentItem()
         if current is not None:
             keep_name = current.data(QtCore.Qt.UserRole)
-        # 三个显示开关（工具/代码块/参数）是全局过滤：任何分组视图都
+        # 显示开关（工具/代码块/参数/HDA）是全局过滤：任何分组视图都
         # 先按 _type_visible 筛掉关闭类型的卡片
         entries = [r for r in self._recipes
                    if self._type_visible(r) and self._match_category(r)
@@ -2250,6 +2271,8 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
             return "收藏"
         if key == KEY_CODE:
             return "代码块"
+        if key == KEY_HDA:
+            return "HDA"
         if key.startswith(CAT_PREFIX):
             return key[len(CAT_PREFIX):] or "节点参数"
         if key.startswith(TAG_PREFIX):
@@ -2348,6 +2371,11 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
                         if not pm.isNull() else None)
             else:
                 icon = QtGui.QIcon(thumb)
+        if icon is None and info.category == "hda":
+            # operator HDA 无自定义缩略图：回退 definition.icon() 的图标
+            # 名（hou.qt.Icon 取自 Houdini 图标索引，GUI 限定；未知名字/
+            # 无头返回 None 落占位图）
+            icon = self._hda_icon(info)
         if icon is None:
             # 占位结果也入缓存：无缩略图条目在搜索防抖下高频重过滤，
             # 不缓存则每次都走 get_thumb 的 _to_abs + os.path.exists
@@ -2355,6 +2383,29 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
             self._thumb_cache[info.name] = self._placeholder
             return self._placeholder
         self._thumb_cache[info.name] = icon
+        return icon
+
+    def _hda_icon(self, info):
+        """operator HDA 卡片的回退图标（QIcon 或 None）。
+
+        固定 256px 档取图（同 _placeholder_icon 的理由：QIcon 只缩小不
+        放大，小图档会在大网格下发虚）；结果入 _thumb_cache，设置/清除
+        缩略图入口按名 pop 失效。"""
+        name = (getattr(info, "icon", "") or "").strip()
+        if not name:
+            return None
+        try:
+            import hou
+            icon = hou.qt.Icon(name, 256, 256)
+        except Exception as exc:
+            log.debug("hou.qt.Icon(%s) unavailable: %s", name, exc)
+            return None
+        try:
+            pm = icon.pixmap(256, 256)
+        except Exception:
+            return None
+        if pm is None or pm.isNull():
+            return None
         return icon
 
     def _placeholder_icon(self):
@@ -2716,6 +2767,16 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
                 status("已把「{}」创建到当前网络".format(
                     info.display_label), severity="success")
                 return True
+            elif info.category == "hda":
+                # operator HDA：双击 = 工具体验（临时安装 + 实例化见
+                # _apply_hda_card，成功提示由其发出，不在此重复）
+                editor = store.current_network_editor()
+                if editor is None:
+                    status("找不到网络编辑器面板，请先打开一个网络视图",
+                           severity="warning")
+                    return False
+                return self._apply_hda_card(info, pane=editor,
+                                            position=None, mode="shelf")
             elif info.category == "node":
                 nodes = store.selected_nodes()
                 if not nodes:
@@ -2760,16 +2821,50 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
 
     # ---------------- 拖拽进网络编辑器 ----------------
 
+    def _apply_hda_card(self, info, pane, position, mode):
+        """operator HDA 卡片应用（双击 shelf / 拖拽 drag 共用）。
+
+        已装载 → 直接实例化；未装载 → 先会话级安装（链条驱动、不写
+        OPlibraries，重启会话自动消失），完成后回调里实例化。成功提示
+        由本方法发出（调用方不得重复提示）；层级不匹配抛 ContextMismatch
+        由调用方转 warning（同步路径），回调路径就地处理。
+        返回 True = 已创建或已排程（供 _apply_gated 占闸）。
+        """
+        store.check_hda_context(info, pane)   # 装库前先验层级，不匹配不白装
+        if store.hda_installed(info):
+            store.apply_hda(info, pane=pane, position=position, mode=mode)
+            status("已把「{}」创建到当前网络".format(
+                self._display_label(info)), severity="success")
+            return True
+
+        def _create():
+            try:
+                store.apply_hda(info, pane=pane, position=position,
+                                mode=mode)
+            except store.ContextMismatch as exc:
+                status(str(exc), severity="warning")
+                return
+            except Exception as exc:
+                log.warning("apply hda %s after install failed: %s",
+                            info.name, exc, exc_info=True)
+                status("创建失败: {}".format(exc), severity="error")
+                return
+            status("已临时安装 HDA 库并创建「{}」（重启会话自动卸载）"
+                   .format(self._display_label(info)), severity="success")
+
+        store.install_hda_files_deferred([info.library], on_complete=_create)
+        return True
+
     def _start_drag(self, item):
         info = self._info_by_name.get(item.data(QtCore.Qt.UserRole))
         if info is None:
             return
-        if info.category != "tool":
+        if info.category not in ("tool", "hda"):
             if getattr(info, "is_code", False):
                 self._start_code_drag(info)
                 return
             status(
-                "{} 是 {} 类型：请先选中目标节点后双击应用（拖拽仅支持 Tool）"
+                "{} 是 {} 类型：请先选中目标节点后双击应用（拖拽仅支持 Tool/HDA）"
                 .format(self._display_label(info),
                         store.CATEGORY_LABELS.get(info.category, info.category)),
                 severity="warning")
@@ -2846,14 +2941,20 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         except Exception as exc:
             log.debug("cursorPosition failed, fallback to apply default: %s", exc)
         def _do_apply():
+            if info.category == "hda":
+                # HDA 卡的成功提示由 _apply_hda_card 发出（含临时安装
+                # 语义），外层通用提示跳过、不双通道
+                return self._apply_hda_card(info, pane=pane,
+                                            position=position, mode="drag")
             store.apply_tool_recipe(info.name, pane=pane, position=position,
                                     mode="drag")
             return True   # 抛异常 = 失败回滚闸；正常返回 = 已应用
 
         try:
             if self._apply_gated(info, _do_apply):
-                status("已在当前网络中创建 {}".format(
-                    self._display_label(info)), severity="success")
+                if info.category != "hda":
+                    status("已在当前网络中创建 {}".format(
+                        self._display_label(info)), severity="success")
         except store.ContextMismatch as exc:
             status(str(exc), severity="warning")
         except Exception as exc:
@@ -3300,7 +3401,13 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         act_copy = menu.addAction("复制内部名")
         menu.addSeparator()
         act_del = None
-        if not info.under_hfs:
+        act_open_dir = None
+        if getattr(info, "category", "") == "hda":
+            # operator HDA：不提供删除（v1 边界，删除定义的事务化另议），
+            # 代之以打开 .hda 所在文件夹（库文件管理入口）
+            if info.library:
+                act_open_dir = menu.addAction("打开库文件所在文件夹")
+        elif not info.under_hfs:
             act_del = menu.addAction("删除 Recipe")
         # 同上：pos 是 viewport 坐标，经 viewport 转全局
         act = menu.exec_(self.list.viewport().mapToGlobal(pos))
@@ -3323,8 +3430,23 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
             self._set_color(info)
         elif act is act_copy:
             QtWidgets.QApplication.clipboard().setText(info.name)
+        elif act is not None and act is act_open_dir:
+            self._open_library_folder(info)
         elif act is not None and act is act_del:
             self._delete_recipe(info)
+
+    def _open_library_folder(self, info):
+        """operator HDA 卡片：打开 .hda 所在文件夹并选中文件。"""
+        lib = getattr(info, "library", "") or ""
+        if not lib or not os.path.exists(lib):
+            status("库文件不存在：{}".format(lib or info.name),
+                   severity="warning")
+            return
+        try:
+            reveal.reveal(lib)
+        except Exception as exc:
+            log.warning("reveal %s failed: %s", lib, exc)
+            status("打开文件夹失败: {}".format(exc), severity="error")
 
     def _on_code_card_menu(self, pos, info, item=None):
         """代码块卡片右键：编辑代码/显示名/文档/缩略图三件套/颜色/删除

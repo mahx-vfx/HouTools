@@ -1456,13 +1456,13 @@ body.ds{ font-size:15px; }
 <section id="recipe-library" class="ds-sec">
   <h2>Recipe Library<span class="zh">recipes 资产库</span><a class="h2-anchor" href="#recipe-library" aria-label="链接到此节">#</a></h2>
   <div class="ds-sec-body"><p class="entry">入口:<code>HouTools → Recipe Library</code>(独立窗口,进任务栏)</p>
-  <p>基于 Houdini 22 官方 recipes 的资产面板:卡片网格浏览、树形侧栏过滤、双击/拖拽应用到网络、VEX/Python 代码块、Markdown 文档、数据导入导出。</p>
+  <p>基于 Houdini 22 官方 recipes 的资产面板:卡片网格浏览、树形侧栏过滤、双击/拖拽应用到网络、自有 HDA 卡片、VEX/Python 代码块、Markdown 文档、数据导入导出。</p>
   <h3 id="recipe-library-h3-0">浏览<a class="h3-anchor" href="#recipe-library-h3-0" aria-label="链接到此小节">#</a></h3>
   <ul>
     <li>卡片显示缩略图、标签、版本、节点数,支持自定义主题色(右键「自定义颜色」)与收藏角标。</li>
     <li>标签可自定义颜色(侧栏标签行右键「自定义颜色」),侧栏行、卡片标签行、预览标签栏三处生效。</li>
-    <li>树形侧栏按 全部 / 收藏 / 代码块 / 节点参数 / 子菜单 / 标签 / 网络层级 过滤,代码块、节点参数两行恒显(空段计 0);右键仅弹菜单,不切换分组。</li>
-    <li>侧栏顶部 工具 / 代码块 / 参数 三个显示开关控制对应类型卡片的显隐:全局过滤所有分组视图,状态记忆、默认全开。</li>
+    <li>树形侧栏按 全部 / 收藏 / 代码块 / 节点参数 / HDA / 子菜单 / 标签 / 网络层级 过滤,代码块、节点参数、HDA 三行恒显(空段计 0);右键仅弹菜单,不切换分组。</li>
+    <li>侧栏顶部 工具 / 代码块 / 参数 / HDA 四个显示开关控制对应类型卡片的显隐:全局过滤所有分组视图,状态记忆、默认全开。</li>
     <li>搜索框支持 <code>#</code> 前缀只搜标签(如 <code>#pyro</code>),多词 AND 匹配;自定义显示名(支持中文)同步参与搜索。</li>
     <li>预览缩略图区域右键可直接 设置缩略图 / 截取缩略图 / 清除缩略图;点击放大:滚轮缩放、中键平移、双击或 Esc 关闭;GIF 显示动图,文档中的视频可播放。</li>
   </ul>
@@ -1473,6 +1473,7 @@ body.ds{ font-size:15px; }
     <li>应用前做网络层级匹配检查,不匹配时通过项目统一的左下角 Toast 给出中文提示(如 SOP recipe 进 LOP 网络)。</li>
     <li>拖拽过程不显示面板内文字通知,也不发 Toast,布局保持不变;应用成功发绿色 Toast、失败发红色 Toast;同一配方 1.2 秒内的重复应用自动去重(防双击/拖拽连发重复创建),失败不占去重窗口、可立即重试。</li>
     <li>node / parm / decoration 预设需先选中目标节点。</li>
+    <li><strong>HDA 卡片</strong>(自有普通 .hda):双击或拖拽即用——所在库未安装时自动做一次临时安装(不写用户库配置,重启会话自动卸载),随后在落点创建节点;层级不匹配(SOP 资产放进 OBJ 网络)给出中文提示且不安装;右键可打开 .hda 所在文件夹。</li>
   </ul>
   <h3 id="recipe-library-h3-2">代码块<a class="h3-anchor" href="#recipe-library-h3-2" aria-label="链接到此小节">#</a></h3>
   <ul>
@@ -1487,6 +1488,7 @@ body.ds{ font-size:15px; }
   <h3 id="recipe-library-h3-3">元数据与文档<a class="h3-anchor" href="#recipe-library-h3-3" aria-label="链接到此小节">#</a></h3>
   <ul>
     <li>库只加载「设置 ▸ 库目录」配置的用户文件夹(递归扫描 .hda),出厂库 / Labs 一律不显示;库启动时自动安装,Tab 菜单里的 session tool 从会话开始可用。</li>
+    <li>文件夹里的<strong>普通 HDA(自有数字资产)</strong>同样进面板成卡片:收藏 / 标签 / 自定义显示名 / 缩略图 / Markdown 文档全部可用,无缩略图时显示 Houdini 自带的节点图标;卡片右键无「删除 Recipe」,多一个「打开库文件所在文件夹」。</li>
     <li>自定义显示名、标签(可自定义颜色)、颜色、收藏存配置目录的 <code>recipelib.json</code>,缩略图存配置目录 <code>recipe_thumbs/</code>(相对路径存储,配置目录挪动不失效)。</li>
     <li>每条 recipe 可配 Markdown 文档(存配置目录 <code>recipe_docs/</code>),确认/取消模式编辑,渲染支持 GIF 动图与视频(超大 GIF 自动降级为静态首帧,防全帧缓存耗尽内存);主面板有文档时直接渲染文档,无文档回退官方备注;文档/备注渲染区右键「编辑文档」。</li>
     <li>文档编辑器回车自动延续列表/勾选框/引用(Obsidian 式):无序同符、有序自增、勾选框续为未勾选、引用可组合列表,空项逐层退出。</li>

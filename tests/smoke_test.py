@@ -7479,7 +7479,7 @@ def main():
                         or _name in ("_delete_maybe_uninstall",
                                      "_delete_maybe_remove_shell")), _line
         assert "_run_deferred(" in _src    # 步骤链驱动必须存在
-        assert _hd_hits == 4, _hd_hits   # 装、卸、destroy、删后卸载
+        assert _hd_hits == 5, _hd_hits   # 装、卸、会话级装、destroy、删后卸载
         assert not _hdidx.indexer_busy()
 
         # 启动钩子必须走链条入口（改回同步版 = H21 启动假死回归）
@@ -7492,6 +7492,385 @@ def main():
             sys.modules.pop("houdinihelp.api", None)
         else:
             sys.modules["houdinihelp.api"] = _saved_help
+
+    # ------------------------------------------------------------------
+    # operator HDA 卡片（2026-12）：普通 .hda（无 data 定义）进面板——
+    # 扫描枚举卡片但不安装、拖入时才做会话级安装（change_oplibraries_file=
+    # False，不写 OPlibraries）、实例化前层级匹配检查。假 hou 桩复用上方
+    # hdaindex 段的 _hd_Cat / _hd_drive。
+    # ------------------------------------------------------------------
+    def _hda_stem(path):
+        return os.path.basename(path).rsplit(".", 1)[0]
+    class _hda_Defn:
+        """definition 替身：nodeTypeName/description/icon 未安装同样可读
+        （H21/H22 真机实测的 API 行为）。"""
+
+        def __init__(self, path, is_data, cat="Sop"):
+            self._path = path
+            self._is_data = is_data
+            self._cat = cat
+
+        def nodeTypeCategory(self):
+            return _hd_Cat("Data" if self._is_data else self._cat)
+
+        def nodeTypeName(self):
+            return _hda_stem(self._path)
+
+        def description(self):
+            return "Label " + _hda_stem(self._path)
+
+        def icon(self):
+            return "MISC_digital_asset"
+
+    class _hda_FakeHou:
+        """假 hou：spec[basename] ∈ {recipe, op, mixed, broken}——mixed=
+        data+operator 双定义同文件。installFile 记录 change_oplibraries_file
+        实参（会话级安装必须 False）。"""
+
+        def __init__(self, spec):
+            self.spec = dict(spec)
+            self.loaded = set()
+            self.calls = []        # ("install", basename, change_oplibraries_file)
+            self.node_types = {}   # operator 名 → 已装载 bool
+            self.created = []
+            self.api = _hd_HelpApi()
+            self.hda = _types.SimpleNamespace(
+                loadedFiles=lambda: sorted(self.loaded),
+                definitionsInFile=self._definitions,
+                installFile=self.installFile,
+                uninstallFile=self.uninstallFile)
+            self.nodeTypeCategories = lambda: {"Sop": _hd_Cat("Sop")}
+            self.nodeType = self._nodeType
+            self.dataNodeTypeCategory = lambda: _hd_Cat("Data")
+
+        def _definitions(self, path):
+            kind = self.spec.get(os.path.basename(path))
+            if kind == "broken":
+                raise RuntimeError("unreadable")
+            out = []
+            if kind in ("recipe", "mixed"):
+                out.append(_hda_Defn(path, True))
+            if kind in ("op", "mixed"):
+                out.append(_hda_Defn(path, False, "Sop"))
+            return out
+
+        def installFile(self, path, change_oplibraries_file=True):
+            self.calls.append(("install", os.path.basename(path),
+                               change_oplibraries_file))
+            self.loaded.add(path)
+            for d in self._definitions(path):
+                if not d._is_data:
+                    self.node_types[d.nodeTypeName()] = True
+
+        def uninstallFile(self, path):
+            self.loaded.discard(path)
+            for d in self._definitions(path):
+                if not d._is_data:
+                    self.node_types[d.nodeTypeName()] = False
+
+        def _nodeType(self, cat, name):
+            if name not in self.node_types:
+                return None
+            return _types.SimpleNamespace(definition=lambda:
+                _types.SimpleNamespace(
+                    isInstalled=lambda: self.node_types[name]))
+
+    class _hda_Node:
+        def __init__(self, name):
+            self.name = name
+            self.position_value = None
+            self.selected = False
+
+        def setPosition(self, p):
+            self.position_value = p
+
+        def setSelected(self, on, clear_all_selected=False):
+            self.selected = on
+
+    class _hda_Pwd:
+        def __init__(self, hou_obj, cat="Sop"):
+            self._h = hou_obj
+            self._cat = cat
+
+        def childTypeCategory(self):
+            return _hd_Cat(self._cat)
+
+        def createNode(self, name):
+            if not self._h.node_types.get(name):
+                raise RuntimeError("unknown node type: " + name)
+            node = _hda_Node(name)
+            self._h.created.append(node)
+            return node
+
+    class _hda_Pane:
+        def __init__(self, hou_obj, cat="Sop"):
+            self._h = hou_obj
+            self._cat = cat
+
+        def pwd(self):
+            return _hda_Pwd(self._h, self._cat)
+
+        def visibleBounds(self):
+            return None   # 走"视图范围不可判定"分支，只验创建/单选
+
+    with tempfile.TemporaryDirectory() as _hda_tmp:
+        for _n, _k in (("op_a.hda", "op"), ("rec_b.hda", "recipe"),
+                       ("mix_c.hda", "mixed"), ("bad_d.hda", "broken"),
+                       ("rec_r.hda", "recipe"), ("rec_s.hda", "recipe"),
+                       ("op_b.hda", "op")):
+            Path(_hda_tmp, _n).touch()
+        _hda_hou = _hda_FakeHou({"op_a.hda": "op", "rec_b.hda": "recipe",
+                                 "mix_c.hda": "mixed", "bad_d.hda": "broken"})
+        with patch.dict(sys.modules, {"hou": _hda_hou}):
+            # 扫描矩阵：operator/broken 文件零安装动作、recipe/mixed 各一个
+            # INSTALL；operator-only 与 mixed 各产一张卡；坏文件不产卡
+            _keep, _actions, _infos = _rl_store._scan_library_actions(
+                [_hda_tmp])
+            _act = {os.path.basename(a[1]): a[0] for a in _actions}
+            assert _act == {"rec_b.hda": "install", "mix_c.hda": "install"}, \
+                _actions
+            assert _keep == set(), _keep
+            # 扫描序（字母序）产卡；同名去重先者胜
+            assert [i.name for i in _infos] == ["mix_c", "op_a"], _infos
+            _info = next(i for i in _infos if i.name == "op_a")
+            assert _info.category == "hda" and _info.net_category == "Sop"
+            assert _info.label == "Label op_a", _info.label
+            assert _info.icon == "MISC_digital_asset"
+            assert _info.library == os.path.join(_hda_tmp, "op_a.hda")
+            assert all("bad_d" not in i.name for i in _infos)
+            # 已装载的 operator 文件：不卸载不重装（可能被场景引用），卡片照出
+            _hda_hou.loaded.add(os.path.join(_hda_tmp, "op_a.hda"))
+            _keep2, _actions2, _infos2 = _rl_store._scan_library_actions(
+                [_hda_tmp])
+            assert _act == {os.path.basename(a[1]): a[0] for a in _actions2}
+            assert _keep2 == set()
+            assert [i.name for i in _infos2] == ["mix_c", "op_a"], _infos2
+
+            # keep 为空时 hda 卡片不得被吞（list_recipes 早退守卫的底层）
+            _hda_hou2 = _hda_FakeHou({"op_a.hda": "op"})
+            with patch.dict(sys.modules, {"hou": _hda_hou2}):
+                _keep3, _infos3 = _rl_store._ensure_and_scan([_hda_tmp])
+                assert _keep3 == set() and len(_infos3) == 1, (_keep3, _infos3)
+
+                # 会话级安装（无头同步）：显式 change_oplibraries_file=False；
+                # 已装载跳过；完成回调必触发
+                _done = []
+                with patch.object(_hdidx, "has_event_loop", lambda: False):
+                    _rl_store.install_hda_files_deferred(
+                        [os.path.join(_hda_tmp, "op_a.hda")],
+                        on_complete=lambda: _done.append(1))
+                    assert _hda_hou2.calls == [("install", "op_a.hda", False)], \
+                        _hda_hou2.calls
+                    assert _done == [1]
+                    _rl_store.install_hda_files_deferred(
+                        [os.path.join(_hda_tmp, "op_a.hda")],
+                        on_complete=lambda: _done.append(2))
+                    assert len(_hda_hou2.calls) == 1 and _done == [1, 2]
+
+        # GUI 链条：会话级安装入队 + provider 链条运行期间并入（显式意图），
+        # 手工待办先于 provider 重扫执行（排空语义）。provider 链先装 rec_r
+        # 还挂着 rec_s 时拖入 op_b → op_b 必须先于 rec_s 执行。
+        _hda_queued = []
+        with patch.object(_hdidx, "has_event_loop", lambda: True), \
+                patch.object(_hdidx, "call_later",
+                             lambda cb, delay_ms=0:
+                             _hda_queued.append(cb) or True):
+            _rl_store._CHAIN = None
+            _rl_store._DEFER_DONE_CALLBACKS = []
+            try:
+                _hda_hou3 = _hda_FakeHou({"rec_r.hda": "recipe",
+                                          "rec_s.hda": "recipe",
+                                          "op_b.hda": "op"})
+                with patch.dict(sys.modules, {"hou": _hda_hou3,
+                                              "houdinihelp.api":
+                                                  _hda_hou3.api}):
+                    _done4 = []
+                    _rl_store.install_libraries_when_idle(
+                        lambda: [_hda_tmp],
+                        on_complete=lambda: _done4.append("chain"))
+                    assert _rl_store.deferred_installs_pending() is True
+                    _rl_store.install_hda_files_deferred(
+                        [os.path.join(_hda_tmp, "op_b.hda")],
+                        on_complete=lambda: _done4.append("hda"))
+                    _hd_drive(_hda_queued)
+                    assert [c[:2] for c in _hda_hou3.calls] == [
+                        ("install", "rec_r.hda"), ("install", "op_b.hda"),
+                        ("install", "rec_s.hda")], _hda_hou3.calls
+                    assert _hda_hou3.calls[1][2] is False    # 会话级
+                    assert _hda_hou3.calls[0][2] is True     # 持久（默认）
+                    assert _hda_hou3.calls[2][2] is True
+                    assert sorted(_done4) == ["chain", "hda"]
+            finally:
+                _rl_store._CHAIN = None
+                _rl_store._DEFER_DONE_CALLBACKS = []
+
+            # apply_hda：层级匹配/创建/落位/单选
+            _hda_hou5 = _hda_FakeHou({"op_a.hda": "op"})
+            _hda_hou5.node_types["op_a"] = True
+            with patch.dict(sys.modules, {"hou": _hda_hou5}):
+                _info5 = _rl_store.RecipeInfo(
+                    name="op_a", category="hda", library="whatever",
+                    net_category="Sop", icon="MISC_digital_asset")
+                _pane = _hda_Pane(_hda_hou5, "Sop")
+                node = _rl_store.apply_hda(_info5, pane=_pane,
+                                           position=(3.0, 4.0), mode="drag")
+                assert node.name == "op_a" and node.position_value == (3.0, 4.0)
+                assert _hda_hou5.created == [node]
+                node2 = _rl_store.apply_hda(_info5, pane=_pane, mode="shelf")
+                assert node2.selected is True
+                # 层级不匹配：warning 语义的预期拒绝，不装库不创建
+                try:
+                    _rl_store.apply_hda(_info5, pane=_hda_Pane(_hda_hou5,
+                                                               "Object"),
+                                        mode="shelf")
+                    raise AssertionError("ContextMismatch not raised")
+                except _rl_store.ContextMismatch as _exc:
+                    assert "层级不匹配" in str(_exc)
+                # pane 缺失 = 前置不满足（browser 层已先行引导，这里兜底）
+                try:
+                    _rl_store.check_hda_context(_info5, None)
+                    raise AssertionError("RuntimeError not raised")
+                except RuntimeError as _e:
+                    assert "网络编辑器" in str(_e)
+                # hda_installed：真值跟假 hou 的装载表走
+                assert _rl_store.hda_installed(_info5) is True
+                _hda_hou5.node_types["op_a"] = False
+                assert _rl_store.hda_installed(_info5) is False
+        print("operator hda store OK")
+
+    # browser 集成：HDA 卡片开关/侧栏行/应用分派/右键菜单裁剪/水印排除
+    _hda_tmpdir = tempfile.mkdtemp(prefix="ht_smoke_hda_")
+    atexit.register(lambda: shutil.rmtree(_hda_tmpdir, ignore_errors=True))
+    _hda_libdir = Path(_hda_tmpdir) / "op"
+    _hda_libdir.mkdir(parents=True)
+    _hda_infos = [
+        rl_store.RecipeInfo(name="mahx::ht_smoke_hda", label="",
+                            category="hda",
+                            library=str(_hda_libdir / "ht_smoke_hda.hda"),
+                            net_category="Sop", icon="SOP_ht_smoke_hda"),
+    ]
+    Path(_hda_infos[0].library).write_bytes(b"\x00")
+    ui_store2 = houtools.core.settings.JsonStore(
+        "_smoke_rl_ui_hda.json",
+        defaults=dict(rl_browser._UI_SETTINGS._defaults))
+    _track_rm(ui_store2.path)
+    with patch.object(rl_meta, "get_lib_dirs",
+                      return_value=[str(_hda_libdir)]), \
+            patch.object(rl_browser.store, "list_recipes",
+                         side_effect=lambda lib_dirs=None:
+                             list(_hda_infos) if lib_dirs else []), \
+            patch.object(rl_browser, "_UI_SETTINGS", ui_store2):
+        win = rl_browser._RecipeLibraryWindow()
+        win.reload()
+        win.show()
+        app.processEvents()
+        # 侧栏「HDA」恒显行 + 计数 1
+        hda_item = win._find_key_item(rl_browser.KEY_HDA)
+        assert hda_item is not None
+        assert hda_item.data(0, rl_browser.SIDEBAR_COUNT_ROLE) == 1
+        # _type_visible：show_hda 开关 + 持久化（与其他开关同一通道）
+        assert win._type_visible(_hda_infos[0]) is True
+        win._on_type_toggle("show_hda", False)
+        assert ui_store2.get("show_hda") is False
+        assert win.list.count() == 0
+        win._rebuild_sidebar()
+        assert win._find_key_item(rl_browser.KEY_HDA).data(
+            0, rl_browser.SIDEBAR_COUNT_ROLE) == 0
+        win._on_type_toggle("show_hda", True)
+        assert win.list.count() == 1
+        # 分类匹配：HDA 行命中；节点参数/子菜单段不收（无 submenu 不误归）
+        win._category_key = rl_browser.KEY_HDA
+        assert win._match_category(_hda_infos[0]) is True
+        win._category_key = "cat::"
+        assert win._match_category(_hda_infos[0]) is False
+        win._select_category(rl_browser.KEY_ALL)
+        # HDA 卡进「层级」段（net::Sop 与 recipe 同池）
+        win._select_category("net::Sop")
+        assert win.list.count() == 1
+        win._select_category(rl_browser.KEY_ALL)
+
+        # 应用分派（双击 shelf）：已装载 → 直接 apply_hda
+        with patch.object(rl_browser, "status") as fake_status, \
+                patch.object(rl_browser.store, "current_network_editor",
+                             return_value=object()), \
+                patch.object(rl_browser.store, "check_hda_context",
+                             return_value=None), \
+                patch.object(rl_browser.store, "hda_installed",
+                             return_value=True), \
+                patch.object(rl_browser.store, "apply_hda",
+                             return_value=None) as mock_apply:
+            assert win._apply_recipe(_hda_infos[0]) is True
+            assert mock_apply.call_count == 1
+            assert mock_apply.call_args.kwargs.get("mode") == "shelf"
+            assert any(c.kwargs.get("severity") == "success"
+                       for c in fake_status.call_args_list)
+        # 未装载 → 先会话级安装，回调里创建（排程即占闸）
+        with patch.object(rl_browser, "status") as fake_status, \
+                patch.object(rl_browser.store, "current_network_editor",
+                             return_value=object()), \
+                patch.object(rl_browser.store, "check_hda_context",
+                             return_value=None), \
+                patch.object(rl_browser.store, "hda_installed",
+                             return_value=False), \
+                patch.object(rl_browser.store, "apply_hda",
+                             return_value=None) as mock_apply, \
+                patch.object(rl_browser.store, "install_hda_files_deferred",
+                             return_value=None) as mock_install:
+            assert win._apply_recipe(_hda_infos[0]) is True
+            assert mock_apply.call_count == 0
+            assert mock_install.call_count == 1
+            _on_done = mock_install.call_args.kwargs.get("on_complete")
+            _on_done()   # 链条完成回调：创建 + success toast
+            assert mock_apply.call_count == 1
+            assert any("临时安装" in c[0][0]
+                       for c in fake_status.call_args_list
+                       if c[0] and isinstance(c[0][0], str))
+
+        # 右键菜单裁剪：HDA 卡无「删除 Recipe」、有「打开库文件所在文件夹」
+        _hda_item = next(win.list.item(i) for i in range(win.list.count())
+                         if win.list.item(i).data(QtCore.Qt.UserRole)
+                         == _hda_infos[0].name)
+        _captured = {}
+
+        def _fake_exec(menu_self, pos):
+            _captured["texts"] = [a.text() for a in menu_self.actions()]
+            return None   # 取消：不触发任何 handler
+
+        with patch.object(QtWidgets.QMenu, "exec_", _fake_exec):
+            win._on_context_menu(win.list.visualItemRect(_hda_item).center())
+        assert "删除 Recipe" not in _captured["texts"], _captured
+        assert "打开库文件所在文件夹" in _captured["texts"], _captured
+        # 打开库文件夹：经 ui/reveal 定位 .hda（失败仅 toast，不打断）
+        _revealed = []
+        with patch.object(rl_browser, "reveal",
+                          _types.SimpleNamespace(
+                              reveal=lambda p: _revealed.append(p))):
+            win._open_library_folder(_hda_infos[0])
+            assert _revealed == [_hda_infos[0].library]
+        win.hide()
+
+        # 水印排除：HDA 卡不画「节点参数」滑块水印（无 submenu 判据误命中）
+        def _render_card_hda(info_obj):
+            row = next(i for i in range(win.list.count())
+                       if win.list.item(i).data(QtCore.Qt.UserRole)
+                       == info_obj.name)
+            gs = win.list.gridSize()
+            img = QtGui.QImage(gs.width(), gs.height(),
+                               QtGui.QImage.Format_ARGB32_Premultiplied)
+            img.fill(QtGui.QColor("#26262b"))
+            p = QtGui.QPainter(img)
+            opt = QtWidgets.QStyleOptionViewItem()
+            opt.rect = QtCore.QRect(0, 0, gs.width(), gs.height())
+            win._card_delegate.paint(p, opt, win.list.model().index(row, 0))
+            p.end()
+            return img
+
+        hda_img = _render_card_hda(_hda_infos[0])
+        with patch.object(rl_browser._CardDelegate, "_draw_watermark",
+                          lambda *a, **k: None):
+            hda_nowm = _render_card_hda(_hda_infos[0])
+        assert hda_img == hda_nowm, "HDA 卡不应带节点参数水印"
+        print("operator hda browser OK")
 
     # 存储路径基准：_to_stored/_to_abs 相对 settings 目录（不再相对插件根；
     # 分隔符跟 os.sep——存储与拼回同源，round-trip 一致）
