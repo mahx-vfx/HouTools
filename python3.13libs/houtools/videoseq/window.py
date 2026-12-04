@@ -21,6 +21,12 @@ node_type_filter=ObjCamera 原生过滤只列 OBJ cam）选相机，前面带跳
 （scan_folder_sequences 归组 stem.<数字>.ext），唯一序列直接装载，
 多条弹出列表选择；单帧编号文件不算序列。
 
+负帧号（2026-12 新增）：Houdini 帧范围允许负帧，起始帧可直接填负数；
+首帧为负的静帧序列同样可读。Houdini 自带 hffmpeg 的 image2 两侧都
+卡死在 0（实测），所以输出侧由 ffmpeg 从 0 临时编号写盘、收尾改名
+成真实帧号，输入侧改走 concat 显式帧列表；文件名与 Houdini $F4 的
+负帧命名同一规则（负号计入位宽，-5 → "-005"），见模块「负帧号」节。
+
 越界水印帧（2026-12 新增，默认开）：相机背景 clamp 表达式让播放条
 出界时背景停在首/末帧，但用户无法从画面判断是否已出界。勾选后转换
 完成时在真帧范围前后各外扩一帧——内容为相邻真帧 + 「序列外」上下
@@ -32,6 +38,7 @@ import os
 import re
 import json
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -48,6 +55,7 @@ from PySide6.QtGui import (
     QPen, QBrush, QPainterPath,
 )
 
+from houtools.videoseq.ffmpeg import concat_text as _concat_text
 from houtools.videoseq.ffmpeg import find_ffprobe as _get_ffprobe_path
 from houtools.videoseq.ffmpeg import get_startup_kwargs as _get_startup_kwargs
 
@@ -72,9 +80,11 @@ SEQUENCE_EXTENSIONS = [".exr", ".png", ".tif", ".tiff"]
 
 _SEQ_EXT_ALT = "|".join(
     re.escape(e.lstrip(".")) for e in SEQUENCE_EXTENSIONS)
-# 具体帧文件名 stem.数字.ext（贪心 stem：shot_010.1001.exr → stem=shot_010）
+# 具体帧文件名 stem.数字.ext（贪心 stem：shot_010.1001.exr → stem=shot_010）。
+# 帧号可为负——Houdini 帧范围允许负帧（2026-12），负号计入位宽：
+# stem.-005.exr → 帧号 -5、位数 4（与 $F4 / printf %04d 同一规则）
 _FRAME_NUM_RE = re.compile(
-    r"^(?P<stem>.+)\.(?P<num>\d+)\.(?P<ext>%s)$" % _SEQ_EXT_ALT,
+    r"^(?P<stem>.+)\.(?P<num>-?\d+)\.(?P<ext>%s)$" % _SEQ_EXT_ALT,
     re.IGNORECASE)
 # Houdini 文件选择器 collapse_sequences 折叠返回的模式：name.$F4.exr /
 # name.$F.exr（$F 尾数字=帧号位数，裸 $F 无位数声明）
@@ -95,6 +105,13 @@ class SequenceSpec:
     pattern: str          # ffmpeg image2 输入用绝对模式（%0Nd）
 
 
+def _frame_name_re(stem, ext):
+    """stem.<帧号>.ext 的文件名正则（帧号可负，扩展名不分大小写）。"""
+    return re.compile(
+        r"^%s\.(-?\d+)\.%s$" % (re.escape(stem), re.escape(ext)),
+        re.IGNORECASE)
+
+
 def parse_still_frame(path: str) -> Optional[SequenceSpec]:
     """具体静帧文件 → 单帧序列（不向兄弟帧扩张，2026-11 用户拍板）。
 
@@ -106,7 +123,7 @@ def parse_still_frame(path: str) -> Optional[SequenceSpec]:
     if not m or not os.path.isfile(path):
         return None
     num_str = m.group("num")
-    pad = len(num_str)
+    pad = len(num_str)   # 含负号：-005 → 4，与 %04d / Houdini $F4 同规则
     return SequenceSpec(
         directory=directory,
         stem=m.group("stem"),
@@ -122,20 +139,19 @@ def parse_still_frame(path: str) -> Optional[SequenceSpec]:
 def parse_sequence_pattern(path: str) -> Optional[SequenceSpec]:
     """$F 模式路径（Houdini 选择器折叠返回）→ 扫磁盘枚举整条序列。
 
-    帧号=磁盘上 stem.<数字>.ext 的数字集合；位数优先取 $F 声明，未声明
-    且磁盘宽度唯一时取该宽度（同一帧号两种宽度混盘按先见者定——病态
-    布局，ffmpeg 侧同样只能按单一宽度生成文件名）。枚举不到任何帧返回
-    None。注意 ffmpeg image2 不做 glob：按 start_number 逐帧 zfill 生成
-    文件名，缺帧即静默断流（缺口预检在 _on_convert）。
+    帧号=磁盘上 stem.<数字>.ext 的数字集合（可含负帧号）；位数优先取
+    $F 声明，未声明且磁盘宽度唯一时取该宽度（同一帧号两种宽度混盘按
+    先见者定——病态布局，ffmpeg 侧同样只能按单一宽度生成文件名）。
+    枚举不到任何帧返回 None。注意 ffmpeg image2 不做 glob：按
+    start_number 逐帧 zfill 生成文件名，缺帧即静默断流（缺口预检在
+    _on_convert）；首帧为负的序列 image2 读不到，走 concat 帧列表。
     """
     directory, basename = os.path.split(path)
     m = _SEQ_PATTERN_RE.match(basename)
     if not m:
         return None
     stem, ext, declared_pad = m.group("stem"), m.group("ext"), m.group("pad")
-    num_re = re.compile(
-        r"^%s\.(\d+)\.%s$" % (re.escape(stem), re.escape(ext)),
-        re.IGNORECASE)
+    num_re = _frame_name_re(stem, ext)
     try:
         names = os.listdir(directory)
     except OSError as e:
@@ -172,10 +188,12 @@ def scan_folder_sequences(directory: str) -> list:
     """扫描文件夹第一层中的静帧序列，返回 $F 模式路径列表（stem 名升序）。
 
     文件夹拖入入口（2026-11 新增）：文件名 stem.<数字>.ext（扩展名不
-    区分大小写）按 (stem, ext) 归组，≥2 帧的组才算序列——单帧编号文件
-    不是序列，拖文件夹的目标是整条序列，单帧条目只会是噪音。帧号位数
-    取组内最大宽度（渲染产物宽度恒定；混合宽度是病态布局，取最宽尽力
-    匹配）。子目录与无编号静帧跳过。
+    区分大小写，帧号可负）按 (stem, ext) 归组，≥2 帧的组才算序列——
+    单帧编号文件不是序列，拖文件夹的目标是整条序列，单帧条目只会是
+    噪音。帧号位数取组内**最小**宽度：命名规则是 %0Nd（负号计入位宽），
+    位数不足的帧自然加宽，所以最窄的名字才代表真实位数——负帧序列跨
+    ±10^(N-1)（$F4 下 -1000 是 5 字符、其余 4 字符）取最宽会推出 $F5
+    而对不上磁盘。子目录与无编号静帧跳过。
 
     归组键用小写扩展名（.EXR/.exr 混盘合并），发出模式保留首次见到的
     原始大小写——SequenceSpec.ext 与 ffmpeg 输入模式都按磁盘字面大小写
@@ -208,10 +226,80 @@ def scan_folder_sequences(directory: str) -> list:
     for (stem, ext_lower), frames in ordered:
         if len(frames) < 2:
             continue
-        pad = max(width for _num, width in frames)
+        pad = min(width for _num, width in frames)
         patterns.append(os.path.join(
             directory, f"{stem}.$F{pad}.{raw_ext[(stem, ext_lower)]}"))
     return patterns
+
+
+# ── 负帧号（2026-12 新增）────────────────────────────────────────────
+# Houdini 帧范围允许负帧（$RFSTART 可为负），但 Houdini 自带的 hffmpeg
+# 7.1 在 image2 两侧都卡死在 0（本机实测）：
+# - muxer：-start_number 负值直接报 "out of range [0 - 2.14748e+09]"；
+# - demuxer：-start_number -2 读 -002…0004 的序列只解出从 0000 起的帧。
+# 所以负起始帧输出 = ffmpeg 从 0 临时编号写盘 + 收尾改名；负编号输入
+# 序列 = concat 显式帧列表。命名规则两端统一为 Houdini $F4 / printf
+# %0Nd：负号计入位宽（-5 → "-005"，-1234 不截断，hython 实证），相机
+# 背景的 padzero(4, clamp($F4, 首, 末)) 表达式在负帧上逐帧求值正确。
+
+# concat 帧列表的名义帧率：duration 行与 -r 必须成对给（MPlay 导出同款）
+_CONCAT_FPS = 25.0
+
+
+def sequence_files_until_gap(pattern, frame_numbers):
+    """首帧起到第一个缺口为止的逐帧文件路径（负编号序列的 concat 清单）。
+
+    到第一个缺口为止——与 image2 模式"缺帧即静默断流"同一语义：缺口
+    预检弹窗的"会在第一个缺帧处停止"与完成后的缺帧判定对两条路径都
+    成立。pattern 是 ffmpeg 的 %0Nd 绝对模式，负帧号按同一规则格式化。
+    """
+    wanted = set(frame_numbers)
+    files = []
+    number = frame_numbers[0]
+    while number in wanted:
+        files.append(pattern % number)
+        number += 1
+    return files
+
+
+def renumber_negative_start(output_dir, prefix, padding, start_frame):
+    """负起始帧收尾改名：ffmpeg 以 0 起临时编号写出的帧 → 真实帧号。
+
+    临时编号 i 的帧 = 真实帧号 start_frame + i（start_frame < 0）。按
+    临时编号升序改名天然无撞名：目标帧号 = i + start_frame 恒小于 i，
+    同名临时文件早已改走。目标已存在（理论上不该发生——同前缀旧序列
+    开工前已让位）或任一改名失败时，逆序回滚已改的名并抛 OSError，
+    不留"半截临时编号 + 半截真实编号"。只改磁盘上实际存在的临时帧
+    ——取消/失败时已写出的帧同样带上真实帧号。返回改名数。
+    """
+    temp_re = re.compile(re.escape(prefix) + r"\.(\d+)\.jpg$")
+    plan = []
+    for name in os.listdir(output_dir):
+        matched = temp_re.fullmatch(name)
+        if matched:
+            plan.append((int(matched.group(1)), name))
+    plan.sort()
+    renamed = []
+    try:
+        for index, name in plan:
+            src = os.path.join(output_dir, name)
+            dst = os.path.join(
+                output_dir,
+                "{}.{}.jpg".format(
+                    prefix, str(start_frame + index).zfill(padding)))
+            if os.path.exists(dst):
+                raise OSError("目标文件已存在：{}".format(dst))
+            os.rename(src, dst)
+            renamed.append((src, dst))
+    except OSError:
+        for src, dst in reversed(renamed):
+            try:
+                os.rename(dst, src)
+            except OSError as e:
+                logger.warning("负起始帧改名回滚失败 %s -> %s: %s",
+                               dst, src, e)
+        raise
+    return len(renamed)
 
 
 # 输出前缀禁止的字符：Windows 文件名非法字符（含路径分隔符与盘符冒号），
@@ -261,13 +349,14 @@ _MARKER_FONT_LOADED = False
 
 
 def marker_bounds(start_frame, total_frames, markers):
-    """越界水印帧开启时的相机背景 clamp 范围（first, last）。
+    """越界水印帧开启时的相机背景 clamp 范围 (first, last)。
 
     markers=True：真帧 [start, start+total-1]，clamp 扩到
-    [start-1, start+total]。起始帧为 0 时首侧不外扩（负帧号文件名
-    无意义），首侧 clamp 停在 0。markers=False 即真帧范围本身。
+    [start-1, start+total]。首帧为 0 时首侧槽位是 -1——负帧号文件名
+    与 Houdini 命名一致、可正常读取（2026-12 支持负帧后不再特例）。
+    markers=False 即真帧范围本身。
     """
-    first = start_frame - 1 if (markers and start_frame > 0) else start_frame
+    first = start_frame - 1 if markers else start_frame
     last = start_frame + max(1, total_frames) - 1 + (1 if markers else 0)
     return first, last
 
@@ -278,14 +367,12 @@ def marker_plan(start_frame, total_frames):
     返回 (clamp_first, clamp_last, real_first, real_last, jobs)：
     clamp 槽位范围喂相机背景表达式；real 范围喂横幅下条「真实序列」
     文字（两者首尾各差一帧，曾因此写错横幅文案）；jobs 为
-    (槽位, 底图槽位, 是否首侧) 列表，起始帧 0 首侧不排任务。
+    (槽位, 底图槽位, 是否首侧) 列表，首尾各一项。
     """
     clamp_first, clamp_last = marker_bounds(start_frame, total_frames, True)
     real_last = start_frame + max(1, total_frames) - 1
-    jobs = []
-    if clamp_first < start_frame:
-        jobs.append((clamp_first, start_frame, True))
-    jobs.append((clamp_last, clamp_last - 1, False))
+    jobs = [(clamp_first, start_frame, True),
+            (clamp_last, clamp_last - 1, False)]
     return clamp_first, clamp_last, start_frame, real_last, jobs
 
 
@@ -487,8 +574,9 @@ class VideoInfo:
     total_frames: int = 0
     duration: float = 0.0
     codec: str = ""
-    # 静帧序列（EXR/PNG/TIF）专用：in_pattern 非空走 image2 模式输入
-    # （in_start_number 为输入侧 -start_number）；单帧无编号静帧
+    # 静帧序列（EXR/PNG/TIF）专用：in_pattern 非空走模式输入
+    # （in_start_number ≥ 0 为 image2 的输入侧 -start_number；< 0 时
+    # image2 读不到负编号帧，改走 concat 帧列表）；单帧无编号静帧
     # in_pattern 为空、直接 -i 具体文件。fps/duration 恒为 0（静帧无
     # 时长元数据，信息面板显示 "-"）
     is_sequence: bool = False
@@ -942,7 +1030,13 @@ class _ExtractWorker(QThread):
         # 转 sRGB——默认直通全片偏暗（实测 0.502 线性灰 YAVG 128→188）；
         # png/tif 本身是显示色域编码，不套 TRC（那是 exr 解码器专属选项，
         # 重复套伽马会洗白）。image2 不做 glob：按 start_number 逐帧生成
-        # 文件名，缺帧静默断流（缺口已在 _on_convert 预检过）
+        # 文件名，缺帧静默断流（缺口已在 _on_convert 预检过）；首帧为负
+        # 的序列 image2 读不到，改走 concat 显式帧列表
+        #
+        # 负起始帧：image2 muxer 的 -start_number 下限是 0，ffmpeg 只能
+        # 从 0 起临时编号写盘，进程收尾后由 renumber_negative_start 改名
+        # 成真实帧号（原因与命名规则见模块「负帧号」节）
+        renumber = self.start_frame < 0
         cmd = [
             self.ffmpeg_path,
             "-hide_banner",
@@ -950,11 +1044,30 @@ class _ExtractWorker(QThread):
             "-progress", "pipe:1",
             "-nostats",
         ]
+        # 输出侧：负起始帧时让 ffmpeg 从 0 临时编号写盘
+        output_args = [
+            "-q:v", str(qscale),
+            "-start_number", str(0 if renumber else self.start_frame),
+            "-an",             # 忽略音频
+            "-sn",             # 忽略字幕
+            "-map", "0:v:0",   # 只取第一个视频流
+            "-y",
+            output_pattern,
+        ]
         if info.is_sequence:
             ext = os.path.splitext(
                 info.in_pattern or self.video_path)[1].lower()
             if ext == ".exr":
                 cmd += ["-apply_trc", "iec61966_2_1"]
+            if info.in_pattern and info.in_start_number < 0:
+                # 帧列表放临时目录，跑完（含启动失败、中途异常）即清
+                # （TemporaryDirectory 作上下文时交出的是路径字符串）
+                with tempfile.TemporaryDirectory(
+                        prefix="houtools_vseq_") as tmp:
+                    cmd += self._concat_input_args(info, tmp)
+                    self._run_ffmpeg(
+                        cmd + output_args, info, total_frames, renumber)
+                return
             if info.in_pattern:
                 cmd += ["-start_number", str(info.in_start_number)]
                 cmd += ["-i", info.in_pattern]
@@ -962,15 +1075,32 @@ class _ExtractWorker(QThread):
                 cmd += ["-i", self.video_path]
         else:
             cmd += ["-i", self.video_path]
-        cmd += [
-            "-q:v", str(qscale),
-            "-start_number", str(self.start_frame),
-            "-an",             # 忽略音频
-            "-sn",             # 忽略字幕
-            "-map", "0:v:0",   # 只取第一个视频流
-            "-y",
-            output_pattern,
-        ]
+        self._run_ffmpeg(cmd + output_args, info, total_frames, renumber)
+
+    def _concat_input_args(self, info, tmp_dir):
+        """负编号输入序列的输入参数：concat 显式帧列表（帧列表放 tmp_dir）。
+
+        image2 demuxer 读不到负编号帧。清单到第一个缺口为止——与 image2
+        "缺帧即静默断流"同语义，缺口预检弹窗与收尾判定不变；duration
+        行与 -r 必须成对给（MPlay 导出同款配方）。EXR 的 -apply_trc 由
+        调用方排在本参数之前，concat 下同样生效（hffmpeg 实测逐帧亮度
+        与 image2 路径一致）。utf-8 写入，中文路径实测可读。
+        """
+        concat_path = os.path.join(tmp_dir, "frames.txt")
+        with open(concat_path, "w", encoding="utf-8") as handle:
+            handle.write(_concat_text(
+                sequence_files_until_gap(info.in_pattern, info.frame_numbers),
+                _CONCAT_FPS))
+        return ["-r", "%g" % _CONCAT_FPS,
+                "-f", "concat", "-safe", "0", "-i", concat_path]
+
+    def _run_ffmpeg(self, cmd, info, total_frames, renumber):
+        """启动 ffmpeg、消费 progress 流、收尾判定并发 done/error。
+
+        从 _extract 拆出（2026-12 负帧号支持）：concat 帧列表的临时目录
+        由调用方的 with 块管理，ffmpeg 启动失败或中途异常都不留临时文件。
+        """
+        startup = _get_startup_kwargs()
 
         # Popen 前最后一道检查，收窄"探测返回后、进程启动前"的竞态窗口
         if self._cancelled:
@@ -1045,6 +1175,24 @@ class _ExtractWorker(QThread):
                         logger.debug("kill ffmpeg failed: %s", e)
                     returncode = proc.wait(timeout=5)
 
+        # 负起始帧：进程收尾后把临时编号改成真实帧号——成功、取消、失败
+        # 都改，已写出的帧无论多少都带着正确帧号留在输出目录（与非负
+        # 起始帧"取消后保留已写帧"同语义）；完成回调的水印帧与相机背景
+        # 都按真实帧号找文件
+        if renumber:
+            try:
+                renumber_negative_start(
+                    self.output_dir, self.prefix, self.padding,
+                    self.start_frame)
+            except OSError as e:
+                logger.warning("负起始帧改名失败 %s: %s", self.output_dir, e)
+                # 取消途中改名失败仍按取消收尾（已回滚成临时编号），
+                # 否则「停止中…」状态等不到复位
+                self.error.emit(
+                    "转换已取消" if self._cancelled
+                    else f"输出帧改名失败：{e}")
+                return
+
         if self._cancelled:
             self.error.emit("转换已取消")
             return
@@ -1059,7 +1207,8 @@ class _ExtractWorker(QThread):
             return
 
         # 序列输入缺帧：image2 不做 glob、在第一个缺口静默断流且 rc=0
-        # （dev-notes 已记录）。若当"成功"收尾，完成回调会把全部旧序列
+        # （dev-notes 已记录；负编号序列的 concat 清单同样到第一个缺口
+        # 为止，两条路径同语义）。若当"成功"收尾，完成回调会把全部旧序列
         # .bak 清掉——缺口后的原始帧不可恢复。把提前结束判为失败走
         # error 路径：_on_extract_error 还原旧序列备份，缺口前已写的帧
         # 留在输出目录由提示说明
@@ -1578,7 +1727,9 @@ class _VideoToSequenceWindow(QWidget):
         start_lbl.setStyleSheet("color: {}; min-width: 80px;".format(_theme.color("TEXT_3")))
         self._start_frame_spin = QSpinBox()
         self._start_frame_spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
-        self._start_frame_spin.setRange(0, 999999)
+        # 起始帧允许为负：Houdini 帧范围可从负帧起（$RFSTART 为负时默认
+        # 值随之保留，此前下限 0 会把它钳成 0）
+        self._start_frame_spin.setRange(-999999, 999999)
         self._start_frame_spin.setValue(self._get_rfstart())
         padding_lbl = QLabel("帧号位数:")
         padding_lbl.setStyleSheet("color: {};".format(_theme.color("TEXT_3")))
@@ -2145,9 +2296,10 @@ class _VideoToSequenceWindow(QWidget):
         self._stale_baks = []
         if stale:
             frame_nums = [num for _path, num in stale]
+            # 范围分隔用 ~：帧号可为负，"-100–100" 里的负号与连接号难分
             if dialogs.choice(
                 self, "输出目录已有旧序列",
-                f"输出目录已有同前缀旧序列：帧号 {min(frame_nums)}–"
+                f"输出目录已有同前缀旧序列：帧号 {min(frame_nums)} ~ "
                 f"{max(frame_nums)}，共 {len(stale)} 个文件。\n\n"
                 "替换：整个旧序列全部移除（不论帧号范围，新序列未覆盖到"
                 "的旧帧也一并移除），再写入新序列；目录下的其他序列不受"
@@ -2822,9 +2974,11 @@ class _VideoToSequenceWindow(QWidget):
     def _find_stale_sequence_files(output_dir, prefix):
         """列出输出目录中与本次输出同模式的既有序列文件：[(路径, 帧号)]。
 
-        帧号不限位数——位数设置不同的同前缀序列同样算旧序列。帧号只供
-        弹窗展示范围；让位/清理不看范围（「替换」= 整个旧序列全清）。"""
-        pat = re.compile(re.escape(prefix) + r"\.(\d+)\.jpg$")
+        帧号不限位数且可为负——位数设置不同的同前缀序列、负帧起始的
+        旧序列同样算旧序列（漏掉负编号旧帧的话，下一次替换时它们既
+        不会被让位、还会挡住负起始帧的收尾改名）。帧号只供弹窗展示
+        范围；让位/清理不看范围（「替换」= 整个旧序列全清）。"""
+        pat = re.compile(re.escape(prefix) + r"\.(-?\d+)\.jpg$")
         try:
             names = os.listdir(output_dir)
         except OSError as e:

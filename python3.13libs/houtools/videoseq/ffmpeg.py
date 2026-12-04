@@ -132,3 +132,24 @@ def get_startup_kwargs() -> dict:
     if os.name == "nt":
         kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     return kwargs
+
+
+def concat_quote(path):
+    """concat 文件的单引号转义（ffmpeg 约定字面单引号写成 `'\\''`）。"""
+    return "'" + path.replace("'", "'\\''") + "'"
+
+
+def concat_text(files, fps):
+    """生成 concat demuxer 帧列表；``duration`` 与 ``-r`` 必须同时给。
+
+    concat demuxer 的**显式帧列表**是 MPlay 导出与 videoseq 负编号输入
+    序列的共用配方：image2 的 ``-start_number`` 模式读不到负编号帧、遇
+    缺帧静默断流，显式列表对两者免疫。
+    """
+    duration = "%.9f" % (1.0 / fps)
+    lines = []
+    for path in files:
+        normalized = path.replace("\\", "/")
+        lines.append("file " + concat_quote(normalized))
+        lines.append("duration " + duration)
+    return "\n".join(lines) + "\n"

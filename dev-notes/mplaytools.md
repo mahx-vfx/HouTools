@@ -121,6 +121,9 @@
 - 因此统一走 **concat demuxer 显式帧列表**（`file '绝对路径' +
   duration 行`），缺帧、混合 padding、路径含字面 `%` 全部免疫；
   路径统一转正斜杠、单引号按 `'\''` 转义、`-safe 0`。
+  **配方函数 `concat_text` / `concat_quote` 2026-12 下沉到 `videoseq/ffmpeg.py`**
+  （与 videoseq 首帧为负的输入序列共用），本模块同名导入，调用点与
+  smoke 的 `export.concat_text` 断言不变。
 - **concat 默认 25fps**：只给 `duration` 行实测 `avg_frame_rate=25/1`；
   必须同时给 `-r <fps>`（放在 `-i` 前）才是 `24/1`。两个都给。
 - EXR 输入在 `-i` 前加 `-apply_trc iec61966_2_1`（线性转 sRGB，

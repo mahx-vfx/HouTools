@@ -1,7 +1,8 @@
 """序列图 → MP4：输出路径、版本升级、ffmpeg 命令与执行。
 
-复用 ``houtools.videoseq.ffmpeg`` 的 ffmpeg 查找链与子进程启动参数
-（HOUTOOLS_FFMPEG → PATH(hffmpeg 优先) → $HFS/bin/hffmpeg；
+复用 ``houtools.videoseq.ffmpeg`` 的 ffmpeg 查找链、子进程启动参数与
+concat 帧列表配方（``concat_text`` / ``concat_quote`` 定义在那里，本模块
+同名导入；HOUTOOLS_FFMPEG → PATH(hffmpeg 优先) → $HFS/bin/hffmpeg；
 Windows 隐藏控制台 + stdin=DEVNULL），并沿用 videoseq 的两条规则：
 EXR 输入加 ``-apply_trc iec61966_2_1``（线性转 sRGB）、子进程文本一律
 utf-8 + errors=replace。
@@ -30,7 +31,8 @@ from datetime import date
 
 from houtools.core.log import get_logger
 from houtools.mplaytools.session import DEFAULT_FPS
-from houtools.videoseq.ffmpeg import find_ffmpeg, get_startup_kwargs
+from houtools.videoseq.ffmpeg import (
+    concat_quote, concat_text, find_ffmpeg, get_startup_kwargs)
 
 logger = get_logger("mplaytools.export")
 
@@ -73,22 +75,6 @@ def versioned_output_path(hip, hipname, day=None, listdir=None):
             highest = max(highest, int(matched.group(1)))
     return os.path.join(folder, "%s.v%03d%s" % (hipname, highest + 1,
                                                 OUTPUT_EXTENSION))
-
-
-def concat_quote(path):
-    """concat 文件的单引号转义（ffmpeg 约定字面单引号写成 '\\''）。"""
-    return "'" + path.replace("'", "'\\''") + "'"
-
-
-def concat_text(files, fps):
-    """生成 concat demuxer 帧列表；``duration`` 与 ``-r`` 必须同时给。"""
-    duration = "%.9f" % (1.0 / fps)
-    lines = []
-    for path in files:
-        normalized = path.replace("\\", "/")
-        lines.append("file " + concat_quote(normalized))
-        lines.append("duration " + duration)
-    return "\n".join(lines) + "\n"
 
 
 def pick_encoder(encoders_text, preferred=PREFERRED_CODECS,

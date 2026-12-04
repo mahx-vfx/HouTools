@@ -4170,24 +4170,32 @@ def main():
     print("videoseq camera background absolute path OK")
 
     # 越界水印帧（2026-12 新增）：marker_bounds 纯函数 + 风格 B 横幅绘制
-    # （上下横幅暗红底白字，画面主体零遮挡；起始帧 0 首侧不外扩）
+    # （上下横幅暗红底白字，画面主体零遮挡）
     from houtools.videoseq.window import (
         marker_bounds, marker_plan, draw_marker_banners, _MARKER_BAND_BG)
     from PySide6.QtGui import QImageWriter as _QImgWriter
     from PySide6.QtGui import QImage, QColor
     assert marker_bounds(12, 42, True) == (11, 54)
     assert marker_bounds(12, 42, False) == (12, 53)
-    assert marker_bounds(0, 42, True) == (0, 42), "起始帧 0 首侧不外扩"
+    # 起始帧 0：首侧槽位 -1（2026-12 支持负帧后不再特例——负帧号文件名
+    # 与 Houdini $F4 命名一致、可正常读取）
+    assert marker_bounds(0, 42, True) == (-1, 42)
     assert marker_bounds(1, 1, True) == (0, 2)
     assert marker_bounds(1001, 3, True) == (1000, 1004)
+    # 负起始帧：两侧同样各外扩一帧
+    assert marker_bounds(-5, 11, True) == (-6, 6)
+    assert marker_bounds(-5, 11, False) == (-5, 5)
     # 任务计划语义锁定：clamp 槽位喂背景表达式、real 范围喂横幅
     # 「真实序列」文字（两者首尾各差一帧）、jobs=（槽位, 底图槽位, 首侧）
     assert marker_plan(12, 42) == (
         11, 54, 12, 53, [(11, 12, True), (54, 53, False)])
     assert marker_plan(0, 42) == (
-        0, 42, 0, 41, [(42, 41, False)]), "起始帧 0 只排末侧任务"
+        -1, 42, 0, 41, [(-1, 0, True), (42, 41, False)]), \
+        "起始帧 0 两侧都排任务"
     assert marker_plan(1, 1) == (
         0, 2, 1, 1, [(0, 1, True), (2, 1, False)]), "单帧序列两侧同底图"
+    assert marker_plan(-3, 7) == (
+        -4, 4, -3, 3, [(-4, -3, True), (4, 3, False)]), "负起始帧"
     img = QImage(320, 180, QImage.Format_RGB32)
     img.fill(QColor(90, 130, 90))
     marked = draw_marker_banners(img.copy(), 10, 10, 59, True)
@@ -4334,7 +4342,7 @@ def main():
         assert _c1.call_count == 1, "有旧序列必须先弹窗"
         _text, _buttons = _c1.call_args.args[2], _c1.call_args.args[3]
         assert _buttons == ["替换", "取消"], _buttons
-        assert "帧号 1–100" in _text and "共 100 个文件" in _text, _text
+        assert "帧号 1 ~ 100" in _text and "共 100 个文件" in _text, _text
         assert not _FakeExtractWorker.made, "取消后不得开工"
         assert w1._extract_worker is None and w1._stale_baks == []
         assert sorted(os.listdir(sd)) == sorted(_old_names + [_untouched])
@@ -4401,6 +4409,310 @@ def main():
     for _w in _wins:
         _w.deleteLater()
     print("videoseq stale sequence replace/cancel OK")
+
+    # 负帧号支持（2026-12 新增）：Houdini 帧范围可从负帧起，但 Houdini 自带
+    # hffmpeg 的 image2 两侧都卡死在 0（实测：muxer 的 -start_number 负值
+    # 报 out of range；demuxer -start_number -2 读 -002…0004 只解出 0000
+    # 起的帧）。输出侧 = ffmpeg 从 0 临时编号写盘 + 收尾改名；输入侧（首
+    # 帧为负的序列）= concat 显式帧列表。命名与 Houdini $F4 / printf
+    # %0Nd 同规则：负号计入位宽（-5 → "-005"，hython 实证）
+    from houtools.videoseq.window import (
+        parse_still_frame, renumber_negative_start, sequence_files_until_gap)
+    from houtools.videoseq.window import VideoInfo as _NegInfo
+
+    def _neg_touch(folder, name, data=b"x"):
+        with open(os.path.join(folder, name), "wb") as fh:
+            fh.write(data)
+
+    def _neg_read(folder, name):
+        with open(os.path.join(folder, name), "rb") as fh:
+            return fh.read()
+
+    with tempfile.TemporaryDirectory(prefix="houtools_vseq_neg.") as nd:
+        # ① 收尾改名：临时编号 i → 真实帧号 start+i，内容逐帧对应；命名
+        #    与 printf %04d 一致（= Houdini $F4 的负帧命名）
+        for i in range(7):
+            _neg_touch(nd, "cam.%04d.jpg" % i, b"frame%d" % i)
+        assert renumber_negative_start(nd, "cam", 4, -3) == 7
+        assert sorted(os.listdir(nd)) == sorted(
+            "cam.%04d.jpg" % n for n in range(-3, 4)), \
+            sorted(os.listdir(nd))
+        for i in range(7):
+            assert _neg_read(nd, "cam.%04d.jpg" % (i - 3)) == b"frame%d" % i
+        for _n in os.listdir(nd):
+            os.remove(os.path.join(nd, _n))
+
+        # ② 撞名即整体回滚：目标已存在（理论上不该发生——同前缀旧序列
+        #    开工前已让位）时不覆盖、不留半截两种编号
+        _neg_touch(nd, "cam.-001.jpg", b"old")       # 冒充没被让位的旧帧
+        for i in range(4):
+            _neg_touch(nd, "cam.%04d.jpg" % i, b"new%d" % i)
+        try:
+            renumber_negative_start(nd, "cam", 4, -3)
+            raise AssertionError("撞名必须抛 OSError")
+        except OSError:
+            pass
+        assert sorted(os.listdir(nd)) == [
+            "cam.-001.jpg", "cam.0000.jpg", "cam.0001.jpg",
+            "cam.0002.jpg", "cam.0003.jpg"], sorted(os.listdir(nd))
+        assert _neg_read(nd, "cam.-001.jpg") == b"old", "撞名目标不得被覆盖"
+        assert _neg_read(nd, "cam.0000.jpg") == b"new0", "回滚后内容仍对应"
+        for _n in os.listdir(nd):
+            os.remove(os.path.join(nd, _n))
+
+        # ③ 只写出一部分（取消/失败）：已写出的帧同样带上真实帧号
+        for i in range(3):
+            _neg_touch(nd, "cam.%04d.jpg" % i)
+        assert renumber_negative_start(nd, "cam", 4, -3) == 3
+        assert sorted(os.listdir(nd)) == sorted(
+            "cam.%04d.jpg" % n for n in (-3, -2, -1))
+        for _n in os.listdir(nd):
+            os.remove(os.path.join(nd, _n))
+        assert renumber_negative_start(nd, "cam", 4, -3) == 0
+
+        # ④ concat 清单到第一个缺口为止——与 image2「缺帧即静默断流」同
+        #    语义，缺口预检弹窗与收尾缺帧判定对两条路径都成立
+        pattern = os.path.join(nd, "neg.%04d.png")
+        files = sequence_files_until_gap(pattern, (-3, -2, -1, 0, 1, 3))
+        assert [os.path.basename(p) for p in files] == [
+            "neg.-003.png", "neg.-002.png", "neg.-001.png",
+            "neg.0000.png", "neg.0001.png"], files
+        assert sequence_files_until_gap(pattern, (-5,)) == [pattern % -5]
+
+        # ⑤ 解析：具体帧 / $F 模式 / 文件夹拖入都认负编号
+        pdir = os.path.join(nd, "parse")
+        os.makedirs(pdir)
+        for n in range(-3, 4):
+            _neg_touch(pdir, "neg.%04d.exr" % n)
+        spec = parse_still_frame(os.path.join(pdir, "neg.-002.exr"))
+        assert spec is not None and spec.first_frame == -2, spec
+        assert spec.padding == 4, "负号计入位宽：-002 → 4"
+        assert os.path.basename(spec.pattern) == "neg.%04d.exr"
+        spec = parse_sequence_pattern(os.path.join(pdir, "neg.$F4.exr"))
+        assert spec.frame_numbers == tuple(range(-3, 4)), spec
+        assert spec.first_frame == -3 and spec.padding == 4
+        assert os.path.basename(spec.pattern) == "neg.%04d.exr"
+        # 跨 ±10^(N-1)：-1000 比 -999 宽一位，位数取最窄的名字（取最宽
+        # 会推出 $F5、对不上磁盘上的 %04d 命名）
+        for n in (-1000, -999, 5):
+            _neg_touch(pdir, "wide.%04d.exr" % n)
+        assert [os.path.basename(p)
+                for p in scan_folder_sequences(pdir)] == [
+            "neg.$F4.exr", "wide.$F4.exr"], scan_folder_sequences(pdir)
+
+        # ⑥ 旧序列检测认负编号（.bak 与别的前缀不收）
+        sdir = os.path.join(nd, "stale")
+        os.makedirs(sdir)
+        for _name in ("cam.-005.jpg", "cam.0007.jpg", "cam.0001.jpg.bak",
+                      "other.-001.jpg"):
+            _neg_touch(sdir, _name)
+        found = _VideoToSequenceWindow._find_stale_sequence_files(sdir, "cam")
+        assert sorted(num for _p, num in found) == [-5, 7], found
+
+        # ⑦ 数值框放开负数（此前下限 0 会把 $RFSTART 为负的默认值钳成 0）
+        neg_win = _VideoToSequenceWindow()
+        assert neg_win._start_frame_spin.minimum() <= -999999
+        neg_win._start_frame_spin.setValue(-100)
+        assert neg_win._start_frame_spin.value() == -100, "负起始帧不得被钳"
+        neg_win._update_output_preview()
+        assert "cam.-100.jpg" in neg_win._output_path_label.text()
+        neg_win.deleteLater()
+
+        # ⑧ 负编号旧帧同样进「替换」让位（漏掉的话下一次转换既不清它们，
+        #    还会挡住负起始帧的收尾改名）；弹窗范围分隔用 ~
+        odir = os.path.join(nd, "old")
+        os.makedirs(odir)
+        for n in (-2, -1, 0):
+            _neg_touch(odir, "cam.%04d.jpg" % n, b"old")
+        _FakeExtractWorker.made.clear()
+        with patch.dict(sys.modules), \
+                patch("houtools.videoseq.ffmpeg.find_ffmpeg",
+                      return_value="ffmpeg"), \
+                patch("houtools.videoseq.ffmpeg.find_ffprobe",
+                      return_value=None), \
+                patch.object(_vs_mod, "_ExtractWorker", _FakeExtractWorker), \
+                patch("houtools.ui.dialogs.warn", return_value=None), \
+                patch("houtools.ui.dialogs.info", return_value=None), \
+                patch("houtools.ui.dialogs.question", return_value=True), \
+                patch("houtools.ui.dialogs.choice",
+                      return_value=0) as _neg_choice:
+            sys.modules.pop("hou", None)
+            neg_old_win = _stale_win(odir)
+            neg_old_win._start_frame_spin.setValue(-5)
+            neg_old_win._on_convert()
+        (neg_fake,) = _FakeExtractWorker.made
+        neg_fake.finished.emit()
+        assert "帧号 -2 ~ 0" in _neg_choice.call_args.args[2], \
+            _neg_choice.call_args.args[2]
+        assert sorted(os.listdir(odir)) == sorted(
+            ["cam.%04d.jpg.bak" % n for n in (-2, -1, 0)]
+            + ["cam.%04d.jpg" % n for n in range(-5, 6)]), \
+            sorted(os.listdir(odir))
+        assert len(neg_old_win._stale_baks) == 3
+        neg_old_win.deleteLater()
+
+        # ⑨ worker：命令拼装与收尾（假 Popen 顶替 ffmpeg——按输出模式逐帧
+        #    落临时编号文件并吐 progress 行，不拉真 ffmpeg）
+        class _FakePopen:
+            made = []       # 每次启动的命令
+            lists = {}      # concat 帧列表路径 -> 启动时读到的内容
+            frames = 0      # 模拟写出的帧数
+            cancel_at = None    # 写到第几帧时模拟用户点停止
+            worker = None
+
+            def __init__(self, cmd, **kwargs):
+                self.cmd = list(cmd)
+                self.rc = 0          # 正常跑完 0；被 terminate 才是 255
+                self._terminated = False
+                if "concat" in self.cmd:
+                    list_path = self.cmd[self.cmd.index("-i") + 1]
+                    with open(list_path, encoding="utf-8") as fh:
+                        _FakePopen.lists[list_path] = fh.read()
+                _FakePopen.made.append(self)
+                self.stdout = self._stream()
+
+            def _stream(self):
+                pattern = self.cmd[-1]
+                start = int(_neg_last(self.cmd, "-start_number"))
+                for i in range(_FakePopen.frames):
+                    if i == _FakePopen.cancel_at:
+                        _FakePopen.worker._cancelled = True   # 模拟点停止
+                        yield b"frame=0\n"    # 让 worker 在下一行读到取消
+                        return
+                    _neg_touch(os.path.dirname(pattern),
+                               os.path.basename(pattern % (start + i)),
+                               b"frame%d" % i)
+                    yield ("frame=%d\n" % (i + 1)).encode("utf-8")
+                    yield b"progress=continue\n"
+                yield b"progress=end\n"
+
+            def poll(self):
+                return self.rc if self._terminated else None
+
+            def terminate(self):
+                self._terminated = True
+                self.rc = 255
+
+            def wait(self, timeout=None):
+                self._terminated = True
+                return self.rc
+
+        def _neg_run(worker):
+            got = []
+            worker.done.connect(lambda n, _d: got.append(("done", n)))
+            worker.error.connect(lambda m: got.append(("error", m)))
+            _FakePopen.made.clear()
+            _FakePopen.lists.clear()
+            _FakePopen.worker = worker
+            with patch.object(_vs_mod.subprocess, "Popen", _FakePopen):
+                worker._extract()
+            assert len(_FakePopen.made) == 1, "每次转换只启动一个 ffmpeg"
+            return got, _FakePopen.made[0].cmd
+
+        def _neg_files(list_text):
+            return [ln for ln in list_text.splitlines()
+                    if ln.startswith("file ")]
+
+        def _neg_last(cmd, flag):
+            """cmd 里 flag 最后一次出现的参数值（输出侧选项排在输入侧之后）。"""
+            return cmd[len(cmd) - cmd[::-1].index(flag)]
+
+        _FakePopen.frames = 7
+        clip = _NegInfo(filepath="C:/tmp/clip.mov", filename="clip.mov",
+                        total_frames=7)
+        # 视频输入 + 负起始帧：ffmpeg 从 0 临时编号写盘，收尾改成真实帧号
+        wout = os.path.join(nd, "w_out")
+        got, cmd = _neg_run(_vs_mod._ExtractWorker(
+            "C:/tmp/clip.mov", wout, "ffmpeg", quality=90, start_frame=-3,
+            padding=4, prefix="cam", video_info=clip))
+        assert got == [("done", 7)], got
+        assert _neg_last(cmd, "-start_number") == "0", cmd
+        assert sorted(os.listdir(wout)) == sorted(
+            "cam.%04d.jpg" % n for n in range(-3, 4)), \
+            sorted(os.listdir(wout))
+        assert _neg_read(wout, "cam.-001.jpg") == b"frame2", "内容随帧号对应"
+        # 非负起始帧路径不变：ffmpeg 直接按真实帧号写
+        wpos = os.path.join(nd, "w_pos")
+        _FakePopen.frames = 3
+        got, cmd = _neg_run(_vs_mod._ExtractWorker(
+            "C:/tmp/clip.mov", wpos, "ffmpeg", start_frame=1001,
+            video_info=_NegInfo(filepath="C:/tmp/clip.mov", total_frames=3)))
+        _FakePopen.frames = 7
+        assert got == [("done", 3)], got
+        assert _neg_last(cmd, "-start_number") == "1001"
+        assert sorted(os.listdir(wpos)) == [
+            "cam.%04d.jpg" % n for n in range(1001, 1004)]
+        # 负起始帧 + 中途停止：已写出的 3 帧同样带上真实帧号
+        wcan = os.path.join(nd, "w_cancel")
+        _FakePopen.cancel_at = 3
+        try:
+            wneg = _vs_mod._ExtractWorker(
+                "C:/tmp/clip.mov", wcan, "ffmpeg", start_frame=-3, padding=4,
+                prefix="cam", video_info=clip)
+            got, _cmd = _neg_run(wneg)
+        finally:
+            _FakePopen.cancel_at = None
+        assert got == [("error", "转换已取消")], got
+        assert wneg.frames_written == 3
+        assert sorted(os.listdir(wcan)) == sorted(
+            "cam.%04d.jpg" % n for n in (-3, -2, -1))
+
+        # 首帧为负的输入序列：image2 读不到，改走 concat 显式帧列表
+        wseq = os.path.join(nd, "w_seq")
+        os.makedirs(wseq)
+        for n in range(-3, 4):
+            _neg_touch(wseq, "neg.%04d.png" % n)
+        seq_base = dict(
+            filepath="C:/tmp/neg.$F4.png", filename="neg.$F4.png",
+            is_sequence=True, total_frames=7, in_start_number=-3,
+            frame_numbers=tuple(range(-3, 4)))
+        wseq_out = os.path.join(nd, "w_seq_out")
+        got, cmd = _neg_run(_vs_mod._ExtractWorker(
+            "C:/tmp/neg.$F4.png", wseq_out, "ffmpeg", start_frame=1001,
+            video_info=_NegInfo(
+                in_pattern=os.path.join(wseq, "neg.%04d.png"),
+                codec="png", **seq_base)))
+        assert got == [("done", 7)], got
+        assert cmd[cmd.index("-f") + 1] == "concat" and cmd[
+            cmd.index("-safe") + 1] == "0", cmd
+        assert cmd[cmd.index("-r") + 1] == "25", "duration 行与 -r 成对给"
+        ((list_path, list_text),) = _FakePopen.lists.items()
+        assert [ln.rsplit("/", 1)[-1] for ln in _neg_files(list_text)] == [
+            "neg.-003.png'", "neg.-002.png'", "neg.-001.png'",
+            "neg.0000.png'", "neg.0001.png'", "neg.0002.png'",
+            "neg.0003.png'"], list_text
+        assert len([ln for ln in list_text.splitlines()
+                    if ln.startswith("duration ")]) == 7
+        assert not os.path.exists(list_path), "帧列表临时目录跑完即清"
+        assert "-apply_trc" not in cmd, "png 不套 EXR 色彩转换"
+        assert sorted(os.listdir(wseq_out)) == [
+            "cam.%04d.jpg" % n for n in range(1001, 1008)]
+        # EXR：-apply_trc 是解码器选项，排在 concat 输入之前
+        _FakePopen.frames = 7
+        wexr_out = os.path.join(nd, "w_exr_out")
+        got, cmd = _neg_run(_vs_mod._ExtractWorker(
+            "C:/tmp/neg.$F4.exr", wexr_out, "ffmpeg", start_frame=1001,
+            video_info=_NegInfo(
+                in_pattern=os.path.join(wseq, "neg.%04d.exr"),
+                codec="exr", **seq_base)))
+        assert got == [("done", 7)], got
+        assert cmd[cmd.index("-apply_trc") + 1] == "iec61966_2_1", cmd
+        assert cmd.index("-apply_trc") < cmd.index("-f"), \
+            "解码器选项必须在输入之前"
+        # 序列有缺口：清单到缺口为止 → 收尾按缺帧判失败（与 image2 同语义）
+        _FakePopen.frames = 5
+        wgap_out = os.path.join(nd, "w_gap_out")
+        got, _cmd = _neg_run(_vs_mod._ExtractWorker(
+            "C:/tmp/neg.$F4.png", wgap_out, "ffmpeg", start_frame=1001,
+            video_info=_NegInfo(
+                in_pattern=os.path.join(wseq, "neg.%04d.png"), codec="png",
+                filepath="C:/tmp/neg.$F4.png", filename="neg.$F4.png",
+                is_sequence=True, in_start_number=-3, total_frames=6,
+                frame_numbers=(-3, -2, -1, 0, 1, 3))))
+        assert len(got) == 1 and got[0][0] == "error" and "缺帧" in got[0][1], got
+        ((_, gap_text),) = _FakePopen.lists.items()
+        assert len(_neg_files(gap_text)) == 5, gap_text
+    print("videoseq negative frames OK")
 
     # ExecutionEngine 构造（回归：曾因缺 data_manager import 在此 NameError）
     from houtools.automation.execution_engine import ExecutionEngine

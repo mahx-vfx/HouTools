@@ -9,7 +9,7 @@
 ## 文件夹拖入（2026-11 新增）
 
 - **双信号并行**：`_VideoSourceGroup` 在 `mediaDropped` 旁新增 `folderDropped`，窗口级 dropEvent 同口径路由；文件/文件夹混拖时 `_folder_from_mime` 与 `_media_path_from_mime` 各自跳过对方候选（共用 `_mime_path_candidates`），互不遮蔽。
-- **扫描 = `scan_folder_sequences`**（模块级纯函数，smoke test 直测）：scandir 单趟枚举**第一层**，`_FRAME_NUM_RE` 按 `(stem, ext 小写)` 归组，**≥2 帧才算序列**（单帧编号文件是噪音）；帧号位数取组内最大宽度；发出模式**保留首次见到的原始扩展名大小写**——归一成小写会让 `.EXR` 素材的 ffmpeg 输入模式在大小写敏感文件系统上失配（ad-hoc 实测抓到）。jpg 是输出格式不在输入白名单，不参与归组（与 `_load_media` 扩展名拒绝同口径）。
+- **扫描 = `scan_folder_sequences`**（模块级纯函数，smoke test 直测）：scandir 单趟枚举**第一层**，`_FRAME_NUM_RE` 按 `(stem, ext 小写)` 归组，**≥2 帧才算序列**（单帧编号文件是噪音）；帧号位数取组内最小宽度（2026-12 由 max 改 min，帧号可负，见「负帧号」节）；发出模式**保留首次见到的原始扩展名大小写**——归一成小写会让 `.EXR` 素材的 ffmpeg 输入模式在大小写敏感文件系统上失配（ad-hoc 实测抓到）。jpg 是输出格式不在输入白名单，不参与归组（与 `_load_media` 扩展名拒绝同口径）。
 - **产物直接喂 `_load_media`**：`stem.$F<pad>.ext` 经 parse_sequence_pattern 以声明位数重扫磁盘，两跳之间磁盘变动由"枚举不到帧"红字兜住；唯一序列直接装载，多条经 `_pick_sequence_dialog`（QDialog+QListWidget，按钮 localize，双击=确认，Esc/取消不装载）；零命中红字提示（文件夹入口只做序列，视频仍走文件拖入）。转换进行中拒绝（与 `_load_media` 换片拒绝同语义）。仅扫第一层，子目录不递归。
 
 ## 品牌主题（2026-11 视觉统一）
@@ -82,19 +82,48 @@
 - 转换完成后写所选相机 `vm_background`（用开工快照的原始目录文本构建路径，**目录部分经 `expand_houdini_path` 展开成绝对路径再填入**——2026-11 用户指定，工程挪动后背景不悬空；basename 原样保留，`expandString` 在这里会把序列标记展开成当前帧号、背景退化成单帧）**并确保 `vm_bgenable`=1**（启用背景，用户指定）。
 - **basename 帧号走 padzero+clamp 表达式（2026-12 用户指定，H21/H22 hython 双版实证）**：`` `padzero(位数,clamp($F位数,首,末))` ``（如 `` cam.`padzero(4,clamp($F4,12,53))`.jpg ``）——播放条超出序列范围时背景钳在首/末帧而不是空白（旧 `$F4` 形态在范围外找不到文件、背景消失）。首末帧 = **本次实际写出帧号范围**（`_last_start_frame` 快照 + `done` 信号的 frames_done 推导，转换期间用户改 UI 不影响——与目录/前缀快照同一契约）；位数沿用帧号位数（clamp 内 `$F<pad>` 取数值帧号）。padzero 溢出不截断（`padzero(4,12000)`→"12000"）与 ffmpeg `%04d` 一致，起始帧+总帧数超位时背景仍与文件名对得上（「帧号位数不足」弹窗里旧"背景路径会失配"的说法随此删除）。范围快照缺失的异常路径回退旧 `$F<pad>` 形态（smoke 两条分支都锁）。
 - **首尾越界水印帧（2026-12 新增，默认开，用户痛点：clamp 后出界无感知）**：输出设置勾选项，转换成功后 `_write_marker_frames` 在真帧范围前后各外扩一帧——相邻真帧打底 + 风格 B 上下横幅水印（2026-12 用户从三风格样张中选定；上条「<<< 序列外（首帧之前）· 画面为第 N 帧」/「>>> 序列外（末帧之后）…」，下条「真实序列 … – …」+ 右侧 OUT OF RANGE；只画两条横幅、画面主体零遮挡）。机制要点：
-  - **clamp 范围由纯函数 `marker_bounds()` 统一给出**（完成回调与写帧共用）：markers=True 时 [首-1, 末+1]；**起始帧 0 首侧不外扩**（负帧号文件名无意义，`first < start_frame` 才排首侧任务）。
+  - **clamp 范围由纯函数 `marker_bounds()` 统一给出**（完成回调与写帧共用）：markers=True 时 [首-1, 末+1]，首尾两侧恒各外扩一帧——**2026-12 起始帧 0 也外扩到 -1**：旧「起始帧 0 首侧不外扩」特例的理由"负帧号文件名无意义"随负帧号支持失效，`marker_plan` 恒排两项。
   - **与相机选择无关**：marker 属于序列产物本身，`_on_extract_finished` 里在相机背景写回之前执行；底图 = 相邻真帧（`QImage` 读 → `draw_marker_banners` → JPG 重编码，质量用 `_last_quality` 快照，与输出设置一致）；底图缺失/写出失败计入失败列表 → `_show_status_hint` 黄字（vm_background 同口径，不绑架主流程），全部成功时状态文案追加「（含首尾越界水印帧）」。
   - **横幅配色为数值 QColor（无裸 hex，token lint 合规）**：暗红底 `(120,12,12,218)` 白字 + 亮红 `(255,82,82)` 强调——烤进图像内容非 UI chrome，暗红底白字对比 ≈9:1 压得住任意明暗画面，不用 ERROR token（亮橙底白字对比不足）；218 alpha 是用户选定样张的微透观感，勿改纯色。字体 Microsoft YaHei（`addApplicationFont(C:/Windows/Fonts/msyhbd.ttc)` 失败走 Qt 回退链，`_MARKER_FONT_LOADED` 幂等）。
-  - **marker 与真帧同前缀同模式**：旧序列 `.bak` 让位/取消还原机制天然覆盖上一轮 marker；本工具「文件夹拖入」、MPlay `seqls` 等按序号扫描的下游会把它们当真帧（勾选项 tooltip 已说明，用户知情接受）。marker 槽位文件名 `str(n).zfill(padding)` 与 ffmpeg `%0Nd` 同为"不足补零、超位自然宽度"，溢出场景不失配。
-  - **测试**：smoke 固化 `marker_bounds` 五例（含起始帧 0 与单帧序列）+ 横幅四角特征断言（218 alpha 叠底非纯色，按红高绿蓝低判定）+ 画面主体中心像素不被改写 + 底图缺失失败路径（无头必走）+ IO 成功路径按 qjpeg 能力分流（裸环境无 qjpeg 跳过，GUI 会话完整）。
+  - **marker 与真帧同前缀同模式**：旧序列 `.bak` 让位/取消还原机制天然覆盖上一轮 marker；本工具「文件夹拖入」、MPlay `seqls` 等按序号扫描的下游会把它们当真帧（勾选项 tooltip 已说明，用户知情接受）。marker 槽位文件名 `str(n).zfill(padding)` 与 ffmpeg `%0Nd` 同为"不足补零、超位自然宽度"，溢出场景不失配；负帧号同样一致（`str(-5).zfill(4)` 与 `"%04d" % -5` 同为 `-005`）。
+  - **测试**：smoke 固化 `marker_bounds` 七例（含起始帧 0、负起始帧与单帧序列）+ 横幅四角特征断言（218 alpha 叠底非纯色，按红高绿蓝低判定）+ 画面主体中心像素不被改写 + 底图缺失失败路径（无头必走）+ IO 成功路径按 qjpeg 能力分流（裸环境无 qjpeg 跳过，GUI 会话完整）。
 - **该步骤只捕 ImportError 曾让锁定参数的 PermissionError 掀翻 `_on_extract_finished`、"完成"弹窗永不出现**——现补 except Exception + 状态栏黄字（帧已导出，装饰性步骤失败不绑架主流程）。
 - **缺帧序列提前结束判为失败（2026-11 复审修复）**：image2 在缺口断流且 rc=0（既有记录），旧版当"成功"收尾会把全部旧序列 `.bak` 清掉——缺口后的原始帧不可恢复。现 `_ExtractWorker` 检测 `frames_done < 帧号完整范围` 走 error 路径，`_on_extract_error` 还原备份；缺口前已写帧留在输出目录由提示说明。
 - **让位失败即中止转换（同批复审）**：任一旧文件 `.bak` 让位/崩溃备份保底改名失败时，旧版只记日志继续带 `-y` 开工——失败文件无备份、取消时不可恢复。现中止整次转换、还原已让位文件并弹窗列出失败路径。
 - **相机行「匹配素材分辨率」**（2026-11 新增）：一键把所选相机 resx/resy 直设为当前素材探测宽高（信息面板同源），消除"背景图与相机分辨率不一致被拉伸"的手工对齐。写回与分辨率行「确定」同款（直改 + hou.Error 兜住锁定参数 PermissionError）——两个按钮行为一致，均**未用** `follow_parm_reference=False`（与 vm_background 的写法有意不同：resx/resy 写回沿用「确定」既有语义）；素材未加载/未选相机/相机已删走 dialogs.warn 提示；成功同步分辨率两框与状态栏。**按钮可用态由 `_update_match_btn_state` 管理**（用户拍板）：未选相机或素材宽高未就绪灰置，接线点 = 选相机/探测完成（_on_probe_ready）/清空素材（_reset_video_state）/装载换片（_load_media 与 _load_still_sequence）+ 构建末尾；相机路径在但节点已删不做灰置判定（点击走"已不存在"提示兜底）。灰置**外观**靠 `QPushButton#presetBtn:disabled` QSS 规则（曾缺失：setEnabled 只断交互，QSS 未指定 disabled 外观时沿用正常配色，按钮看起来没灰——smoke 固化规则存在）。smoke 假 hou 注入（hou.Error 类 + node/parm 打桩）固化写回、灰置翻转与四分支提示。
-- **旧序列弹窗「替换 / 取消」（2026-12 用户定稿）**：`_on_convert` 扫到同前缀旧序列（`_find_stale_sequence_files` 返回 `[(路径, 帧号)]`，帧号不限位数、只供弹窗展示范围）即弹 `dialogs.choice(["替换", "取消"], primary=0)`，替换旧版「确认 = 让位 / 取消 = 不让位、ffmpeg `-y` 逐帧覆盖」语义。
+- **旧序列弹窗「替换 / 取消」（2026-12 用户定稿）**：`_on_convert` 扫到同前缀旧序列（`_find_stale_sequence_files` 返回 `[(路径, 帧号)]`，帧号不限位数、只供弹窗展示范围）即弹 `dialogs.choice(["替换", "取消"], primary=0)`，替换旧版「确认 = 让位 / 取消 = 不让位、ffmpeg `-y` 逐帧覆盖」语义。帧号不限位数且可为负、只供弹窗展示范围；范围分隔用 `~`（`-100–100` 里负号与连接号难分）。
   - **「替换」= 整个旧序列全部移除后再写新序列，不论帧号范围**：旧 1–100、新 10–20 时，新序列没覆盖到的 1–9 与 21–100 也一并清掉——`_cleanup_stale_baks` 删的是 `_stale_baks` 全量、从不与新序列帧范围比对，这是用户明确要求的行为，勿"优化"成只删重叠帧。只动同前缀序列文件（`前缀.数字.jpg`），输出目录本身与目录下其他序列不碰。
   - **「取消」= 不做任何处理直接 return**：不开工、不改名、无状态提示。
   - **"移除"的实现仍是改名 `.bak` 让位**（成功才真删、转换中途取消/失败原样还原），不是开工前硬删——终态与硬删一致（目录里旧序列一个不留），但保留了失败可回滚。
   - 弹窗标题「输出目录已有旧序列」，正文带旧序列帧号范围与文件数；Enter 走默认按钮「替换」，Esc/关窗映射「取消」。
   - `dialogs.choice` 的 `primary` 参数为此新增：下标按钮标 `htRole=primary` + NoFocus（与 `question` 的「确认」同语言——不标的话默认按钮持焦、焦点环从打开就常亮）；默认 None 全部普通按钮，Automation 冲突三选不变。
   - smoke：替身 worker（QObject + 同名信号，不跑 ffmpeg）直驱 `_on_convert`——取消零改动 / 替换成功后范围外旧帧删净 / 中途失败逐字节还原 / 无旧序列不弹窗。
+
+## 负帧号（2026-12 新增）
+
+Houdini 帧范围允许负帧（`$RFSTART` 可为负），此前起始帧数值框下限是 0（负的 `$RFSTART` 默认值被钳成 0）且各处帧号正则只认 `\d+`。用户要求跟上（如 -100 到 +100 的镜头）。
+
+- **Houdini 侧事实（H22.0.429 hython 实证）**：`$F4` 对负帧的命名 = printf `%04d` 规则，**负号计入位宽**——`-5 → "-005"`、`-100 → "-100"`、`-1234 → "-1234"`（不截断）；`padzero(4, -5) → "-005"`，`padzero(4, clamp($F4,-106,-53))` 在负帧上逐帧求值正确，真实参数里的反引号表达式同样正确。所以相机背景表达式零改动，工具只要按同一规则产出文件名就对得上。Python 侧 `str(n).zfill(pad)` 与 `"%0*d" % (pad, n)` 对负数结果一致。
+- **hffmpeg 7.1 的 image2 两侧都卡死在 0（本机实测）**：
+  - muxer：`-start_number -5` 报 `Value -5.000000 for parameter 'start_number' out of range [0 - 2.14748e+09]`，零产出；
+  - demuxer：`-start_number -2` 读 -002…0004 的序列只解出 5 帧（= 从 0000 起），负编号帧读不到；
+  - 另：hffmpeg 没有 `lavfi` 与 `pipe` 协议（写探针要用磁盘上的 rawvideo 文件喂）；image2 的 `-start_number` **默认值是 1 不是 0**（探针造数时踩过）。
+- **输出侧 = ffmpeg 从 0 临时编号写盘 + 收尾改名**：`_run_ffmpeg` 在进程收尾后（成功/取消/失败都走）调纯函数 `renumber_negative_start(output_dir, prefix, padding, start_frame)`，把 `前缀.\d+.jpg` 的临时帧按临时编号升序改名成真实帧号（临时编号 i = 真实帧号 start+i）。
+  - **升序改名天然无撞名**：目标帧号 = i + start 恒小于 i，同名临时文件早已改走（-3 起时 0000→-003 先发生，之后 0003→0000 才轮到）。
+  - **撞名或任一失败即逆序回滚并抛 OSError**，不留"半截临时编号 + 半截真实编号"；worker 捕后取消途中仍发「转换已取消」（否则「停止中…」等不到复位），其余报「输出帧改名失败」。目标已存在理论上不该发生——同前缀旧序列开工前已让位，所以 `_find_stale_sequence_files` 的正则必须认负编号（漏掉的旧负帧会挡住改名）。
+  - 只改磁盘上实际存在的临时帧：取消/失败时已写出的帧同样带上真实帧号（与非负起始帧「取消后保留已写帧」同语义）；完成回调的水印帧、相机背景都按真实帧号找文件。
+  - **「临时帧」的判定前提**：负起始帧运行期间目录里所有 `前缀.\d+.jpg` 都是本次的临时帧（开工前同前缀序列已全部让位、ffmpeg 是唯一写者、非负的真实帧名只在改名时产生）。
+- **输入侧（首帧为负的序列）= concat 显式帧列表**：`_concat_input_args` 往临时目录 `houtools_vseq_*/frames.txt`（`TemporaryDirectory` with 块跑完即清，含启动失败/中途异常）写清单 → `-r 25 -f concat -safe 0 -i frames.txt`。
+  - 配方与 MPlay 导出共用：`concat_text` / `concat_quote` **2026-12 从 `mplaytools/export.py` 下沉到 `videoseq/ffmpeg.py`**（共享模块、两边同名导入，热加载顺序安全）；`duration` 行与 `-r` 必须成对给，名义帧率 `_CONCAT_FPS = 25.0`。
+  - **清单到第一个缺口为止**（纯函数 `sequence_files_until_gap`）——与 image2「缺帧即静默断流」同语义，缺口预检弹窗与收尾的缺帧判定对两条路径不变。
+  - EXR 的 `-apply_trc` 排在 concat 输入之前同样生效：实测逐帧亮度与 image2 路径完全一致；PNG 逐帧等于输入；中文目录 + utf-8 列表实测可读。
+  - 非负首帧的序列仍走原 image2 路径，零改动。
+- **连带改动**：
+  - 数值框范围 `-999999~999999`；
+  - `_FRAME_NUM_RE` / `_frame_name_re`（`parse_sequence_pattern` 用）的帧号正则认 `-?\d+`；`parse_still_frame` 的位数含负号（`-002` → 4）；旧序列检测认 `-?\d+`；
+  - **文件夹拖入的位数推断 max→min**：命名规则是 `%0Nd`（负号计入位宽），位数不足的帧自然加宽，最窄的名字才代表真实位数——`$F4` 下跨 ±1000 的负帧序列（`-1000` 5 字符、其余 4）取最宽会推出 `$F5`、对不上磁盘；
+  - **水印帧取消「起始帧 0 首侧不外扩」特例**（理由"负帧号文件名无意义"已不成立，起始帧 0 现在也写 `-001` 槽位）；
+  - 旧序列弹窗的范围分隔改 `~`；
+  - 帧号位数不足的预检 `len(str(n)) > padding` 本就含负号，与实际文件名宽度一致，不用改。
+- **测试**：smoke「videoseq negative frames OK」——改名纯函数（全量/部分/撞名回滚）+ concat 清单到缺口 + 三处解析认负编号 + 位数 min 推断 + 数值框 + 负编号旧帧进「替换」+ 假 Popen 顶替 ffmpeg 直驱 `_extract`（负起始帧从 0 写盘后改名 / 非负路径不变 / 中途停止已写帧带真实帧号 / concat 命令与清单内容、临时目录即清 / EXR 的 TRC 在输入之前 / 缺口按缺帧判失败）。
+- **未在真实 Houdini GUI 里点过**（无头 + hffmpeg/hython 实测）。真机首次使用请留意：Houdini 文件选择器的折叠序列对负编号文件是否折叠成 `$F4`——折叠不了就拖文件夹或手输 `stem.$F4.ext` 模式，解析两条路都认负帧。
