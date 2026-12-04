@@ -61,7 +61,7 @@
 
 ## 转换流程
 
-- 开工前扫描输出目录同前缀旧序列并询问是否清除（防新旧帧混杂），完成帧数只报 ffmpeg progress 的 frames_done；取消时提示已写入帧数。**改名 .bak 前若 .bak 已存在（上次进程崩溃的遗留、那轮旧序列的唯一副本），先按时间戳改名保底**（`.bak.<YYYYmmddHHMMSS>`，不进还原/清理名单、留用户手动处置）——无条件覆盖会把原始帧永久丢掉（2026-10 审查修复）。**保底改名失败必须 `continue` 跳过该 path**（2026-10 复审修复）：keep 比 bak 长 15 字符，深层目录逼近 MAX_PATH 时正是"保底失败、让位反而成功"的组合，继续 replace 会把唯一副本顶掉。
+- 开工前扫描输出目录同前缀旧序列，命中即弹「替换 / 取消」二选一（2026-12 用户定稿，语义与坑表见本节末条），完成帧数只报 ffmpeg progress 的 frames_done；取消时提示已写入帧数。**改名 .bak 前若 .bak 已存在（上次进程崩溃的遗留、那轮旧序列的唯一副本），先按时间戳改名保底**（`.bak.<YYYYmmddHHMMSS>`，不进还原/清理名单、留用户手动处置）——无条件覆盖会把原始帧永久丢掉（2026-10 审查修复）。**保底改名失败必须 `continue` 跳过该 path**（2026-10 复审修复）：keep 比 bak 长 15 字符，深层目录逼近 MAX_PATH 时正是"保底失败、让位反而成功"的组合，继续 replace 会把唯一副本顶掉。
 - **ffprobe 回退解析时 fps 与分辨率同款锚定 `Video:` 行**（2026-10 复审修复）：文件名里的 "24fps"（render_24fps.mov）先于流行出现，裸 search 命中它后 fps×duration 的帧数估算全错。
 - **提取 worker 的 stdout 循环 + 进程收尾包在 try/finally 里**（2026-10 复审修复）：Popen 之后若有意外异常穿出 `_extract`，Popen 析构不杀子进程、ffmpeg 成孤儿继续写帧；finally 保证任何路径都 terminate/有界 wait 收掉。`cancel()` 读 `self._process` 先局部捕获再判空（worker 收尾置 None 与主线程读侧的竞态窗口）。**`_reset_video_state` 对转换中同样拒绝**（与 `_load_video` 换片拒绝同语义）：路径框被手动清空不再半重置面板、与仍在写盘的 ffmpeg 互不相认。
 - closeEvent 对探测线程只 cancel 不 wait（子进程不可中断，wait 必然白等）；实现 `is_close_deferred()` 配合 window_manager（见 AGENTS.md「窗口单例」行），延迟关闭收尾自删；showEvent 撤销未决的延迟关闭。
@@ -91,3 +91,10 @@
 - **缺帧序列提前结束判为失败（2026-11 复审修复）**：image2 在缺口断流且 rc=0（既有记录），旧版当"成功"收尾会把全部旧序列 `.bak` 清掉——缺口后的原始帧不可恢复。现 `_ExtractWorker` 检测 `frames_done < 帧号完整范围` 走 error 路径，`_on_extract_error` 还原备份；缺口前已写帧留在输出目录由提示说明。
 - **让位失败即中止转换（同批复审）**：任一旧文件 `.bak` 让位/崩溃备份保底改名失败时，旧版只记日志继续带 `-y` 开工——失败文件无备份、取消时不可恢复。现中止整次转换、还原已让位文件并弹窗列出失败路径。
 - **相机行「匹配素材分辨率」**（2026-11 新增）：一键把所选相机 resx/resy 直设为当前素材探测宽高（信息面板同源），消除"背景图与相机分辨率不一致被拉伸"的手工对齐。写回与分辨率行「确定」同款（直改 + hou.Error 兜住锁定参数 PermissionError）——两个按钮行为一致，均**未用** `follow_parm_reference=False`（与 vm_background 的写法有意不同：resx/resy 写回沿用「确定」既有语义）；素材未加载/未选相机/相机已删走 dialogs.warn 提示；成功同步分辨率两框与状态栏。**按钮可用态由 `_update_match_btn_state` 管理**（用户拍板）：未选相机或素材宽高未就绪灰置，接线点 = 选相机/探测完成（_on_probe_ready）/清空素材（_reset_video_state）/装载换片（_load_media 与 _load_still_sequence）+ 构建末尾；相机路径在但节点已删不做灰置判定（点击走"已不存在"提示兜底）。灰置**外观**靠 `QPushButton#presetBtn:disabled` QSS 规则（曾缺失：setEnabled 只断交互，QSS 未指定 disabled 外观时沿用正常配色，按钮看起来没灰——smoke 固化规则存在）。smoke 假 hou 注入（hou.Error 类 + node/parm 打桩）固化写回、灰置翻转与四分支提示。
+- **旧序列弹窗「替换 / 取消」（2026-12 用户定稿）**：`_on_convert` 扫到同前缀旧序列（`_find_stale_sequence_files` 返回 `[(路径, 帧号)]`，帧号不限位数、只供弹窗展示范围）即弹 `dialogs.choice(["替换", "取消"], primary=0)`，替换旧版「确认 = 让位 / 取消 = 不让位、ffmpeg `-y` 逐帧覆盖」语义。
+  - **「替换」= 整个旧序列全部移除后再写新序列，不论帧号范围**：旧 1–100、新 10–20 时，新序列没覆盖到的 1–9 与 21–100 也一并清掉——`_cleanup_stale_baks` 删的是 `_stale_baks` 全量、从不与新序列帧范围比对，这是用户明确要求的行为，勿"优化"成只删重叠帧。只动同前缀序列文件（`前缀.数字.jpg`），输出目录本身与目录下其他序列不碰。
+  - **「取消」= 不做任何处理直接 return**：不开工、不改名、无状态提示。
+  - **"移除"的实现仍是改名 `.bak` 让位**（成功才真删、转换中途取消/失败原样还原），不是开工前硬删——终态与硬删一致（目录里旧序列一个不留），但保留了失败可回滚。
+  - 弹窗标题「输出目录已有旧序列」，正文带旧序列帧号范围与文件数；Enter 走默认按钮「替换」，Esc/关窗映射「取消」。
+  - `dialogs.choice` 的 `primary` 参数为此新增：下标按钮标 `htRole=primary` + NoFocus（与 `question` 的「确认」同语言——不标的话默认按钮持焦、焦点环从打开就常亮）；默认 None 全部普通按钮，Automation 冲突三选不变。
+  - smoke：替身 worker（QObject + 同名信号，不跑 ffmpeg）直驱 `_on_convert`——取消零改动 / 替换成功后范围外旧帧删净 / 中途失败逐字节还原 / 无旧序列不弹窗。

@@ -126,20 +126,27 @@ def question(parent, title, text):
     return ret == QtWidgets.QMessageBox.Yes
 
 
-def choice(parent, title, text, buttons):
+def choice(parent, title, text, buttons, primary=None):
     """N 按钮模态选择框（按钮文字由调用方给出，直接中文）。
 
     返回被按下按钮的下标；Esc / 关闭窗口映射到最后一个按钮（拒绝
     语义，如「取消」）。用于标准 Yes/No 表达不了的多选场景（如配置
-    冲突的 覆盖/另存/取消）。"""
+    冲突的 覆盖/另存/取消）。primary：可选的下标，该按钮标成深砖
+    动作面主按钮（与 question 的「确认」同语言）；None = 全部普通
+    按钮（下标越界抛 IndexError）。"""
     box = QtWidgets.QMessageBox(parent)
     box.setWindowTitle(title)
     box.setText(text)
+    made = []
     for i, label in enumerate(buttons):
         role = (QtWidgets.QMessageBox.RejectRole if i == len(buttons) - 1
                 else QtWidgets.QMessageBox.AcceptRole)
-        box.addButton(label, role)
+        made.append(box.addButton(label, role))
     box.setDefaultButton(box.buttons()[0])
+    if primary is not None:
+        btn = _rewrap(made[primary], QtWidgets.QAbstractButton)
+        btn.setProperty("htRole", "primary")
+        btn.setFocusPolicy(QtCore.Qt.NoFocus)
     _apply_theme(box)
     box.exec_()
     clicked = box.clickedButton()

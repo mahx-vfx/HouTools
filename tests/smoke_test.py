@@ -4234,6 +4234,174 @@ def main():
     mk_win.deleteLater()
     print("videoseq marker bounds + banners OK")
 
+    # 旧序列弹窗「替换 / 取消」（2026-12 用户定稿）：替换 = 整个旧序列全部
+    # 移除后再写新序列——不论帧号范围（旧 1–100、新 10–20，范围外的 1–9
+    # 与 21–100 也清掉），只动同前缀文件、目录与其他序列不碰；取消 = 不做
+    # 任何处理直接结束（旧版「取消 = 不让位、ffmpeg -y 逐帧覆盖」分支已删）。
+    # 「替换」的移除仍是改名 .bak 让位：转换成功才真删，中途取消/失败还原
+    from PySide6.QtCore import QObject as _VseqQObject
+    from PySide6.QtCore import Signal as _VseqSignal
+    from houtools.videoseq import window as _vs_mod
+    from houtools.videoseq.window import VideoInfo as _StaleInfo
+
+    class _FakeExtractWorker(_VseqQObject):
+        """_ExtractWorker 替身：不跑 ffmpeg，start() 直接落新帧模拟写盘
+        （write_frames 限制写出帧数 = 模拟转换中途失败）。"""
+        progress = _VseqSignal(int, int)
+        done = _VseqSignal(int, str)
+        error = _VseqSignal(str)
+        finished = _VseqSignal()
+        made = []
+        write_frames = None
+
+        def __init__(self, video_path, output_dir, ffmpeg_path, quality,
+                     start_frame, padding, prefix, video_info=None):
+            super().__init__()
+            self.output_dir = output_dir
+            self.start_frame = start_frame
+            self.padding = padding
+            self.prefix = prefix
+            self.total = video_info.total_frames
+            self.started = False
+            _FakeExtractWorker.made.append(self)
+
+        def isRunning(self):
+            return False
+
+        def cancel(self):
+            pass
+
+        def start(self):
+            self.started = True
+            count = self.total
+            if self.write_frames is not None:
+                count = min(count, self.write_frames)
+            for n in range(self.start_frame, self.start_frame + count):
+                with open(os.path.join(
+                        self.output_dir,
+                        "%s.%0*d.jpg" % (self.prefix, self.padding, n)),
+                        "wb") as fh:
+                    fh.write(b"new")
+
+    def _stale_win(out_dir):
+        """可开工的窗口：新序列 = 前缀 cam、起始帧 10、共 11 帧（10–20）。"""
+        w = _VideoToSequenceWindow()
+        w._current_video_path = "C:/tmp/clip.mov"   # 占位：假 worker 不读盘
+        w._video_info = _StaleInfo(filepath="C:/tmp/clip.mov",
+                                   filename="clip.mov", total_frames=11)
+        w._output_dir_edit.setText(out_dir)
+        w._prefix_edit.setText("cam")
+        w._start_frame_spin.setValue(10)
+        w._padding_spin.setValue(4)
+        w._marker_chk.setChecked(False)   # 水印帧与本段无关，关掉免干扰
+        return w
+
+    def _read_in(folder, name):
+        with open(os.path.join(folder, name), "rb") as fh:
+            return fh.read()
+
+    _old_names = ["cam.%04d.jpg" % n for n in range(1, 101)]   # 旧序列 1–100
+    _new_names = ["cam.%04d.jpg" % n for n in range(10, 21)]   # 新序列 10–20
+    _untouched = "other.0001.jpg"          # 同目录的无关序列
+    _wins, _fakes = [], []
+    with tempfile.TemporaryDirectory(prefix="houtools_vseq_stale.") as sd, \
+            patch.dict(sys.modules), \
+            patch("houtools.videoseq.ffmpeg.find_ffmpeg",
+                  return_value="ffmpeg"), \
+            patch("houtools.videoseq.ffmpeg.find_ffprobe", return_value=None), \
+            patch.object(_vs_mod, "_ExtractWorker", _FakeExtractWorker), \
+            patch("houtools.ui.dialogs.warn", return_value=None), \
+            patch("houtools.ui.dialogs.info", return_value=None), \
+            patch("houtools.ui.dialogs.question", return_value=True):
+        sys.modules.pop("hou", None)   # 输出目录按原样使用（不走 expandString）
+
+        def _reseed():
+            for n in os.listdir(sd):
+                os.remove(os.path.join(sd, n))
+            for n in _old_names:
+                with open(os.path.join(sd, n), "wb") as fh:
+                    fh.write(b"old")
+            with open(os.path.join(sd, _untouched), "wb") as fh:
+                fh.write(b"keep")
+
+        # ① 取消：零改动、不开工，界面仍是空闲态
+        _reseed()
+        _FakeExtractWorker.made.clear()
+        w1 = _stale_win(sd)
+        _wins.append(w1)
+        with patch("houtools.ui.dialogs.choice", return_value=1) as _c1:
+            w1._on_convert()
+        assert _c1.call_count == 1, "有旧序列必须先弹窗"
+        _text, _buttons = _c1.call_args.args[2], _c1.call_args.args[3]
+        assert _buttons == ["替换", "取消"], _buttons
+        assert "帧号 1–100" in _text and "共 100 个文件" in _text, _text
+        assert not _FakeExtractWorker.made, "取消后不得开工"
+        assert w1._extract_worker is None and w1._stale_baks == []
+        assert sorted(os.listdir(sd)) == sorted(_old_names + [_untouched])
+        assert not w1._convert_btn.isHidden() and w1._cancel_btn.isHidden()
+
+        # ② 替换 + 成功：开工瞬间旧序列 100 个全部让位；完成后删净——新序列
+        #    10–20 没覆盖到的 1–9 与 21–100 也不留，目录只剩新帧 + 无关序列
+        _reseed()
+        _FakeExtractWorker.made.clear()
+        w2 = _stale_win(sd)
+        _wins.append(w2)
+        with patch("houtools.ui.dialogs.choice", return_value=0) as _c2:
+            w2._on_convert()
+        assert _c2.call_args.kwargs.get("primary") == 0, "「替换」应是主按钮"
+        (fk2,) = _FakeExtractWorker.made
+        _fakes.append(fk2)
+        assert fk2.started and fk2.total == 11
+        assert len(w2._stale_baks) == 100
+        assert len([n for n in os.listdir(sd) if n.endswith(".bak")]) == 100
+        fk2.done.emit(11, sd)
+        _left = sorted(os.listdir(sd))
+        assert _left == sorted(_new_names + [_untouched]), _left
+        assert w2._stale_baks == []
+        assert _read_in(sd, "cam.0010.jpg") == b"new"
+        assert _read_in(sd, _untouched) == b"keep"
+
+        # ③ 替换后转换中途失败（只写出 10–12 三帧）：旧序列 100 帧原样还原，
+        #    同帧号上的新帧被旧内容盖回，不留 .bak
+        _reseed()
+        _FakeExtractWorker.made.clear()
+        w3 = _stale_win(sd)
+        _wins.append(w3)
+        _FakeExtractWorker.write_frames = 3
+        try:
+            with patch("houtools.ui.dialogs.choice", return_value=0):
+                w3._on_convert()
+            (fk3,) = _FakeExtractWorker.made
+            _fakes.append(fk3)
+            fk3.error.emit("转换已取消")
+        finally:
+            _FakeExtractWorker.write_frames = None
+        assert sorted(os.listdir(sd)) == sorted(_old_names + [_untouched])
+        assert all(_read_in(sd, n) == b"old" for n in _old_names), \
+            "旧帧内容必须逐字节回到转换前"
+        assert w3._stale_baks == []
+
+        # 目录无旧序列：不弹窗、直接开工
+        with tempfile.TemporaryDirectory(prefix="houtools_vseq_fresh.") as fd:
+            _FakeExtractWorker.made.clear()
+            w4 = _stale_win(fd)
+            _wins.append(w4)
+            with patch("houtools.ui.dialogs.choice", return_value=1) as _c4:
+                w4._on_convert()
+            assert _c4.call_count == 0, "无旧序列不得弹窗"
+            (fk4,) = _FakeExtractWorker.made
+            _fakes.append(fk4)
+            assert fk4.started and w4._stale_baks == []
+
+    # 收尾：替身 worker 的 finished 触发 _LIVE_WORKERS 自动摘除
+    for _fk in _fakes:
+        _fk.finished.emit()
+    assert not [x for x in _vs_mod._LIVE_WORKERS
+                if isinstance(x, _FakeExtractWorker)], "替身 worker 滞留登记表"
+    for _w in _wins:
+        _w.deleteLater()
+    print("videoseq stale sequence replace/cancel OK")
+
     # ExecutionEngine 构造（回归：曾因缺 data_manager import 在此 NameError）
     from houtools.automation.execution_engine import ExecutionEngine
     engine = ExecutionEngine([])
@@ -8520,6 +8688,30 @@ def main():
     _box.deleteLater()
     app.processEvents()
     print("dialogs theme (primary orange confirm) OK")
+
+    # dialogs.choice 的可选 primary 下标（视频转序列图「替换 / 取消」弹窗
+    # 用）：该下标按钮标 htRole=primary + NoFocus（与 question 的「确认」
+    # 同语言），且必须先于 _apply_theme 的 setStyleSheet；默认 None 时全部
+    # 普通按钮（Automation 冲突三选不变）
+    _seen = {}
+    _real_apply = _dialogs._apply_theme
+
+    def _spy_apply(box, primary_roles=()):
+        _seen["roles"] = [b.property("htRole") for b in box.buttons()]
+        _seen["focus"] = [b.focusPolicy() for b in box.buttons()]
+        return _real_apply(box, primary_roles)
+
+    with patch.object(_MsgBox, "exec_", lambda self: 0), \
+            patch.object(_dialogs, "_apply_theme", _spy_apply):
+        assert _dialogs.choice(
+            None, "t", "x", ["替换", "取消"], primary=0) == 1
+        assert _seen["roles"] == ["primary", None], _seen
+        assert _seen["focus"][0] == _Qt.NoFocus, _seen
+        assert _dialogs.choice(
+            None, "t", "x", ["覆盖", "另存", "取消"]) == 2
+        assert _seen["roles"] == [None, None, None], _seen
+        assert _Qt.NoFocus not in _seen["focus"], _seen
+    print("dialogs choice primary OK")
 
     # Settings round-trip against the isolated smoke settings directory
     # (HOUTOOLS_SETTINGS_DIR 已在文件头指到临时目录).

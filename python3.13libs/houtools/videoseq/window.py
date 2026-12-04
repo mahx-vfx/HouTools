@@ -2133,20 +2133,31 @@ class _VideoToSequenceWindow(QWidget):
             ):
                 return
 
-        # 旧序列检查：同前缀+帧号+同扩展名的既有文件，避免新旧帧混杂。
-        # 改名 .bak 让位而非直接删：ffmpeg 带 -y 逐帧覆盖，若转换中途被
-        # 取消/失败，直接删掉的旧帧（未被新帧覆盖的部分）不可恢复——
-        # 成功后才真正删 .bak，取消/失败原样改回（_on_extract_error）
+        # 旧序列检查：同前缀+帧号+同扩展名的既有文件，弹窗二选一（2026-12
+        # 用户定稿）：「替换」= 整个旧序列全部移除后再写新序列——不论帧号
+        # 范围，新序列没覆盖到的旧帧（旧 1–100、新 10–20 的 1–9 与 21–100）
+        # 同样清掉；只动同前缀序列文件，输出目录本身与其他序列不碰。
+        # 「取消」= 不做任何处理，直接结束。
+        # 移除仍走改名 .bak 让位而非直接删：ffmpeg 带 -y 逐帧覆盖，若
+        # 转换中途被取消/失败，直接删掉的旧帧不可恢复——成功后才真正删
+        # .bak，转换中途取消/失败原样改回（_on_extract_error）
         stale = self._find_stale_sequence_files(output_dir, prefix)
         self._stale_baks = []
-        if stale and dialogs.question(
-            self, "输出目录已有旧序列",
-            f"输出目录已有同前缀旧序列 {len(stale)} 个文件，"
-            "是否移开以避免新旧帧混杂？（转换成功后自动删除，"
-            "取消/失败自动还原）",
-        ):
+        if stale:
+            frame_nums = [num for _path, num in stale]
+            if dialogs.choice(
+                self, "输出目录已有旧序列",
+                f"输出目录已有同前缀旧序列：帧号 {min(frame_nums)}–"
+                f"{max(frame_nums)}，共 {len(stale)} 个文件。\n\n"
+                "替换：整个旧序列全部移除（不论帧号范围，新序列未覆盖到"
+                "的旧帧也一并移除），再写入新序列；目录下的其他序列不受"
+                "影响\n"
+                "取消：不做任何处理",
+                ["替换", "取消"], primary=0,
+            ) != 0:
+                return
             move_failed = []
-            for path in stale:
+            for path, _num in stale:
                 bak = path + ".bak"
                 if os.path.exists(bak):
                     # 上次进程崩溃遗留的 .bak 是那轮旧序列的唯一副本：
@@ -2242,7 +2253,8 @@ class _VideoToSequenceWindow(QWidget):
         self._stale_baks = []
 
     def _restore_stale_baks(self):
-        """取消/失败后把 .bak 改回原名：旧帧是原始渲染资产，新帧可重跑
+        """转换中途取消/失败后把 .bak 改回原名（旧序列弹窗点「取消」不走
+        这里——那是零改动直接结束）：旧帧是原始渲染资产，新帧可重跑
         再生——还原用 os.replace（同盘原子），未被新帧覆盖的旧帧不丢，
         已被覆盖的帧号恢复为旧内容，目录回到"转换前 + 新尾巴"状态。"""
         for bak, orig in getattr(self, "_stale_baks", []):
@@ -2519,7 +2531,7 @@ class _VideoToSequenceWindow(QWidget):
         if self.sender() is not self._extract_worker:
             return  # 迟到的旧 worker 错误——丢弃
         self._reset_convert_ui()
-        self._restore_stale_baks()   # 取消/失败：旧序列原样还原
+        self._restore_stale_baks()   # 转换中途取消/失败：旧序列原样还原
         self._status_label.setVisible(True)
         if error_msg == "转换已取消":
             # 取消收尾：报告已写帧数与保留位置（帧数为 worker 内的快照）
@@ -2808,18 +2820,22 @@ class _VideoToSequenceWindow(QWidget):
 
     @staticmethod
     def _find_stale_sequence_files(output_dir, prefix):
-        """列出输出目录中与本次输出同模式的既有序列文件（前缀.数字.jpg）。"""
+        """列出输出目录中与本次输出同模式的既有序列文件：[(路径, 帧号)]。
+
+        帧号不限位数——位数设置不同的同前缀序列同样算旧序列。帧号只供
+        弹窗展示范围；让位/清理不看范围（「替换」= 整个旧序列全清）。"""
         pat = re.compile(re.escape(prefix) + r"\.(\d+)\.jpg$")
         try:
             names = os.listdir(output_dir)
         except OSError as e:
             logger.debug("扫描输出目录失败 %s: %s", output_dir, e)
             return []
-        return [
-            os.path.join(output_dir, n)
-            for n in names
-            if pat.fullmatch(n) and os.path.isfile(os.path.join(output_dir, n))
-        ]
+        found = []
+        for n in names:
+            m = pat.fullmatch(n)
+            if m and os.path.isfile(os.path.join(output_dir, n)):
+                found.append((os.path.join(output_dir, n), int(m.group(1))))
+        return found
 
     def _retire_worker(self, worker):
         """给仍在运行的旧 worker 保引用，直到其线程真正退出。

@@ -1411,7 +1411,7 @@ body.ds{ font-size:15px; }
     <li>可选自动把输出序列设置到选中相机的 Background Image,使用 <code>padzero+clamp</code> 表达式:播放条超出序列范围时背景自动停在首/末帧,不再空白。</li>
     <li><strong>首尾外扩越界水印帧</strong>(默认开):转换完成时在首帧前、末帧后各写一帧越界标记——画面为相邻真帧 + 「序列外」上下横幅水印(注明真实序列范围与所用画面帧号,首帧侧 <code>&lt;&lt;&lt;</code>、末帧侧 <code>&gt;&gt;&gt;</code>)。播放条越界时背景停在带水印的标记帧上,一眼可见。注意:这两帧会留在输出目录,同前缀序列扫描会把它们算进去。</li>
     <li>相机分辨率显示与编辑:选中相机后显示其分辨率,宽/高两个输入框直接改写(1~5 位整数校验),「预设」下拉一键填入 1280×720~4096×2160 共 7 档,「确定」写回相机;相机行「匹配素材分辨率」按钮一键把相机分辨率对齐当前素材(防背景拉伸)。</li>
-    <li>转换前扫描输出目录中的同前缀旧序列,询问后改名 <code>.bak</code> 让位——转换成功才真正删除,取消/失败原样还原,防止新旧帧混杂。</li>
+    <li>转换前扫描输出目录中的同前缀旧序列,命中时弹窗二选一:<strong>替换</strong> = 整个旧序列全部移除后再写入新序列(不论帧号范围,新序列未覆盖到的旧帧也一并移除;目录本身与目录下的其他序列不受影响);<strong>取消</strong> = 不做任何处理,直接结束。替换先改名 <code>.bak</code> 让位——转换成功才真正删除,转换中途取消/失败原样还原。</li>
     <li>提取可随时取消(探测与转换阶段均可),取消时提示已写入帧数。</li>
   </ul>
   <div class="note">ffmpeg 优先使用 Houdini 自带的 <code>$HFS/bin/hffmpeg</code>,<strong>无需单独安装</strong>;如需指定版本,把 <code>ffmpeg.exe</code> 放到 <code>Documents/HouTools/</code>(配置目录 <code>Documents/HouTools/settings</code> 的上级,即包清单 <code>HouTools.json</code> 里 <code>HOUTOOLS_FFMPEG</code> 的默认值 <code>$HOUDINI_USER_PREF_DIR/../HouTools</code>)即可优先使用,该变量也可改成 exe 完整路径或其他目录。ffprobe 无需单独配置:优先借用 ffmpeg 同目录配套的 ffprobe,缺失时回退 PATH / <code>$HFS/bin/hffprobe</code>。</div></div>
