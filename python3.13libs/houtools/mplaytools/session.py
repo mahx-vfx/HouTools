@@ -347,7 +347,7 @@ def parse_sequence_line(line, listdir=None, hou_module=None):
         sep, stem, declared_pad, is_pattern = "", stem_part, 0, False
 
     num_re = re.compile(
-        r"^" + re.escape(stem + sep) + r"(\d+)\." + re.escape(ext) + r"$",
+        r"^" + re.escape(stem + sep) + r"(-?\d+)\." + re.escape(ext) + r"$",
         re.IGNORECASE)
     try:
         entries = listdir(directory) if listdir is not None else os.listdir(directory)
@@ -974,7 +974,7 @@ def dump_current_sequence(hou_module=None, listdir=None, frame_range=None,
         range_modes = (True, False) if start is not None else (False,)
         for use_range in range_modes:
             for ext in extensions:
-                pattern = (tmp.replace("\\", "/") + "/%s.\\$\\F.%s"
+                pattern = (tmp.replace("\\", "/") + "/%s.\\$F.%s"
                            % (DUMP_STEM, ext))
                 for full_options in (True, False):
                     options = ["-g", "auto", "-p", "C"] if full_options else []

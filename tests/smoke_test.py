@@ -345,6 +345,18 @@ def _check_mplay_tools():
         spec = session.parse_sequence_line(
             os.path.join(seqdir, "shot.$F4.png"), hou_module=no_hou)
 
+        # 负帧号：MPlay 的 imgsave 会按真实帧号写出 frame.-20.png（H22 实测）。
+        # 旧解析器只认 \d+，会把已写出的负帧当成没写——分辨率探测因此显示
+        # 「原始」并反复重试（2026-12 实机修复）。
+        negdir = os.path.join(td, "neg")
+        os.makedirs(negdir)
+        for number in (-3, -2, 0):
+            _write_png(os.path.join(negdir, "shot.%04d.png" % number))
+        for pattern in ("shot.$F4.png", "shot.####.png", "shot.%04d.png"):
+            neg_spec = session.parse_sequence_line(
+                os.path.join(negdir, pattern), hou_module=no_hou)
+            assert neg_spec and neg_spec.frame_numbers == (-3, -2, 0), pattern
+
         # 头部行 / N: 前缀 / 空行都要跳过
         raw = "\n".join([
             "Sequences:",
@@ -369,7 +381,7 @@ def _check_mplay_tools():
                     self.dumped_dir = pattern.rsplit("/", 1)[0]
                     ext = pattern.rsplit(".", 1)[-1]
                     numbers = (1, 2, 3)
-                    matched = re.search(r"-f\s+(\d+)\s+(\d+)", command)
+                    matched = re.search(r"-f\s+(-?\d+)\s+(-?\d+)", command)
                     if matched:
                         numbers = tuple(range(int(matched.group(1)),
                                              int(matched.group(2)) + 1))
@@ -391,6 +403,10 @@ def _check_mplay_tools():
         assert dump_hou.commands
         assert "-g auto -p C" in dump_hou.commands[0]
         assert dump_hou.commands[0].endswith(".jpg")
+        # hscript 只写一个反斜杠（\$F）；多出来的 \F 虽在 H21/H22 被
+        # hscript 吃掉，但不符合文档写法，锁住防止回归
+        assert "frame.\\$F." in dump_hou.commands[0]
+        assert "\\$\\F" not in dump_hou.commands[0]
         assert os.path.isdir(dump_hou.dumped_dir)
         dispose()
         assert not os.path.exists(dump_hou.dumped_dir), "temp frames leaked"
@@ -403,6 +419,15 @@ def _check_mplay_tools():
         assert ranged.frame_count == 2, ranged.frame_numbers
         assert "-f 2 3" in range_hou.commands[0]
         dispose_range()
+
+        # H22 负起点单帧探测：frame.-20.* 必须被解析出来，否则永远「原始」
+        neg_hou = _DumpHou()
+        neg_spec, _nnotes, dispose_neg = session.current_sequence(
+            hou_module=neg_hou, output="Flipbook Images\n",
+            frame_range=(-20, -20))
+        assert neg_spec.frame_numbers == (-20,), neg_spec.frame_numbers
+        assert "-f -20 -20" in neg_hou.commands[0]
+        dispose_neg()
 
         # jpg 写不出时自动回退 png
         class _PngOnlyHou(_DumpHou):

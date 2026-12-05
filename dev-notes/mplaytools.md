@@ -101,6 +101,14 @@
   最终以**扫盘得到的真实帧文件**为唯一事实来源，padding 仅作展示。
 - **`$HIP` / `$HIPNAME` 必须读 MPlay 自己的 hscript 变量表** `hou.hscript("echo $HIP")`：`os.environ['HIP']` 只是 MPlay 启动时继承的旧快照（未保存工程常指向 HOME），`hou.text` 在 MPlay 可能不存在。`hip_sources()` 来源顺序 = `HOUTOOLS_MPLAY_HIP` 显式覆盖 → hscript `$HIP` → `hou.getenv` → HOM `expandString` → 已保存 `$HIPFILE` 的目录（跳过 untitled）→ OS env `HIP`；优先非 HOME 的真实工程目录，全是 HOME 也返回可写目录（不硬报错）。`hip_name_sources()` 同法读 `$HIPNAME`，剥掉 `.hip/.hiplc/.hipnc` 并过滤非法字符，优先跳过 `untitled`。`HOUTOOLS_MPLAY_DEBUG_PATH=1` 打印各来源实际值，用于定位变量表。两者缺一即报可操作错误，**不猜输出位置**。
 - **内存序列落盘（`dump_current_sequence`）**：`seqls -f` 对拍屏/ip 渲染只返回名字（`Flipbook Images`），必须走 `imgsave -g auto -p C -f start end ...\$F.jpg` 临时落盘并在 `finally` 清理。`-p C` 只写颜色平面、`-g auto` 做显示空间转换（裸 `imgsave` 会白底 + 粗黑网格，与 MPlay 所见不符）；格式优先 8-bit jpg，png 回退；参数不被接受自动降级到裸 `-a/-f`，最多 4 种组合，任一组合写出帧即采用；`-f` 只写 MPlay 时间线范围，失败回退 `-a` 后仍按请求范围裁剪。临时路径含空格时 pattern 用引号包成单参数（hscript 按空白分词）。
+- **负帧号解析（2026-12 实机修复）**：`imgsave` 会按真实帧号写出
+  `frame.-20.png`；`parse_sequence_line` 的帧号正则必须接受 `-?\d+`。
+  旧正则只认 `\d+`，导致已写出的负帧被当成「没写出」：单帧分辨率探测
+  反复重试（窗口明显延迟）并最终落「原始」，磁盘序列的负帧也会漏收。
+  H22 实测复现（-20–50 的 flipbook）；H21 用户用例正常，未做根因推断。
+  另：imgsave pattern 统一写官方形式 `\$F`（单个反斜杠），不再写
+  `\$\F`；H21/H22 的 hscript 目前都能吃掉多余反斜杠，规范写法避免
+  未来版本收紧转义。
 - 帧率取 `hou.fps()`，异常/越界落 24。
 
 ## 转码（export.py）
