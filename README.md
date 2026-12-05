@@ -6,6 +6,10 @@ Houdini 21/22 插件工具集——一份代码两版通用（21.0 走 Python 3.
 
 > 仅支持 Windows：Automation 的窗口置顶用 Win32 API，部分工具的"打开所在文件夹"依赖 explorer。
 
+**项目仓库：** [GitCode 主仓库](https://gitcode.com/mahx-vfx/HouTools) · [GitHub 镜像](https://github.com/mahx-vfx/HouTools)
+
+> 本项目以 GitCode 为唯一维护源，GitHub 仓库为同步镜像。项目内容及更新以 GitCode 主仓库为准。
+
 ## 界面
 
 | Home | Automation |
@@ -446,7 +450,7 @@ settings/
 
 ## 许可
 
-本项目以 [GPL-3.0](LICENSE) 协议开源，Copyright (c) 2026 mahx_vfx。
+本项目以 [GPL-3.0](LICENSE) 协议开源，Copyright (c) 2026 mahx-vfx。
 任何基于本项目的二次分发须同样以 GPL-3.0 开源并保留版权声明。
 
 > 本项目为个人开发的第三方工具，与 SideFX 无关、非官方产品；Houdini 及相关商标归
