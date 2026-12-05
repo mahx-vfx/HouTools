@@ -37,14 +37,14 @@ root/
 
 - **多版本单一源码**：`python3.13libs` 是唯一真身；`python3.11libs` 是 H21 入口壳，只含 `uiready.py` 转发与 `houtools/__init__.py` 的 `__path__` 扩展。禁止往壳目录复制业务代码；H21/H22 差异在真身里用能力探测（`getattr`/`hasattr`）消化。
 - **`import hou` 只放函数内或 try/except**：模块必须能在 Houdini 外导入（无头 smoke 依赖）。
-- **菜单是薄分发器**：`scriptCode` 只写两行（import `houtools.dev.dispatcher` + `run("<tool_id>")`）；业务逻辑在 `tools/` 与模块内。新增工具须同步菜单、README（简短功能概览）、`docs/index.html`（完整说明）与 `test_about_sync.py`；AGENTS 索引只在结构性变化时更新（见第 4、5 节）。
+- **菜单是薄分发器**：`scriptCode` 只写两行（import `houtools.dev.dispatcher` + `run("<tool_id>")`）；业务逻辑在 `tools/` 与模块内。新增工具须同步菜单、README（简短功能概览）、`docs/index.html`（完整说明）与 `test_about_sync.py`；AGENTS 索引更新见 8.6。
 - **热加载**：`houtools.dev` 自身永不重载；`dev/` 内不得 import `houtools.core/ui/tools`。重载前关闭登记窗口；失败模块弹出 `sys.modules`。发行版闸门与边界见 [dev-notes/reload.md](dev-notes/reload.md)。
 - **模块级运行中登记表必须活过 Reload**：用 `try: _X / except NameError: _X = 初始值` 守卫，或挂 `QApplication` 动态属性；否则旧容器失去引用根，运行中 QThread 可被 GC 析构（Qt6 qFatal）。
 - **Reload 依赖序**：新增模块间依赖时保持「先被 import 的是依赖」；避免模块级循环依赖。包 `__init__` 保持薄，重活交给 dispatcher 懒加载，避免热加载重放 import 期副作用。
 - **不可信路径防护**：喂给 `rmtree` / `os.remove` / `copyfile` 的路径，任一段来自不可信输入（zip 成员名、manifest 字段、节点 userData）必须先校验/收敛；禁止「读不到 = 已空」的宽 except 直接删文件。
 - **窗口单例**：独立顶层窗口必须经 `window_manager.open_window()`；Python Panel 由 pane 托管，不得注册进 `window_manager`。延迟关闭须实现 `is_close_deferred()` 并自行 `deleteLater`。见 [ui-windows.md](dev-notes/ui-windows.md)。
 - **线程**：QThread + Signal；回改 Houdini 的调用经 `hdefereval.executeDeferred` 派主线程。**GUI 主线程绝不阻塞等待后台 HOM/索引线程**（sleep/processEvents 会让 H21 启动假死）。取消是协作式的，只在任务/文件边界生效。
-- **HDA 会话改动必须走 `core/hdaindex` 链条**：`installFile` / `uninstallFile` / `HDADefinition.destroy` 一律经链条错开；GUI 用事件循环驱动、每拍一个 HDA 事件，无头才允许有界阻塞 `Pacer.wait()`。直接调用会撞 Houdini Whoosh 索引竞态；smoke 有源码守卫。见 [recipelib.md](dev-notes/recipelib.md)「库加载与扫描」。
+- **HDA 会话改动统一入口**：`installFile` / `uninstallFile` / `HDADefinition.destroy` 不得直接调用，必须经 `core/hdaindex` 的错开机制；smoke 有源码守卫。触发条件、竞态原因、实际链条与 GUI/无头分支见 [recipelib.md](dev-notes/recipelib.md)「库加载与扫描」。
 - **配置统一入口**：用户配置存 `constants.SETTINGS_DIR`，经 `core.settings.JsonStore`（defaults 合并、原子替换、跨进程 mutex、损坏 `.bak` 留底）；应用级配置也走同一存储。禁止手写「读整份→改一键→整份写回」。
 - **日志统一入口**：`core.log.get_logger("...")`；禁止无日志的 `except: pass`。但可由用户自行修复的状态按既有约定只走 toast、不刷控制台（日志器 DEBUG 级，`log.debug` 也进控制台）。
 - **UI 唯一 token 源**：`ui/theme.py`；QSS 经 `ui/qss.py` 按 token 生成；Python UI 不得写裸 hex；共享组件在 `ui/components.py`，不自造品牌头/主按钮/空状态。完整规范见 [docs/brand.md](docs/brand.md)。
@@ -54,19 +54,19 @@ root/
 
 ## 4. Development Conventions
 
-- **新增工具**：`tools/<tool_id>.py` 暴露 `run()` → 菜单 XML 加 `scriptItem`（两行分发器）→ 重启 Houdini 一次 → 同步 README（简短功能概览）/ `docs/index.html`（完整说明）/ `test_about_sync.MENU_ITEM_TO_SECTION`。**只有项目目录结构、核心源码入口、专项笔记入口或重要测试入口发生结构性变化时，才更新 AGENTS.md 的 Where to Look**；普通功能迭代不改本文件。
+- **新增工具**：`tools/<tool_id>.py` 暴露 `run()` → 菜单 XML 加 `scriptItem`（两行分发器）→ 重启 Houdini 一次 → 同步 README（简短功能概览）/ `docs/index.html`（完整说明）/ `test_about_sync.MENU_ITEM_TO_SECTION`。AGENTS 索引更新见 8.6。
 - **优先复用**：窗口管理、配置、日志、主题/QSS、字体、对话框、通知、网络跳转、图标、reveal 已有共享实现；新增公共能力放 `ui/` 或 `core/`，不在工具内复制。
 - **对话框**：统一走 `ui/dialogs.py`（中文化 + 品牌主题 + 字体 + `htRole` 先于 `setStyleSheet`）；`exec()` 完必须 `deleteLater()`；H21 包装类型粘连用 `ui/qtcompat.rewrap`。
 - **通知**：统一走 `ui/notify.py`；`dev.status` 只做委托。状态反馈默认 toast，不新增控制台刷屏。
 - **新依赖**：不未经评估引入第三方运行时依赖；优先 Houdini 随附库与标准库。
 - **版本号**：只改 `python3.13libs/houtools/__init__.py` 的 `__version__`（无 `v`）与 `docs/index.html` 头部横幅（带 `v`）；`test_about_sync.check_version` 校验一致。
-- **文档同步**：**用户可见的**功能/入口/键位/配置变更时同步 `README.md`（简短功能概览）与 `docs/index.html`（完整使用说明）；**AGENTS.md 只在结构性变化时更新，普通功能迭代不改**。跑 `test_about_sync.py`。
+- **文档同步**：**用户可见的**功能/入口/键位/配置变更时同步 `README.md`（简短功能概览）与 `docs/index.html`（完整使用说明）；**AGENTS 更新条件见 8.6**。跑 `test_about_sync.py`。
 - **仓库与提交**：gitcode `mahx-vfx/HouTools`，main 分支；提交/推送只在用户要求时执行。二进制不入库（`*.exe` 已 gitignore）。
 - **发版**：走 `.agents/skills/houtools-release`（`$houtools-release vX.Y.Z`），不手工拼流程。
 
 ## 5. Where to Look
 
-> `dev-notes/<topic>.md` 是各领域的完整机制与坑表；标注「改前必读」的模块，修改前必须先读。**本表只在项目目录结构、核心源码入口、专项笔记入口或重要测试入口发生结构性变化时更新；普通功能迭代不修改 AGENTS.md。**
+> `dev-notes/<topic>.md` 是各领域的完整机制与坑表；标注「改前必读」的模块，修改前必须先读。**本表用于定位；AGENTS 更新条件见 8.6。**
 
 | 领域 | 核心源码 | 专项笔记 | 测试/验证 |
 |---|---|---|---|
@@ -149,7 +149,7 @@ AI Agent 完成任何任务后的默认动作是**不修改本文件**：
 - 修复 Bug ≠ 需要增加规则；
 - 用户提出新需求 ≠ 需要写入 `AGENTS.md`。
 
-只有确实产生**长期有效、可复用、跨模块**的新约束，才修改对应文档；模块经验写入 `dev-notes`，单次过程不持久化。没有新长期规则，就保持 `AGENTS.md` 原样。不得为体现工作成果、记录完整性或让文档看起来更详细而增加内容。
+只有确实产生**长期有效、可复用、跨模块**的新约束，才修改对应文档；模块经验写入 `dev-notes`，单次过程不持久化。`Where to Look` 索引只在项目目录结构、核心源码入口、专项笔记入口或重要测试入口发生结构性变化时更新；普通功能迭代不修改本文件。没有新长期规则，就保持 `AGENTS.md` 原样。不得为体现工作成果、记录完整性或让文档看起来更详细而增加内容。
 
 ### 8.7 内容归属
 
