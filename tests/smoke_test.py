@@ -112,8 +112,8 @@ def _check_undefined_names():
 def _check_mplay_tools():
     """MPlay 独立工具集：菜单 XML + 纯逻辑 + 真实 ffmpeg 端到端。
 
-    刻意不并入 test_about_sync 的 MENU_FILES：那是三份主程序菜单，
-    MPlay 是另一套工具集（不依赖 .hip 场景 / hou.ui / Qt）。
+    菜单项 ↔ 手册章节的映射由 test_about_sync 统一覆盖（MENU_FILES 已含
+    MainMenuMPlay.xml）；本检查保留 MPlay 特有的结构、自举与行为断言。
     """
     import datetime
     import re
@@ -135,14 +135,12 @@ def _check_mplay_tools():
     assert '_houtools_mplay.run("sequence_to_mp4")' in xml
     assert "sequence_to_mp4" not in (ROOT / "MainMenuCommon.xml").read_text(
         encoding="utf-8"), "MPlay-only tool leaked into main menu"
-    # MPlay 不扫 HOUDINI_PATH/pythonX.Ylibs：菜单脚本必须自举挂 sys.path，
-    # 且包清单要有兜底 PYTHONPATH（实测菜单点击会报 ModuleNotFoundError）
+    # MPlay 不扫 HOUDINI_PATH/pythonX.Ylibs：菜单脚本必须自举挂 sys.path
+    # （包清单里的 PYTHONPATH 兜底已移除：没有 import 路径依赖它，且会引入
+    # 两份包清单手工同步的漂移风险）
     assert 'hou.findFiles("MainMenuMPlay.xml")' in xml
     assert "sys.path.insert(0, _ht_p)" in xml
     assert "python3.13libs" in xml
-    pkg = json.loads((ROOT / "HouTools.json").read_text(encoding="utf-8"))
-    assert any("PYTHONPATH" in entry for entry in pkg["env"]), \
-        "package PYTHONPATH fallback missing"
     bootstrap = re.search(
         r"<scriptCode><!\[CDATA\[(.*?)\]\]></scriptCode>", xml, re.S).group(1)
     bootstrap = bootstrap.split("try:")[0]

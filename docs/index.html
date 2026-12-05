@@ -900,6 +900,9 @@ body.ds{ font-size:15px; }
 <a href="#recipe-library" data-k="recipe library recipes 资产库 recipe-library"><span class="tree-dot"></span><span class="tree-lb"><b>Recipe Library</b><em>recipes 资产库</em></span></a>
 <a href="#reset-viewport-camera" data-k="reset viewport camera 重置视口相机 reset-viewport-camera"><span class="tree-dot"></span><span class="tree-lb"><b>Reset Viewport Camera</b><em>重置视口相机</em></span></a>
 </div>
+<div class="tree-group"><div class="tree-gt">MPlay</div>
+<a href="#mplay-sequence-to-mp4" data-k="sequence to mp4 mplay 序列转 mp4 mplay-sequence-to-mp4"><span class="tree-dot"></span><span class="tree-lb"><b>Sequence to MP4</b><em>MPlay 序列转 MP4</em></span></a>
+</div>
 <div class="tree-group"><div class="tree-gt">系统</div>
 <a href="#houtools-settings" data-k="houtools settings 设置 houtools-settings"><span class="tree-dot"></span><span class="tree-lb"><b>HouTools Settings</b><em>设置</em></span></a>
 <a href="#open-cache-folder" data-k="open cache folder 打开缓存目录 open-cache-folder"><span class="tree-dot"></span><span class="tree-lb"><b>Open Cache Folder</b><em>打开缓存目录</em></span></a>
@@ -1512,6 +1515,19 @@ body.ds{ font-size:15px; }
     <li>临时叠加选中,不清既有选区;随后<strong>两拍自动还原</strong>:第一拍还原选区与 current 标记(原本选中的节点保持选中,临时选中的相机恢复未选),第二拍把因「跟随选择」跳走层级的网络编辑器(含浮动面板)送回原层级——个别编辑器跳层是选择触发的偶发副作用,已被自动还原兜住。</li>
     <li>场景没有相机时黄色提示;反馈只走左下角通知,不刷控制台。</li>
   </ul></div>
+</section>
+<section id="mplay-sequence-to-mp4" class="ds-sec">
+  <h2>Sequence to MP4<span class="zh">MPlay 序列转 MP4</span><a class="h2-anchor" href="#mplay-sequence-to-mp4" aria-label="链接到此节">#</a></h2>
+  <div class="ds-sec-body"><p class="entry">入口:MPlay 菜单栏 <code>HouTools → Sequence to MP4...</code></p>
+  <p>把 MPlay 当前载入的序列转成 H.264 MP4。磁盘序列直接按帧读取;<strong>拍屏 / ip 渲染等内存序列</strong>会先用 <code>imgsave</code> 临时落盘再转码,临时帧在成功、失败、取消时都会自动清理。</p>
+  <ul>
+    <li><strong>帧范围</strong>:默认取 MPlay 当前播放范围(<code>frange</code>,回退 <code>$FSTART/$FEND</code>),可在设置面板改起止;磁盘序列按帧号过滤,内存序列把范围交给 <code>imgsave -f</code>。</li>
+    <li><strong>分辨率</strong>:默认显示当前序列的实际分辨率;宽/高可改,某一边填 0 表示该方向不强制、按原始比例自适应(两边都填 0 = 原始尺寸)。</li>
+    <li><strong>编码与输出</strong>:输出 H.264,编码器从 <code>libx264 / libopenh264 / h264_nvenc / h264_amf</code> 里按可用性自动选择(随包 <code>hffmpeg</code> 通常落 <code>libopenh264</code>);成片写到 <code>$HIP/Flipbook/&lt;日期&gt;/$HIPNAME.vNNN.mp4</code>,版本号自动递增,不覆盖已有文件;成功后自动打开输出目录并在 MPlay 控制台打印路径。</li>
+    <li><strong>边界</strong>:MPlay 同时载入多条序列时只转第一条(给警告);帧号不连续时按磁盘实际帧顺序拼接(给警告);<code>$HIP</code> / <code>$HIPNAME</code> 拿不到时直接报可操作错误,不猜输出位置。</li>
+    <li>转换在后台执行,进度条可取消;取消或失败会清理本次半成品,不动已有成片。工具只依赖 MPlay 自带的 <code>hou</code>、hscript 与 ffmpeg,不依赖场景节点树或 <code>hou.ui</code>。</li>
+  </ul>
+  <div class="note">MPlay 与主程序是独立进程:本工具不出现在 Houdini 顶部菜单。<code>-F</code> 全图模式或 Profile 关闭 Menubar 时,自定义菜单不可见;改菜单结构需重启 MPlay,改工具代码无需重启——分发器每次点击自动重载。</div></div>
 </section>
 <section id="houtools-settings" class="ds-sec">
   <h2>HouTools Settings<span class="zh">设置</span><a class="h2-anchor" href="#houtools-settings" aria-label="链接到此节">#</a></h2>

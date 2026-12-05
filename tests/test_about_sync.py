@@ -29,7 +29,8 @@ from houtools.ui import theme  # noqa: E402
 
 ABOUT = ROOT / "docs" / "index.html"
 DOCS = ROOT / "docs"
-MENU_FILES = ("MainMenuCommon.xml", "NetworkViewMenu.xml", "OPmenu.xml")
+MENU_FILES = ("MainMenuCommon.xml", "NetworkViewMenu.xml", "OPmenu.xml",
+              "MainMenuMPlay.xml")
 
 # docs/index.html :root declarations -> theme.TOKENS keys.
 # Kept explicit on purpose: a new token must be registered here before the
@@ -61,8 +62,9 @@ CSS_TOKEN_MAP = {
 # Local aliases / font stacks that are not token mirrors.
 CSS_ALIASES = {"bg", "card", "border", "muted", "mono", "brand", "sans"}
 
-# Every <scriptItem id> in the three menu XMLs -> the manual section id that
-# documents it. None means "the About page itself", no section needed.
+# Every <scriptItem id> in the four menu XMLs (three main + MainMenuMPlay.xml)
+# -> the manual section id that documents it. None means "the About page
+# itself", no section needed.
 # New menu items must be registered here, which is the point of this check.
 MENU_ITEM_TO_SECTION = {
     "houtools.dev.reload": "reload-dev",
@@ -91,6 +93,7 @@ MENU_ITEM_TO_SECTION = {
     "houtools_paste_bbox_expressions": "paste-bounding-box",
     "houtools_paste_center_absolute": "paste-center",
     "houtools_paste_center_expressions": "paste-center",
+    "houtools.mplay.sequence_to_mp4": "mplay-sequence-to-mp4",
 }
 
 # Manual sections with no menu entry (page-only content / externaldragdrop hook).

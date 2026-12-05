@@ -25,25 +25,27 @@
   `ModuleNotFoundError: No module named 'houtools'`。
   `hython`（非 GUI）会自动扫描、`pythonrc.py` 也不在 MPlay 启动期执行
   （自制探针验证），**不能拿 hython 推断 MPlay**；老插件 mplay_batch
-  显式追加 PYTHONPATH 是必需的，不是 H18.5 的保守做法。
-  修复走两道，缺一不可：
-  1. **菜单脚本自举**（主修）：`hou.findFiles("MainMenuMPlay.xml")`
-     反查插件根目录 → 按当前 Python 版本取 `pythonX.Ylibs`，不存在时
-     回退 `python3.13libs` → `sys.path.insert(0, ...)`。
-     `hou.findFiles` 是官方 HOM 函数，实测返回插件根两份 + HFS 一份。
-     这样即使 MPlay 是从**已运行的 Houdini** 里拉起、继承的是改包清单
-     之前的旧环境，菜单也能直接 import；失败时抛带中文指引的
-     RuntimeError，不再给裸 ModuleNotFoundError。
-  2. **包清单兜底**：`HouTools.json` env 追加
-     `{"PYTHONPATH": {"value": "<插件根>/python3.13libs", "method": "append"}}`
-     （仓库副本用 `$HOUDINI_PACKAGE_PATH/HouTools/...`，**生效的那份在
-     `Documents/houdiniXX.X/packages/HouTools.json` 用绝对路径**，两处
-     必须同步；`hython` 实测 `os.environ["PYTHONPATH"]` 已带上该路径）。
-     对 H21 同样适用：真身就在 python3.13libs，绕过 python3.11libs
-     入口壳也能正常 import（业务代码本来就跑在 3.11 下）。
-  改包清单后要**重启进程**：独立 MPlay 重启即可；从 Houdini 里
-  Render to MPlay 拉起的子进程还要重启 Houdini。菜单自举只依赖
-  HOUDINI_PATH 已含插件根，重启 MPlay 就生效。
+  显式追加 PYTHONPATH 是它的做法，不是本插件的必需项。
+- **修复（唯一机制）：菜单脚本自举**：`hou.findFiles("MainMenuMPlay.xml")`
+  反查插件根目录 → 按当前 Python 版本取 `pythonX.Ylibs`，不存在时
+  回退 `python3.13libs` → `sys.path.insert(0, ...)`。
+  `hou.findFiles` 是官方 HOM 函数，实测返回插件根两份 + HFS 一份。
+  这样即使 MPlay 是从**已运行的 Houdini** 里拉起、继承的是改包清单
+  之前的旧环境，菜单也能直接 import；失败时抛带中文指引的
+  RuntimeError，不再给裸 ModuleNotFoundError。
+  自举插在 `sys.path` 第 0 位，优先于任何环境路径；MPlay 里目前
+  唯一的 HouTools Python 入口就是菜单 `scriptCode`（无 Python 控制台、
+  不跑 `pythonrc.py`），菜单自举已覆盖全部实际入口。
+- **已移除的包清单兜底（2026-12）**：曾在 `HouTools.json` env 追加
+  `PYTHONPATH=<插件根>/python3.13libs` 作环境级后路。实机核查两台
+  Houdini 的生效包清单都没有这行、MPlay 仍正常；且它依赖仓库副本与
+  `Documents/houdiniXX.X/packages/` 副本手工同步，容易静默漂移，还给
+  整个进程环境加全局副作用。没有 import 路径依赖它，故删除；今后若
+  MPlay 出现非菜单 Python 入口，应在该入口自身做同样的自举（代码随
+  代码走、可测试），不要再靠包清单字符串。
+- 改 `HOUDINI_PATH`（包清单）后要**重启进程**：独立 MPlay 重启即可；
+  从 Houdini 里 Render to MPlay 拉起的子进程还要重启 Houdini。
+  菜单自举只依赖 HOUDINI_PATH 已含插件根，重启 MPlay 就生效。
 - `tests/smoke_test.py` 会把 XML 里的自举代码抽出来，注入假 `hou`
   与临时插件根真实 `exec`，断言 `sys.path` 被挂载（不是只查字符串）。
 - 官方文档 `seqls -f`：「带 -f 打印每条已加载序列的**完整路径 + 文件
@@ -77,9 +79,11 @@
   改工具代码免重启；菜单结构改动仍需重启。
 - `-F` 全图模式 / Profile 关掉 Menubar 时自定义菜单不可见。
 - 标签保持 ASCII（与 OPmenu 中文 label 不渲染的坑同口径）。
-- **About 手册不收录 MPlay 工具**：`tests/test_about_sync.py` 的
-  `MENU_FILES` 是三份主程序菜单，MPlay 是另一套工具集，塞进去会让
-  「菜单项 ↔ 手册章节」覆盖断言失去语义。
+- **About 手册收录 MPlay 工具**：`tests/test_about_sync.py` 的
+  `MENU_FILES` 包含 `MainMenuMPlay.xml`，`houtools.mplay.sequence_to_mp4`
+  映射到 `mplay-sequence-to-mp4` 章节；新增 MPlay 菜单项同样会被覆盖
+  断言拦下。该章节按约定**不配截图**：功能无需图片展示，正文说明足够，
+  也不加入工具速览轮播。
 
 ## 会话读取（session.py）
 

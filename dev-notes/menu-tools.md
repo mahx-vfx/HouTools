@@ -113,4 +113,4 @@ _houtools_dispatcher.run("<tool_id>")
 ## 测试入口
 
 - `tests/smoke_test.py`：菜单 XML 结构 / 分发器 / context 表达式与工具判定对照 / Paste BBox 与 Paste Center 映射 / Copy Output Path 命中与选区过滤 / File Cache 三参数转换与 `$F` 保护 / Reset Viewport Camera 恢复回调（打桩）。
-- `tests/test_about_sync.py`：三份菜单 scriptItem ↔ 手册章节覆盖。
+- `tests/test_about_sync.py`：四份菜单（含 `MainMenuMPlay.xml`）scriptItem ↔ 手册章节覆盖。
