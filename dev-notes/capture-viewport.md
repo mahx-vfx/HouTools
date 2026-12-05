@@ -1,6 +1,6 @@
 # 视窗截图嵌入（Capture Viewport to Node / Delete Viewport Capture）
 
-适用：`houtools/tools/capture_viewport_embed.py`（主逻辑）+ `delete_viewport_capture.py`（薄入口，run 内懒 import 主模块防 reload 依赖序颠倒）+ OPmenu 条目（AGENTS.md 同名行的细节展开）。
+适用：`houtools/tools/capture_viewport_embed.py`（主逻辑）+ `delete_viewport_capture.py`（薄入口，run 内懒 import 主模块防 reload 依赖序颠倒）+ OPmenu 条目（本笔记是该模块的完整机制与坑表）。
 
 ## 概览
 
@@ -23,7 +23,7 @@ H22 无 `hou.SceneViewer.viewerCapture`/`hou.imageFormat`，别被旧资料误�
 
 ## JPG 质量重编码
 
-flipbook 的 JPG 质量不可控（FlipbookSettings 无该参数），落盘后 QImage 按 `_JPG_QUALITY=60`（用户指定；显示时重下采样后与原图肉眼无差且留"图被拖大看"余量，实测 flipbook 默认档约 868KB/张、q50 约 193KB）重编码原地替换：
+flipbook 的 JPG 质量不可控（FlipbookSettings 无该参数），落盘后 QImage 按 `_JPG_QUALITY=60`（约定；显示时重下采样后与原图肉眼无差且留"图被拖大看"余量，实测 flipbook 默认档约 868KB/张、q50 约 193KB）重编码原地替换：
 
 - 写 `.~tmp.jpg` 临时文件再 `os.replace` 防半写损坏
 - best-effort 失败仅告警保留原质量，不中断流程
@@ -40,9 +40,9 @@ flipbook 的 JPG 质量不可控（FlipbookSettings 无该参数），落盘后 
 
 官方文档明确 rect 显示时按锚点位置平移：
 
-- x 在节点左缘展开（`-(size.x()/2+NODE_GAP_UNITS)` 为图右缘，用户指定放左边）
+- x 在节点左缘展开（`-(size.x()/2+NODE_GAP_UNITS)` 为图右缘，约定放左边）
 - y 以节点中心竖直居中
-- 显示宽 `DISPLAY_WIDTH_UNITS=2.0` 可调常数（用户指定再小一倍，原 4.0）
+- 显示宽 `DISPLAY_WIDTH_UNITS=2.0` 可调常数（约定再小一倍，原 4.0）
 - 高按 `hou.imageResolution` 宽高比推算
 
 ## 落库与显示（两步缺一不可）
@@ -54,7 +54,7 @@ flipbook 的 JPG 质量不可控（FlipbookSettings 无该参数），落盘后 
 
 编辑器位图按路径缓存，同名覆写后 setBackgroundImages 重摆条目也不重读文件。替换旧条目时先 `setBackgroundImages([])` 再整份放回即强制重读——手法出自官方 `$HH/python3.13libs/nodegraphpopupmenus.py` BackgroundImageContextMenu 的 reloadimages 命令，注释原话 "To force a reload, just clear the images, then put them back"。
 
-**严禁用层级往返刷新：setPwd 导航会触发解算重算直接卡死会话，用户实测否决。**
+**严禁用层级往返刷新：setPwd 导航会触发解算重算直接卡死会话，实测否决。**
 
 ## 改名跟随
 
@@ -62,7 +62,7 @@ flipbook 的 JPG 质量不可控（FlipbookSettings 无该参数），落盘后 
 - 改名后：磁盘文件 `os.replace` 到新编码名、userData 条目经官方 load→改→save 重锚、显示该网络的所有编辑器刷新（新路径缓存 miss 自动重读，无需清空重放）、marker 同步。
 - **改名撤销（Ctrl+Z）会再触发 NameChanged 原路改回，撤销语义自洽。**
 
-## 节点删除清理（只清条目、文件保留不删——用户拍板 2026-10）
+## 节点删除清理（只清条目、文件保留不删——约定 2026-10）
 
 `BeingDeleted` 回调只清背景图条目（全程用 state 记录的最后已知锚点/文件名/父路径，不触碰删除中的节点对象；加载期间跳过一层），**磁盘文件一律保留**：
 

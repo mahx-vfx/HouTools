@@ -1,6 +1,6 @@
 # 截取缩略图（屏幕框选，多显示器）
 
-适用：`houtools/recipelib/capture.py` + browser `_snip_thumb` 系（AGENTS.md 同名行的细节展开）。
+适用：`houtools/recipelib/capture.py` + browser `_snip_thumb` 系（本笔记是该模块的完整机制与坑表）。
 
 ## 流程
 
@@ -36,7 +36,7 @@
 
 ## 落库与面板收尾
 
-- `set_thumb_from_pixmap`（**fmt="JPEG" 质量 90 存 .jpg，用户指定**——屏幕照片类内容比 PNG 小得多；裁剪对话框路径按源图格式存，见 [thumb-crop.md](thumb-crop.md)，换格式时旧扩展名文件由 _clean_stale_thumbs 按前缀清理）。
+- `set_thumb_from_pixmap`（**fmt="JPEG" 质量 90 存 .jpg，约定**——屏幕照片类内容比 PNG 小得多；裁剪对话框路径按源图格式存，见 [thumb-crop.md](thumb-crop.md)，换格式时旧扩展名文件由 _clean_stale_thumbs 按前缀清理）。
 - **收尾 `_snip_restore_panel`：先压掉 `_need_reload` 再 show**（同 `_toggle_pin` 豁免手法——截图引发的隐藏/重显不做全量 reload），只定向刷该卡片（pop `_thumb_cache` + 清 `_cover_cache` + `_apply_filter` + `_update_preview`）。
 - **先落库再刷 UI**（截图期间面板被 Reload 销毁的极端时序下落库不丢，UI 收尾 RuntimeError 仅记日志）。
 

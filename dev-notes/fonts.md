@@ -1,13 +1,13 @@
 # 工具字体角色系统
 
-适用：`python3.13libs/houtools/ui/fonts.py` + `houtools/fonts/`（AGENTS.md「工具统一字体」行的细节展开）。
+适用：`python3.13libs/houtools/ui/fonts.py` + `houtools/fonts/`（本笔记是该模块的完整机制与坑表）。
 
 ## 角色与字族
 
 | 角色 | 字族 | 用途 | 回退 |
 |---|---|---|---|
 | `ROLE_BRAND` | **DingTalk JinBuTi**（`DingTalk-JinBuTi.ttf`，随包） | **仅品牌资产**：docs 首页字标、README 头图、品牌手册 | 阿里妈妈数黑体 Bold → 系统 UI 字 |
-| `ROLE_UI` | **Alimama ShuHeiTi Bold**（随包） | **全部工具面板**：参数、列表、按钮、输入、正文（用户 2026-11 拍板：面板字体不改，功能优先） | Microsoft YaHei UI → Segoe UI |
+| `ROLE_UI` | **Alimama ShuHeiTi Bold**（随包） | **全部工具面板**：参数、列表、按钮、输入、正文（约定：面板字体不改，功能优先） | Microsoft YaHei UI → Segoe UI |
 | `ROLE_MONO` | **Consolas** | 仅代码编辑器 / 代码块；面板路径/计数不再单独改 mono | Courier New |
 | `ROLE_DOC` | **Alimama FangYuanTi VF**（随包） | Recipe 文档正文与 H1–H6 标题 | Microsoft YaHei → Segoe UI |
 

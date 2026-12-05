@@ -357,52 +357,9 @@ Tab 菜单里的 session tool 从会话开始可用。recipe 的创建走 Houdin
 - **数据交换**：「设置 ▸ 数据」导出/导入 zip 交换包（元数据 + 缩略图 + 文档 + HDA + 代码块），
   打包带走、分享；导入按内部名合并，与本地同名定义的 HDA 整文件跳过
 
-## 新增一个工具
+## 开发与贡献
 
-1. 新建 `python3.13libs/houtools/tools/<tool_id>.py`，暴露 `run()` 入口；
-2. 在两份菜单 XML 里各加一个 `scriptItem`（`MainMenuCommon.xml` 顶部菜单 /
-   `NetworkViewMenu.xml` 网络编辑器菜单，按需取舍，惯例两份都加），
-   `scriptCode` 只写两行薄分发器：
-
-```xml
-<scriptItem id="houtools.<tool_id>">
-  <label>Tool Label</label>
-  <scriptCode><![CDATA[
-import houtools.dev.dispatcher as _houtools_dispatcher
-_houtools_dispatcher.run("<tool_id>")
-  ]]></scriptCode>
-</scriptItem>
-```
-
-3. 重启 Houdini 让菜单项出现（仅此一次），之后该工具的代码迭代全部走热加载；
-4. 同步文档：更新本 README 的「工具列表」与「结构」、`docs/index.html` 的对应章节、
-   左侧栏目录与轮播卡（窗口类优先用 `tests/gen_about_shots.py` 生成真实截图，否则 880×320 内联 SVG、
-   色值取 theme.TOKENS）、`AGENTS.md` 的 Where to Look 表；
-   菜单新增 `scriptItem` 时还要在
-   `tests/test_about_sync.py` 的 `MENU_ITEM_TO_SECTION` 登记（页面专有章节登记
-   `PAGE_ONLY_SECTIONS`）。右栏小节导航由正文 `h3[id]` 运行时派生，不要手写第三份清单。
-   改完跑 `python tests/test_about_sync.py` 与 `python tests/test_theme_tokens.py`。
-
-## 约定
-
-- **窗口**：所有 PySide6 顶层窗口必须经 `houtools.ui.window_manager.open_window(tool_id, factory)`
-  创建（单例 + 登记），否则 Reload 无法自动关闭旧窗口，会残留旧代码引用。
-- **任务栏常驻**：独立工具窗口（Video to Sequence / HDR Library / Recipe Library /
-  Package Project）构造时调 `houtools.ui.taskbar.apply_appwindow_flags(self)`；不要用进程级 AppUserModelID
-  （会连 Houdini 主窗的任务栏分组一起改）。
-- **日志**：`from houtools.core.log import get_logger`，`get_logger("tools.xxx")`。
-- **设置**：`houtools.core.settings.JsonStore("xxx.json", defaults={...})`，存到配置目录
-  （默认 `Documents\HouTools\settings`，`core/constants.py` 解析，见「配置目录」一节）。
-- **线程**：QThread + Signal；回改 Houdini 的调用经 `hdefereval.executeDeferred` 派发主线程。
-- **`import hou` 只放函数内**（或 try/except 包裹）：保证模块在 Houdini 外可导入，
-  无头冒烟测试依赖这一点。
-- **菜单栏标签一律英文/ASCII**：H22 菜单栏对中文字符渲染不可靠；工具窗口内部的中文 UI 不受影响。
-- **二进制不入库**：`*.exe` 已被 `.gitignore` 排除。
-- **三处文档同步**：功能、入口、键位、命令或配置变更后，同时更新本 README（用法与结构）、
-  `docs/index.html`（About 离线手册章节）与 `AGENTS.md`（机制/坑表指针/命令）；版本号只改
-  `python3.13libs/houtools/__init__.py`（无 `v`）与 index.html 里全部 `vX.Y.Z`（顶栏/首屏/
-  页脚共 3 处）。改完跑 `python tests/test_about_sync.py`（校验版本/锚点/菜单覆盖/资源/
-  离线与无障碍）；发版走 `.agents/skills/houtools-release`（`$houtools-release vX.Y.Z`）。
+开发期热加载与发行版闸门见上。新增工具步骤、目录职责、全局架构 / 线程 / 配置 / UI 约定、测试矩阵与文档治理见仓库根 **AGENTS.md**（不随发行包分发）；模块级机制与坑表在 `dev-notes/`。
 
 ## 测试
 
@@ -422,7 +379,7 @@ HDR Library / Recipe Library / Package Project / 设置窗口）、拖放导入�
 python tests/test_theme_tokens.py          # token lint + 对比度
 python tests/test_about_sync.py            # About 页版本/锚点/菜单覆盖/资源/离线与无障碍同步断言
 python tests/test_fonts.py                 # 字体角色 / 逐控件 stamping / ChildAdded enforcer
-python tests/gen_about_shots.py            # 离屏重生成 4 张 About 截图（hdr.png 固定保留）
+python tests/gen_about_shots.py            # 离屏重生成 4 张 About 截图（hdr.png / automation.png 为固定资产，只校验不重生成）
 python tests/gen_brand_assets.py           # 离屏重生成 docs/brand/ 字标（README 头图为固定资产，不生成）
 ```
 
@@ -441,7 +398,7 @@ HouTools/
 │   ├── assets/                   # hero.jpg（AI 主视觉）+ donate.png（赞赏码）
 │   ├── brand/                    # README 头图（1600×600 固定资产 + SVG 源稿）+ 字标（gen_brand_assets.py 生成）
 │   ├── fonts/                    # 离线字体文件
-│   └── about_shots/              # 窗口截图（4 张离屏生成 + hdr.png 用户精修图固定保留）
+│   └── about_shots/              # 窗口截图（4 张离屏生成 + hdr.png / automation.png 用户提供固定资产）
 ├── python_panels/                  # Python Panel 界面定义：Automation.pypanel / Home.pypanel
 ├── python3.11libs/               # H21 (Python 3.11) 入口壳：uiready 转发 + __path__ 扩展，真身唯一在 python3.13libs
 ├── python3.13libs/
@@ -467,7 +424,7 @@ HouTools/
 │   ├── test_theme_tokens.py      # token lint + 对比度
 │   ├── test_about_sync.py        # About 页版本/锚点/菜单覆盖/资源/离线与无障碍同步断言
 │   ├── test_fonts.py             # 字体角色 / 逐控件 stamping / ChildAdded enforcer
-│   ├── gen_about_shots.py        # 离屏重生成 3 张 About 截图（hdr.png 不重生成）
+│   ├── gen_about_shots.py        # 离屏重生成 4 张 About 截图（hdr.png / automation.png 不重生成）
 │   └── gen_brand_assets.py       # 离屏重生成 docs/brand/ 字标（README 头图与徽章不由脚本生成）
 └── .agents/skills/houtools-release/  # 发版流程（版本号 / 文档同步 / 截图 / zip / gitcode 发行版）
 ```

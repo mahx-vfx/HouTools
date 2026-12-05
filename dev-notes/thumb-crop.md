@@ -1,6 +1,6 @@
 # 缩略图裁剪（ThumbCropDialog）
 
-适用：`houtools/recipelib/crop.py`（AGENTS.md「缩略图裁剪」行的细节展开）。
+适用：`houtools/recipelib/crop.py`（本笔记是该模块的完整机制与坑表）。
 
 ## 交互
 

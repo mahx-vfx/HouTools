@@ -61,17 +61,16 @@
   实测否决），点亮感由边缘 `ACCENT` 亮橙描边表达（About 页另加外发光光
   晕），文字像素级不变；按下压深 `ACCENT_FILL_PRESSED`（文字对比度更高，
   方向安全）。品牌亮橙 `#ff5c38` 不承载文字——选中高亮文字用墨黑
-  `INK_1000`（2026-11 用户拍板：功能性观感优先）。
+  `INK_1000`（约定：功能性观感优先）。
 - 动作面统一深砖/冰蓝：主按钮、勾选框已选态、破坏性确认按钮同语言；
   品牌橙只做描边、选中底、标签点与警示。
 - Info 语义 = `INFO` 电光蓝，只用于链接 / 输入焦点 / 进度 / 成功反馈
   （以及与之同色的文本拖选）；不铺大面积 chrome。`SUCCESS` 与 `INFO`
   同色相，不再引入绿色语义（曜黑橙预设的薄荷绿成功色是显式给出的例外）。
 - 警告 = 暖橙家族（`WARNING` / `WARNING_TEXT`）；错误 = 红（`ERROR` /
-  `ERROR_TEXT`，2026-12 与品牌橙解耦：同色时「选中/强调」与「出错」分不清；
+  `ERROR_TEXT`，与品牌橙解耦：同色时「选中/强调」与「出错」分不清；
   错误色是独立语义色，不随强调色派生，两套内置预设统一继承）。
-- 文本拖选 = `INFO` 电光蓝底 + `ON_ACCENT` 冰蓝字（2026-12 用户拍板：编辑框
-  激活时的边框是蓝色，框选文字也应为蓝色）；列表行高亮仍是品牌橙
+- 文本拖选 = `INFO` 电光蓝底 + `ON_ACCENT` 冰蓝字（约定：与输入框激活态边框同色）；列表行高亮仍是品牌橙
   （`ACCENT_SOFT` / palette `Highlight`），不随拖选走。
 - 蓝 `#0d6399`、紫 `#8a5cf5` 已从 UI chrome 退役；只允许作为 Recipe 用户内容色
   （8 色板：`theme.RECIPE_PALETTE`）。
@@ -89,7 +88,7 @@
 | `mono` | Consolas | 11–12px / 400 | 仅代码编辑器/代码块（面板路径保持 UI 字，不单独改 mono） |
 | `doc` | **Alimama FangYuanTi VF**（随包 TTF） | 15px / 400 | Recipe 文档正文与标题 |
 
-- **用户 2026-11 拍板：工具面板字体不改**——操作界面以功能性与清晰度为先，
+- **工具面板字体固定为 Alimama ShuHeiTi Bold**——操作界面以功能性与清晰度为先，
   面板继续用品牌统一前的阿里妈妈数黑体 Bold；只有品牌资产（docs 字标、
   README 头图、品牌手册）使用钉钉进步体。
 - 字号阶梯：`11 caption / 12 dense / 13 body / 15 section / 18 window title / 24 hero`；
@@ -133,4 +132,4 @@ fonts.apply_role(widget, fonts.ROLE_MONO)    # 仅代码编辑器/代码块
 - 侧栏图标默认 `TEXT_2`/`TEXT_3`；选中 `ACCENT`。
 - 收藏星用 `ACCENT` 橙系；高版本警告角标用 `WARNING`。
 - 官方 Houdini 图标只作为 Recipe 卡片水印（0.18–0.22 透明度），不进 chrome。
-- 产品图标 = `icons/brand_product.svg`（2026-11 用户定稿：**用户提供源稿** `docs/brand/houtools-logo.svg`——橙色轨道丝带环绕三个半透明线稿立方，1024×1024。图标文件只把 viewBox 裁到内容区（`231 235 630 630`），图形零改动；改标先改源稿。UI 线稿图标仍是 1.5px 单色规则，brand_product 是唯一的多彩品牌标例外。
+- 产品图标 = `icons/brand_product.svg`（**产品标源稿** `docs/brand/houtools-logo.svg`——橙色轨道丝带环绕三个半透明线稿立方，1024×1024。图标文件只把 viewBox 裁到内容区（`231 235 630 630`），图形零改动；改标先改源稿。UI 线稿图标仍是 1.5px 单色规则，brand_product 是唯一的多彩品牌标例外。

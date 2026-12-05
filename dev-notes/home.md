@@ -1,6 +1,6 @@
 # Home 控制台（侧边栏导航 + 工具页面路由）
 
-> 2026-11 控制台化改造（参考 Studio Console 布局，用户拍板四项决策：左侧边栏导航 /
+> 2026-11 控制台化改造（参考 Studio Console 布局，约定四项决策：左侧边栏导航 /
 > Automation 也嵌入且全局单实例 / 旧独立窗口双入口并存 / 主页一并重设计）。
 > 改本模块前必读；入口与用法见 README「Home」节。
 
@@ -22,12 +22,12 @@ HomeWindow(QWidget)                     # 根：htWindow + apply_window_surface 
 ```
 
 - 原页脚（环境信息 + 手册按钮）上移为 hero 状态条 + 侧栏底部状态行。
-- **hero 的 $HIP 段可点击复制**（2026-11 用户拍板）：`_CopyPathLabel`（htHomeHip）
+- **hero 的 $HIP 段可点击复制**（约定）：`_CopyPathLabel`（htHomeHip）
   三段拆分 env/hip/py；有有效路径 = 链接态（INFO 电光蓝 + hover 提亮 + 手型光标
   + Enter/Space 键触发），点击 `QGuiApplication.clipboard().setText(path)` +
   `notify.success`；未保存（hip 空 / `untitled.hip` 归一为空）= TEXT_4 置灰、
   箭头光标、NoFocus，点击 `notify.warning`、剪贴板不动。
-- **单行 + 中段省略**（2026-11 用户反馈折行难看）：`_CopyPathLabel` 不开
+- **单行 + 中段省略**（2026-11 实测反馈折行难看）：`_CopyPathLabel` 不开
   wordWrap；超长路径 paintEvent `elidedText(ElideMiddle)`，完整路径在
   tooltip；颜色 token 直绘（自绘 paintEvent 里 QSS 颜色不可靠，htHomeHip
   QSS 规则已删）。
@@ -46,10 +46,10 @@ HomeWindow(QWidget)                     # 根：htWindow + apply_window_surface 
   （`_fill_shortcuts`，tile 引用保留在 `self._shortcut_tiles`，takeAt 后
   立即重挂、无事件循环间隙）。520px 极限下 chips 行仍可能裁最后一枚
   （chips min ~366px 是 body 下限），可接受。
-- **hero 只放 $HIP 路径**（2026-11 用户拍板）：Houdini/Python 版本不再
+- **hero 只放 $HIP 路径**（约定）：Houdini/Python 版本不再
   在 hero 重复展示——侧栏底部状态行已有；hero = StatusDot + `_CopyPathLabel`
   + 「打开使用手册」ghost 按钮，`set_hip(hip)` 单参数。
-- **$HIP 跟随场景刷新**（2026-11 用户反馈开新工程不刷新）：构造记录
+- **$HIP 跟随场景刷新**（2026-11 实测反馈开新工程不刷新）：构造记录
   `_env_hip` 基线，`showEvent` + `navigate(home)` + 可见期 2s 轮询
   （`_poll_env` 不可见即 return）三处触发 `_refresh_env`，hip 变了才重写
   hero。**不用全局 hipFile 事件回调**——Reload 后回调会引用已删 Qt 对象
@@ -61,14 +61,14 @@ HomeWindow(QWidget)                     # 根：htWindow + apply_window_surface 
 
 ## 侧栏收拢/展开（两段式连续翻态：停滞 → 推越滞后带 → 翻态，一次按住可往复）
 
-- 2026-11 用户拍板：**删除原 BrandHeader 右侧手动收起钮「‹」**，改为侧栏与
+- 2026-11 约定：**删除原 BrandHeader 右侧手动收起钮「‹」**，改为侧栏与
   内容区之间的 `QSplitter` 分界线（handleWidth 4；QSS 手柄 LINE_SOFT、
   hover ACCENT_LINE）；**收起后保留 44px 简略版图标列**。
-- **最终机制（连续翻态状态机，2026-11-30 三次拍板「同一次按住中反复
+- **最终机制（连续翻态状态机，约定「同一次按住中反复
   收拢↔展开」；停滞参照 Recipe 侧栏原生 min 钳制）**：
   - 展开态：`_SidebarNav.set_width_mode(False)` → min 160 / max 200 自由
-    拖、原生 1:1 跟手；拖到 160 被 min 钳制**停滞**（2026-11-30 四次拍板，
-    用户参考面板截图绿线「不希望有太宽的活动感觉」提高下限——176 过头
+    拖、原生 1:1 跟手；拖到 160 被 min 钳制**停滞**（约定，
+    按「不希望有太宽的活动感觉」的反馈提高下限——176 过头
     回退 160，只保留 160~200 少量收窄余量）；带内松手原样停留，
     **无松手吸附**；
     收拢态：`set_width_mode(True)` min=max=44 钉死（右拉同样停滞在 44）；
@@ -112,11 +112,11 @@ HomeWindow(QWidget)                     # 根：htWindow + apply_window_surface 
   setSizes 来回闪烁；②「松手吸附 + 拖动预览」——收起方向需拖拽锁才稳，
   展开方向 setSizes 弹 176 与光标互抢 →「合拢后拉不开」，两方向不对称补丁
   治标不治本；③「松手定宽」（MouseButtonRelease → `_snap_after_drag`：
-  <150 吸附 44）——松手跳变破坏连续手感，2026-11-30 用户否决，smoke 断言
+  <150 吸附 44）——松手跳变破坏连续手感，2026-11-30 否决，smoke 断言
   `not hasattr(_snap_after_drag)` 防复活；④「纯落哪算哪（无停滞无翻态）」
   ——44~149 尴尬中间态可驻留、没有决定性收拢手势，同日被两段式取代；
-  ⑤「一次手势单翻态锁（`_split_swallow` 吞到松手）」——用户要连续往复，
-  锁死导致「只能松开鼠标再次拖动才能翻回」（2026-11-30 三次拍板废弃），
+  ⑤「一次手势单翻态锁（`_split_swallow` 吞到松手）」——要求连续往复，
+  锁死导致「只能松开鼠标再次拖动才能翻回」（已废弃），
   由相对滞后带状态机取代（smoke 断言 `not hasattr(_split_swallow)` 防复活）；
   展开翻态落 176 也一并废弃（会被原生旧锚点拽回，落点改与光标同源）。
 - **布局四连坑（教训保留）**：可收缩标签必须「Preferred 策略 + 显式
@@ -137,7 +137,7 @@ HomeWindow(QWidget)                     # 根：htWindow + apply_window_surface 
 - 新工具接入三步：`TOOLS` 加元组 → `PAGE_FACTORIES` 登记工厂 → 工具模块实现
   `create_page_widget(parent=None, embedded=True 语义)`；smoke 的侧栏断言
   （总览+6=7 项）与卡片计数（7 张）随之同步改。
-- about 卡片/hero 按钮仍走浏览器（用户拍板不嵌入）。
+- about 卡片/hero 按钮仍走浏览器（约定不嵌入）。
 
 ## Automation 单实例去重
 
@@ -146,7 +146,7 @@ HomeWindow(QWidget)                     # 根：htWindow + apply_window_surface 
   的薄包装）→ 有实例则 `automation.window.activate_existing()`；都没有才
   `aw.create_panel_widget()` 嵌入为页面（自动登记 automation 自己的
   `_PANEL_REFS`）。
-- **激活契约（2026-11 用户实测「toast 弹了、面板没出现」修复）**：
+- **激活契约（2026-11 实测「toast 弹了、面板没出现」修复）**：
   `activate_existing()` 只有**确认用户能立刻看到面板**才返回 True
   （Qt 抬前 / 浮动面板抬前 / 停靠页签 `setIsCurrentTab` 后经注册表验活
   实例可见）。True → toast「已在其他面板打开，已为您定位」+ 不切页不记
@@ -161,7 +161,7 @@ HomeWindow(QWidget)                     # 根：htWindow + apply_window_surface 
   （关闭后仍挂桌面的浮动面板）一律 close 回收。
 - **行为外溢（有意）**：主页嵌过 Automation 后，菜单 `HouTools → Automation`
   的 `open_floating_panel` 会经 `_activate_existing_panel` 抬前主页所在窗口，
-  不再新开浮动面板——这是用户拍板「全局单实例不双开」的直接结果。
+  不再新开浮动面板——这是约定「全局单实例不双开」的直接结果。
 - 已知边界：Automation 页面嵌在**另一个** Home 面板实例里且非当前页时，
   三条通道都够不着（它的 pane 页签接口名是 HouToolsHome）→ 回落嵌入
   第二份实例；多 Home 面板共存属罕见布局，接受。

@@ -1,10 +1,10 @@
 # Automation 执行引擎与面板接入
 
-适用：`houtools/automation/execution_engine.py`、`houtools/automation/window.py`、`houtools/automation/path_tracker.py`（AGENTS.md「自动化执行引擎」「界面接入（Python Panel）」「节点路径跟随」三行的细节展开）。
+适用：`houtools/automation/execution_engine.py`、`houtools/automation/window.py`、`houtools/automation/path_tracker.py`（本笔记是该模块的完整机制与坑表）。
 
 ## 执行引擎（execution_engine.py）
 
-- QThread；Houdini API 经 `hdefereval.executeDeferred` + Event 同步派发主线程。**无超时同步等待是有意设计、禁止加超时**（原因与取消语义见 AGENTS.md Conventions「Automation 的同步等待」）。
+- QThread；Houdini API 经 `hdefereval.executeDeferred` + Event 同步派发主线程。**无超时同步等待是有意设计、禁止加超时**（原因与取消语义见 AGENTS.md 的 Automation 同步等待规则）。
 - **任务循环包在 try/except BaseException/finally 里**（2026-10 审查修复）：按钮回调脚本抛 SystemExit 等非 Exception 的 BaseException 会穿透逐任务的 except Exception，漏了 finally 会让 `all_completed` 永不发——UI 永久停在「停止中…」、stdout 重定向挂到面板销毁。现在记账（fail+1）+ log.error 后吞掉，finally 必发 `all_completed`；在途任务按 cur_idx/cur_start **补发一条失败的 `task_completed`**（逐任务 except 接不住它，日志该任务有始有终），任务收账后 cur_idx 置 None 防重复补发。
 - `dl_Submit` 特例：工程从未保存过直接报错跳过（否则 hipFile.save 弹"保存工程"对话框阻塞无人值守队列），点击前强制 `hipFile.save()`，失败则跳过点击。**"从未保存"判据必须走 `_hip_never_saved` 能力探测链（hasNeverSaved > isNewFile > untitled 基名）**——`hou.hipFile.hasNeverSaved` 在 H22.0.429 不存在（2026-11 真机 AttributeError，`isNull` 也没有；该版本实际 API 是 `isNewFile`，未保存过为 True），写死任何单个 API 都会在别的版本翻车。
 - Flipbook 帧范围解析失败 warning 后沿用场景原范围。
@@ -26,7 +26,7 @@
 - **stdout 重定向的生命周期必须不依赖面板存活**：tee 是进程级替换，面板执行中被销毁时（pane 可关、收不到 closeEvent）实例的 `_restore_stdout` 不可达——`destroyed` 连模块级 `_force_restore_stdout`（沿链 splice 本属主层）+ `_close_log_file` 兜底。
 - `_LogTee` 实现 `__getattr__` 转发原始流（fileno/isatty/encoding 等被第三方库访问时不炸）。
 - 执行日志句柄在 Start 时惰性打开、`_write_log` 全程持 `threading.Lock`（tee 挂在 sys.stdout 上任意线程的 print 都会进来，无锁时两线程同首调 `_get_log_path` 会拿到不同文件、日志分裂）。**Start 在主线程先预热 `_get_log_path` 缓存再置 `_log_active`**（2026-10 复审补）：置位后到首次 `_write_log` 缓存路径前的窗口期里，任意线程的 print 会代调 `_get_log_path`——其内含 `hou.getenv`，HOM 跨线程无官方承诺（对齐引擎"预读后传入"约定）。
-- 面板居中过滤器 `_PanelCenterFilter` 由 `_PANEL_FILTERS` 持引用保活到首次 Show 自摘，**自摘时同步 `discard(self)`**（2026-10 复审补，防无 parent QObject 连同其持有的 HOM FloatingPanel 包装滞留累积）。**默认位=主窗口正中再左移 1.25 个面板宽**（2026-11 用户三轮调定：半→一个半过头左缘贴屏→回拉四分之一身位；定位数学单点在 `_apply_default_position`，Show 过滤器/0ms/150ms 兜底三条路径共用；主窗较窄时面板左缘可能越出屏幕，属用户自担的可拖回状态）。
+- 面板居中过滤器 `_PanelCenterFilter` 由 `_PANEL_FILTERS` 持引用保活到首次 Show 自摘，**自摘时同步 `discard(self)`**（2026-10 复审补，防无 parent QObject 连同其持有的 HOM FloatingPanel 包装滞留累积）。**默认位=主窗口正中再左移 1.25 个面板宽**（约定：半→一个半过头左缘贴屏→回拉四分之一身位；定位数学单点在 `_apply_default_position`，Show 过滤器/0ms/150ms 兜底三条路径共用；主窗较窄时面板左缘可能越出屏幕，属用户自担的可拖回状态）。
 - **应用级过滤器的 obj 类型守卫（2026-10-28 H21 真机实测）**：Houdini 21 会把原生 `QWindow` 的 Show 投进应用级事件过滤器（QtGui 层对象，没有 `windowTitle`；H22 未投过此类事件）——`_PanelCenterFilter` 曾直接 `obj.windowTitle()` 被 AttributeError 打崩。凡应用级过滤器的回调：先 `isinstance(obj, QWidget)` 再调部件方法，或只用 QObject/身份比对 API（Automation 的 Delete 过滤器拿 obj 比 `windowHandle()` 同一性、fonts 的 ChildAdded 走 `property()/parent()` 均属安全写法，已逐一核查）。
 
 ## 杂项（2026-11 复审修复）
@@ -36,39 +36,39 @@
 
 ## 自动保存（window.py，2026-11）
 
-- **语义**（2026-11 用户拍板，翻掉原"仅 Start 落盘/关窗不保存"）：任务 JSON **改动即存**。编辑入口统一汇 `_mark_dirty`（置脏 + 600ms 单发 QTimer 防抖——连续打字每秒至多 1-2 次写，几十 KB 的原子写本地/SMB 均无感，性能不是该改动的约束）。
+- **语义**（约定，翻掉原"仅 Start 落盘/关窗不保存"）：任务 JSON **改动即存**。编辑入口统一汇 `_mark_dirty`（置脏 + 600ms 单发 QTimer 防抖——连续打字每秒至多 1-2 次写，几十 KB 的原子写本地/SMB 均无感，性能不是该改动的约束）。
 - **装载守卫是第一设计点**：`_dirty_loading` 计数器（可嵌套）在程序化填充期间抑制脏标记——`_load_data` 重建槽、`_create_slot_widget` 内 populate 恢复值/类型都会触发 textChanged/currentIndexChanged，不守卫就会"打开面板即写盘"甚至把空槽覆盖回配置文件。叶子控件（parmPath/webhookUrl/flipbook 三框/saveToDisk/slotEnabled）的接线放在 populate **之后**，装载期信号天然不进脏标记；combo 的 `_on_type_changed` 走守卫（populate 恢复类型会触发它）。
 - **flush 四点**：Start（取消挂起防抖后 `_save_data` 全量写）、`_on_config_changed`/`_on_new_config` 切走前、`closeEvent` 开头。**自动保存只写 `_current_config_name`，绝不走 `_save_data`**——那会按下拉当前文本决定落盘名（可能创建新文件），输入到一半的名字会被当文件名。失败只记 warning 不弹窗（后台动作不打断编辑，下次改动再试）。
 - **容器级编辑显式标记**：增/删槽（非批量分支）、右键插入、数量调整、拖动实际换位（`_on_handle_released` 里 mark——仅点击/原地放下不写盘）；批量重建由调用方统一标记。槽参数值编辑走创建期接线，无需逐点调用。
-- **拖动重排 = 拖动期冻结、松手一次提交**（2026-11 用户指定）：拖动过程中**不移动任何槽、不刷新序号**，只按 handle 中心 Y 更新"插入缺口" `_drop_gap` 并画一条 `_drop_indicator`（`_slot_container` 的子控件绝对定位、不参与布局——若用布局内控件占位，指示线自己会把 handle 中心推偏、索引计算抖动）；松手时才 `_move_slot(gap>source ? gap-1 : gap)` + `_renumber_slots`。旧实现边拖边实时换位，序号标签跟着卡片走，拖动期各位置上的序号会不断变化（用户反馈为"实时改变序号"）。缺口语义为"插到第 i 槽之前"（0..N），原位放下对应 gap==source 或 source+1（换算后相等，no-op）。删除/清空/切配置重建时统一 `_reset_drag_state()` 复位状态并隐藏指示线。
+- **拖动重排 = 拖动期冻结、松手一次提交**（约定）：拖动过程中**不移动任何槽、不刷新序号**，只按 handle 中心 Y 更新"插入缺口" `_drop_gap` 并画一条 `_drop_indicator`（`_slot_container` 的子控件绝对定位、不参与布局——若用布局内控件占位，指示线自己会把 handle 中心推偏、索引计算抖动）；松手时才 `_move_slot(gap>source ? gap-1 : gap)` + `_renumber_slots`。旧实现边拖边实时换位，序号标签跟着卡片走，拖动期各位置上的序号会不断变化（实测反馈为"实时改变序号"）。缺口语义为"插到第 i 槽之前"（0..N），原位放下对应 gap==source 或 source+1（换算后相等，no-op）。删除/清空/切配置重建时统一 `_reset_drag_state()` 复位状态并隐藏指示线。
 - **运行中编辑照常落盘**：引擎持有的是 Start 时的 TaskItem 列表，运行中的编辑不影响当前 run，落盘内容即下一轮草稿。运行中切配置/新建配置仍被既有守卫拒绝（与自动保存无关）。
 - **destroyed 兜底取消引擎（2026-11 复审修复）**：pane 直接销毁收不到 closeEvent，旧版 destroyed 只恢复 stdout——引擎被 `_LIVE_ENGINES` 持引用继续跑剩余队列且无法再取消。新增模块级 `_cancel_engine_on_destroy` 连接 destroyed（只碰 `owner._engine`，不触摸已销毁控件）；取消仍协作式（在途任务收尾后停，后续任务不再启动）。
 - **flush 返回 bool（同批）**：`_flush_dirty_tasks` 失败时脏标记保持置位；`_on_config_changed`/`_on_new_config` 检查返回值，失败阻止切换/新建（下拉回弹+提示）——旧版失败仍继续重建槽，编辑既未保存又从界面消失。
 - **Webhook URL 脱敏（同批）**：`_mask_webhook_url` 只留 scheme://host；日志头与 Timeout/Connection/HTTP 异常全部走脱敏版（HA 的 `/api/webhook/<id>` 路径即凭证，requests.HTTPError 的 str 带完整 URL 必须重抛）。
 - **留底失败拒绝写入（同批）**：`AutomationDataManager._backup_corrupt` 返回 bool；留底失败（权限/占用）时 save/save_settings/ensure_dw_config 拒绝写入——原件还在原位，继续覆盖会把唯一可抢救副本冲掉。
-- **上次使用配置按机器随工程持久化**（2026-11 用户拍板，原共享单文件翻案）：`{HIP}/HouTools_cfg/Automation_last.<主机名>.json`（`load_last_config/save_last_config`，tmp+os.replace 原子写；主机名经 `config_hostname` 净化）。标记放 `HouTools_cfg/` **顶层**而非 `Automation_json/` 内——后者 `*.json` 会被 `list_configs` 枚举进下拉，标记混进去污染下拉。窗口打开恢复（标记指向的配置须仍在 `list_configs`，被删回落默认=本机计算机名配置）；`_on_config_changed`/`_on_new_config`/`_save_data`（Start 改名）三处赋值点回写 `_persist_last_config`（失败只 debug——可再生缓存，失败不影响切换本身）。损坏标记只告警按未持久化处理，不做 .bak 迁移（每次切换重写）。**旧共享标记 `Automation_last.json` 只读兼容**：本机标记缺失时回读、永不回写（升级用户的上次选择不丢）。smoke 用 patch 类方法 `_hip_base` + `config_hostname`（打桩 `WS-TEST`）把配置根与机器名隔离验证。
+- **上次使用配置按机器随工程持久化**（约定，原共享单文件翻案）：`{HIP}/HouTools_cfg/Automation_last.<主机名>.json`（`load_last_config/save_last_config`，tmp+os.replace 原子写；主机名经 `config_hostname` 净化）。标记放 `HouTools_cfg/` **顶层**而非 `Automation_json/` 内——后者 `*.json` 会被 `list_configs` 枚举进下拉，标记混进去污染下拉。窗口打开恢复（标记指向的配置须仍在 `list_configs`，被删回落默认=本机计算机名配置）；`_on_config_changed`/`_on_new_config`/`_save_data`（Start 改名）三处赋值点回写 `_persist_last_config`（失败只 debug——可再生缓存，失败不影响切换本身）。损坏标记只告警按未持久化处理，不做 .bak 迁移（每次切换重写）。**旧共享标记 `Automation_last.json` 只读兼容**：本机标记缺失时回读、永不回写（升级用户的上次选择不丢）。smoke 用 patch 类方法 `_hip_base` + `config_hostname`（打桩 `WS-TEST`）把配置根与机器名隔离验证。
 
-## 多机器隔离与写盘冲突（2026-11 用户拍板）
+## 多机器隔离与写盘冲突（约定）
 
 - **背景**：多台机器共用同一工程目录时，原默认配置 `Automation.json` 是所有人共写的单一文件，「改动即存」会静默覆盖对方任务（`save()` 整文件替换 tasks、跨进程无合并基检查）。执行本身安全（引擎持 Start 内存快照，运行中外部改文件不影响本次 run），风险在写盘侧。
 - **身份选材**：**计算机名（hostname）**，不是用户名（公司内网重名常见）也不是 IP（DHCP 会漂移、多网卡多 IP、无外网内网取不准）。`config_hostname()` 在 data_manager（window 不能反向 import data_manager 的下游——`_sanitize_config_name` 在 window.py，hostname 净化必须自含在 data_manager）。
 - **rev 乐观并发**（不用 mtime——NAS 跨机器时钟偏差不可靠，hdrlight 有教训）：配置 JSON 顶层 `rev` 每次写盘递增（`save`/`save_settings` 都推进）；`save(..., expect_rev=)` 与盘上不符抛 `ConfigConflictError`（**不写盘、不留底**）；损坏文件留底恢复后按调用方期望放行（内容已保底 .bak，不属于"他人修改"）；`read_config_rev` 对损坏文件按 0 只 debug——留底流程那边已有 warning，rev 读点高频不刷屏。**save 的 except 链必须先 `except ConfigConflictError: raise`**——否则冲突落进通用失败分支被伪装成"写盘失败 return False"。
 - **窗口侧冲突三选 `_resolve_conflict`**：`dialogs.choice`（ui/dialogs 新增的 N 按钮模态，Esc/关闭映射最后一键）弹 覆盖/另存/取消——覆盖=不检查 rev 强制写（rev 按盘上现状递增）；另存=`_prompt_save_as_name` 输入循环（sanitize 校验 + 已存在确认覆盖）落新配置并切换+回写标记+`_load_settings`；取消=清脏恢复磁盘镜像（`_load_data` 刷新 rev 基线，**不会再触发弹窗**直到对方下次改动——比"编辑留在面板下次再试"好：不留每次写盘再撞冲突的尾巴）。三结局都算 flush 已解决返回 True；False=弹窗异常/另存被放弃。`_save_data`（Start 路径）冲突解决后统一返回磁盘现状——取消结局不能拿面板旧内容起跑，那正是被放弃的草稿。弹窗触发时点在自动保存（600ms 防抖写盘）上——计算机名隔离后只剩故意共用配置才走到，频率极低可接受。**执行中/停止中不弹窗不重建**（2026-12-02 审查修复）：`_resolve_conflict` 可达自运行期必然活跃的自动保存通道（防抖 flush / hideEvent / closeEvent——flush 在引擎取消之前），而取消分支的 `_load_data()` 重建全部槽、`_load_settings()` 覆写 `_log_to_disk_enabled`（被盘上值翻 False 后剩余日志静默停写）——正是三个配置入口「执行中拒绝」守卫防的失效模式。运行态（`_running/_cancel_requested`）下入口直接返回 False、脏标记保留，按 IO 失败同款语义由下次编辑/收尾重试（收尾 toast 走 `_warn_flush_failed`）；运行结束后的下一次 flush 正常弹三选。
 - **rev 基线跟踪**：`_config_rev` 在 `_load_data` 加载后统一刷新（切配置/新建/删除回落都经它，单一刷新点）；每次成功写盘（flush/`_save_data`/`_save_settings`/冲突覆盖/另存）后从盘上重读。同机复制页签造出的第二面板编辑同一配置 → 对方写盘后本面板下次 flush 撞冲突弹窗——属"故意并发"，三选可解。
-- **「删除配置」`_on_delete_config`**（`configDeleteBtn`，新增入口——此前无删除）：目标=下拉所选（sanitize）；**确认前置覆盖幽灵项分支**（2026-11 用户反馈：删除回落后的默认配置与当前同名=幻影项、盘上无文件，恰逢防抖窗口内二次点击曾走幽灵分支**无确认直接重置面板内容**——用户刚编辑的任务瞬间消失；现任何删除路径一律先确认，幽灵项确认文案=「尚未落盘，将清空面板并切回本机默认配置」）；**确认后停防抖清脏**（删除意图优先于自动保存，防 flush 把文件原样重建；幽灵分支同样需要——挂起的定时器会把回落前的旧草稿写进默认配置文件）；`_switch_to_default_config` 入口也停防抖清脏（双保险）；文件存在的确认亮**配置名/任务数/文件路径**；`delete_config` 失败（占用）warn 保文件；标记指向被删名 → `remove_last_config`；删当前配置 → 回落本机计算机名配置（标记随后重指向默认——终态标记=WS-TEST 类，不是 None）；运行中/停止中守卫（删掉的是下一轮草稿）。**按钮点击态走动作面**（`_DELETE_BTN_STYLE`：常态 `INK_850` 底 + `TEXT` 字、pressed 换深砖底 `ACCENT_FILL #c93b23` + 冰蓝字 `ON_ACCENT #e6f7ff`；hover 底色 `INK_800` + 边框 `ACCENT #ff5c38`——破坏性操作颜色语义，2026-11 option A 拍板）。
-- **关闭/隐藏收尾 flush 失败 toast `_warn_flush_failed`**：closeEvent 与 hideEvent 都检查 flush 返回值，失败 toast「配置 X 保存失败，未落盘的修改可能丢失」。**不拦关窗**——停靠页签关闭无否决通道（收不到可否决的 closeEvent），且盘满/权限坏掉时把用户锁在关不掉的窗口里更糟；提示作用是让用户明白"为什么改动没了"。**去重 `_flush_warned`**：closeEvent 后紧随 hideEvent 双触发，一次可见周期只告警一次，showEvent 重置。编辑期 flush 失败维持只记日志不打断（会随下次编辑自动重试）。
-- **工具栏两排布局**（2026-11 用户指定）：第一排=配置下拉/新建/删除/设置（右对齐），第二排=数量控件 + 〈20px 固定间距〉+ **执行/自动填充/清空**（单排过挤；间距作呼吸感——紧贴加减号太挤，用户指定）。**窄面板防挤压**：工具栏总最小宽超出面板宽时 QBoxLayout 会把各项压到**最小提示以下**（此前 combo 的 `setMinimumWidth(160)` 也守不住，实测被压到 143，文字与相邻按钮挤在一起视觉重叠）。修法：六个工具栏按钮 `setMinimumWidth(sizeHint().width())` 锁定文字宽度，下拉框改为唯一让位项（minW=36 仅箭头，自身文字超宽在自己框内裁剪）；注意 `sizeHint` 要在字体应用后取（`tool_fonts.apply` 在 `_build_ui` 前）。
+- **「删除配置」`_on_delete_config`**（`configDeleteBtn`，新增入口——此前无删除）：目标=下拉所选（sanitize）；**确认前置覆盖幽灵项分支**（实测反馈：删除回落后的默认配置与当前同名=幻影项、盘上无文件，恰逢防抖窗口内二次点击曾走幽灵分支**无确认直接重置面板内容**——刚编辑的任务瞬间消失；现任何删除路径一律先确认，幽灵项确认文案=「尚未落盘，将清空面板并切回本机默认配置」）；**确认后停防抖清脏**（删除意图优先于自动保存，防 flush 把文件原样重建；幽灵分支同样需要——挂起的定时器会把回落前的旧草稿写进默认配置文件）；`_switch_to_default_config` 入口也停防抖清脏（双保险）；文件存在的确认亮**配置名/任务数/文件路径**；`delete_config` 失败（占用）warn 保文件；标记指向被删名 → `remove_last_config`；删当前配置 → 回落本机计算机名配置（标记随后重指向默认——终态标记=WS-TEST 类，不是 None）；运行中/停止中守卫（删掉的是下一轮草稿）。**按钮点击态走动作面**（`_DELETE_BTN_STYLE`：常态 `INK_850` 底 + `TEXT` 字、pressed 换深砖底 `ACCENT_FILL #c93b23` + 冰蓝字 `ON_ACCENT #e6f7ff`；hover 底色 `INK_800` + 边框 `ACCENT #ff5c38`——破坏性操作颜色语义，option A 约定）。
+- **关闭/隐藏收尾 flush 失败 toast `_warn_flush_failed`**：closeEvent 与 hideEvent 都检查 flush 返回值，失败 toast「配置 X 保存失败，未落盘的修改可能丢失」。**不拦关窗**——停靠页签关闭无否决通道（收不到可否决的 closeEvent），且盘满/权限坏掉时把使用者锁在关不掉的窗口里更糟；提示作用是让使用者明白"为什么改动没了"。**去重 `_flush_warned`**：closeEvent 后紧随 hideEvent 双触发，一次可见周期只告警一次，showEvent 重置。编辑期 flush 失败维持只记日志不打断（会随下次编辑自动重试）。
+- **工具栏两排布局**（约定）：第一排=配置下拉/新建/删除/设置（右对齐），第二排=数量控件 + 〈20px 固定间距〉+ **执行/自动填充/清空**（单排过挤；间距作呼吸感——紧贴加减号太挤，约定）。**窄面板防挤压**：工具栏总最小宽超出面板宽时 QBoxLayout 会把各项压到**最小提示以下**（此前 combo 的 `setMinimumWidth(160)` 也守不住，实测被压到 143，文字与相邻按钮挤在一起视觉重叠）。修法：六个工具栏按钮 `setMinimumWidth(sizeHint().width())` 锁定文字宽度，下拉框改为唯一让位项（minW=36 仅箭头，自身文字超宽在自己框内裁剪）；注意 `sizeHint` 要在字体应用后取（`tool_fonts.apply` 在 `_build_ui` 前）。
 - smoke 新增：按机器标记断言/旧标记兼容/rev 递增与冲突不写盘/损坏放行/窗口级三选（patch `dialogs.choice`/`prompt_text`，**注意 `_flush_dirty_tasks` 前必须 `_mark_dirty`**——无脏标记 flush 空跑返回 True 根本不进冲突路径，曾漏）/删除三态/关闭 toast 去重（`call_count == 1`）。gen_about_shots 的 `shot_automation` 补 patch `config_hostname → "Automation"`（默认配置名才能对上演示数据文件）。
-- **日志默认保存**：`log_to_disk` 缺省翻为 True（`__init__` 初值 + `_load_settings` 双处），配置文件显式 false 才关闭——用户既有配置里已写 false 的保持关闭（持久化语义优先于默认值）。设置对话框复选框、tooltip 不变。
-- **完成摘要固定四段**（2026-11 用户拍板）：`... — 总共 N，成功 X，失败 Y，取消 Z`，总共 = 成功+失败+取消（本次运行的启用任务数，禁用任务不计），取消 0 也显示。引擎协作式取消生效点（循环顶部 `_cancelled` 分支）统计 `sum(enabled for tasks[idx:])` 记入 `_cancelled_count`（在途任务已完成收尾、计入各自结果，不计入取消数）；`_on_all_completed` 在 `finally` 复位 `_engine` **之前**读取——print 经 tee 同落日志与控制台（两条通道同一条输出，无需单独 logger 行）。
+- **日志默认保存**：`log_to_disk` 缺省翻为 True（`__init__` 初值 + `_load_settings` 双处），配置文件显式 false 才关闭——既有配置里已写 false 的保持关闭（持久化语义优先于默认值）。设置对话框复选框、tooltip 不变。
+- **完成摘要固定四段**（约定）：`... — 总共 N，成功 X，失败 Y，取消 Z`，总共 = 成功+失败+取消（本次运行的启用任务数，禁用任务不计），取消 0 也显示。引擎协作式取消生效点（循环顶部 `_cancelled` 分支）统计 `sum(enabled for tasks[idx:])` 记入 `_cancelled_count`（在途任务已完成收尾、计入各自结果，不计入取消数）；`_on_all_completed` 在 `finally` 复位 `_engine` **之前**读取——print 经 tee 同落日志与控制台（两条通道同一条输出，无需单独 logger 行）。
 
 ## 节点路径跟随改名（path_tracker.py，2026-11）
 
-BUTTON_CLICK 任务的 `params.node_path` 存工程外部 JSON，节点改名后按旧路径解析失败（引擎报「节点不存在」）。path_tracker 用 `hou.Node.addEventCallback` 让路径像原生参数引用一样实时跟随。**方案对比结论（用户拍板）**：锚点表达式方案（借 `chs()` 原生重写）虽零簿记，但实测祖先改名不触发 `ParmTupleChanged`（实时 UI 通道在父级改名上失灵）+ 锚点进 hip 污染 + task↔parm 双真值协调，弃用。
+BUTTON_CLICK 任务的 `params.node_path` 存工程外部 JSON，节点改名后按旧路径解析失败（引擎报「节点不存在」）。path_tracker 用 `hou.Node.addEventCallback` 让路径像原生参数引用一样实时跟随。**方案对比结论（约定）**：锚点表达式方案（借 `chs()` 原生重写）虽零簿记，但实测祖先改名不触发 `ParmTupleChanged`（实时 UI 通道在父级改名上失灵）+ 锚点进 hip 污染 + task↔parm 双真值协调，弃用。
 
 ### 机制（全部经 H22.0.429 / H21.0.440 hython 无头探针实测）
 
-- **只跟随改名，删除不订阅（2026-11-22 用户拍板）**：原节点被删 → 链接变死链保留（与原生 `chs()` 死链行为一致——「删除掉链接就掉了」）。`BeingDeleted` 全面移除——**删除场景零 Python 介入，批量删除与纯净 Houdini 逐比特一致**（此前 BeingDeleted 回调内做重活曾致删 30 节点卡顿数秒/崩溃，收窄后该场景构造上不存在）。事件面 = 每被引用节点 + 祖先链的 `NameChanged`。
+- **只跟随改名，删除不订阅（约定）**：原节点被删 → 链接变死链保留（与原生 `chs()` 死链行为一致——「删除掉链接就掉了」）。`BeingDeleted` 全面移除——**删除场景零 Python 介入，批量删除与纯净 Houdini 逐比特一致**（此前 BeingDeleted 回调内做重活曾致删 30 节点卡顿数秒/崩溃，收窄后该场景构造上不存在）。事件面 = 每被引用节点 + 祖先链的 `NameChanged`。
 - **事件事实**：`NameChanged` 在 `setName` **同一同步调用栈内**触发（无事件循环依赖、无头可用）；kwargs 只给 `node`（新路径）+ `old_name`，旧绝对路径由 `compute_old_path` 反推。**父级改名只在父节点上发事件，子节点零事件**——祖先链（`parent()` 上溯，`/` 根除外）必须一并注册。
 - **注册元组必须全是 EnumValue**：SWIG 对象 `dir()` 带 `thisown` 等非枚举属性，动态拼 `nodeEventType` 元组会 TypeError（实测）——`_event_types()` 写死单个成员（NameChanged）。
 - **hipFile 订阅签名与 Node 版不同**：`hou.hipFile.addEventCallback(callback)` 只收**一个**参数（Node 版是 `(types, callback)`），事件类型在回调参数里过滤；`AfterLoad` 每次开工程触发。`AfterLoad`/`AfterMerge` → `reset_all()` + `reconcile()`；`AfterClear` → 只清登记。
@@ -81,7 +81,7 @@ BUTTON_CLICK 任务的 `params.node_path` 存工程外部 JSON，节点改名后
 ### 单写者写盘协议（最关键设计点）
 
 - **改名引发的配置写盘只由 tracker 完成**：读盘上最新内容 → 只改命中 `node_path`（**整段匹配**：相等或 `old + "/"` 前缀，`/obj/geo1` 不得误命中 `/obj/geo10`）→ `save(expect_rev)` 原子写，`ConfigConflictError` 重读重试（有限次，重试必须重新 load——盘上已被他人改过）。
-- **写盘成功后通知面板刷新 `_config_rev`**：tracker 写盘推进盘上 rev，面板不重读基线的话下次 flush 撞 `ConfigConflictError` 弹窗（用户面前凭空弹冲突=体验灾难）。
+- **写盘成功后通知面板刷新 `_config_rev`**：tracker 写盘推进盘上 rev，面板不重读基线的话下次 flush 撞 `ConfigConflictError` 弹窗（界面上凭空弹冲突=体验灾难）。
 - **面板观察者 `_on_paths_changed` 只做展示层**：命中槽 `parmPath` 程序化 setText **必须 `blockSignals`**——否则程序化 setText 触发 textChanged → `_mark_dirty` → 防抖全量写盘（内容与 tracker 刚写相同，冗余且在装载期会与基线错配）。装载期（`_dirty_loading > 0`）setText 照常执行（槽文本对齐盘上新值，信号被屏蔽零写盘）。
 - **面板编辑挂起的 600ms 窗口内发生改名**：tracker surgical 写盘（只动 node_path）+ 面板槽文本同步 + rev 刷新——面板 flush 全量写时槽文本已含新路径，无冲突无丢失。多机器真并发（A 机改名 B 机编辑）仍走既有 rev 三选弹窗，属既定行为。
 - **观察者协议**：`{"kind": "renamed", "changes": ((old,new),), "configs": (受影响配置名), "revs": {配置名: rev 或 None}}`（只有 renamed 一种——删除不订阅）。多面板共存各自注册，destroyed 摘除（pane 收不到 closeEvent，观察者摘除挂 destroyed，与 stdout/日志/引擎取消同一兜底模式）。
@@ -91,13 +91,13 @@ BUTTON_CLICK 任务的 `params.node_path` 存工程外部 JSON，节点改名后
 - **登记表 `_REGISTERED`（路径 → (壳函数, 注册时 sessionId)）NameError 守卫活过 reload**（项目惯例）。**向 hou 注册的回调是"桥接壳"**：壳体只 `from houtools.automation import path_tracker as _current; _current._impl(...)`——reload 重跑模块体后旧壳依旧按属性转发到最新实现，功能恒新；reconcile 对账时统一摘旧壳挂当前壳（removeEventCallback 需要注册时的同一对象，登记表存引用）。
 - **reconcile 是唯一对账点**（bootstrap/AfterLoad/AfterMerge/面板装载/flush 成功/`_save_data` 成功后调用）：期望集=**全部**配置文件（不只面板当前配置）的 BUTTON_CLICK node_path；清理=**按「节点存活」判定而非「路径是否在期望集」**（`hou.node(key)` None → 死条目直接清——配置仍引用死路径时 `key in want` 挡不住死条目，e2e 抓过；活节点不在期望集且非祖先条目 → 摘除）；新增=注册节点+祖先链。
 - **sid 校验盲重绑防漏挂**：登记条目带注册时的 sessionId——`_register_path` 发现 sid 与当前节点不一致（**删除+同名重建**，旧回调已随旧节点消亡而登记仍在）或壳换代 → 摘旧（容错）挂新；sid 一致且壳相同 = 同一节点回调必然在岗，零操作。**无删除事件后这是「重建节点恢复跟随」的唯一通道**（触发点=各 reconcile）。
-- **控制台零 tracker 提示，反馈走左下角 toast（2026-11 用户拍板）**：改名命中=info「任务路径已跟随改名：旧 → 新」（未命中任务的改名零反馈）**、启动零提示**；`_toast` 带 `isUIAvailable` 闸门仅 GUI 会话发（无头静默——notify 的无头降级 logger 也进控制台，不能裸调，否则 smoke/e2e 输出重新出现 tracker 行）；通知失败静默吞（显式用户指令覆盖「异常至少 log.warning」反模式——toast 渲染失败无后果）；失败路径（订阅/注册/落盘失败等）保留 logger.warning（罕见且是真实故障）。
+- **控制台零 tracker 提示，反馈走左下角 toast（约定）**：改名命中=info「任务路径已跟随改名：旧 → 新」（未命中任务的改名零反馈）**、启动零提示**；`_toast` 带 `isUIAvailable` 闸门仅 GUI 会话发（无头静默——notify 的无头降级 logger 也进控制台，不能裸调，否则 smoke/e2e 输出重新出现 tracker 行）；通知失败静默吞（显式约定覆盖「异常至少 log.warning」反模式——toast 渲染失败无后果）；失败路径（订阅/注册/落盘失败等）保留 logger.warning（罕见且是真实故障）。
 - `_handle_rename`/纯函数**无 hou 依赖**，smoke 用 FakeNode 直喂整链（并断言 `_handle_delete` 不存在防回归）；`reconcile`/注册无头 `import hou` ImportError 直返（smoke 实例化窗口安全）。
 - **`compute_old_path` 的 `rpartition` 头段坑**：`"/geo2".rpartition("/")` 头段是**空串**不是 `"/"`——根直挂节点旧路径拼回要按空串分支（smoke 抓过）。以 `/` 开头校验放最前。
 
-### 丢失视觉态（2026-11 用户拍板：断链不自动修，只做可视化）
+### 丢失视觉态（约定：断链不自动修，只做可视化）
 
-- 用户场景：改名跟随让 JSON 实时领先于场景，「不保存」关闭后 hip 回滚旧名、JSON 留在新名 → 重开断裂（盘上节点还是旧名）。用户拍板**「断掉就断掉，不自动修」**——丢失态只做可视化（本节）。
+- 典型场景：改名跟随让 JSON 实时领先于场景，「不保存」关闭后 hip 回滚旧名、JSON 留在新名 → 重开断裂（盘上节点还是旧名）。约定**「断掉就断掉，不自动修」**——丢失态只做可视化（本节）。
 - 视觉态：丢失槽 = **红边框**（styles.py `QWidget#taskSlot[missing="true"]`，ERROR token；规则必须放在 selected/dragging **之后**——同特异性级联后者胜，红边框才压得住选中橙边，背景仍随选中）+ 「启用」勾选框换成红色**「丢失」二字**（`QLabel#slotMissing`）。
 - **勾选框隐藏不销毁**：`_collect_data` 照常读取（findChild 不受可见性影响），用户的启用勾选不丢；路径恢复（重新创建/改回有效路径）自动换回勾选框。
 - 机制：`_set_slot_missing`（幂等：状态未变零操作；unpolish/polish 与 selected 同款动态属性机制）+ `_refresh_missing_states`（逐槽 `hou.node` O(任务数) 解析，无扫描；无头静默跳过）。
@@ -108,11 +108,11 @@ BUTTON_CLICK 任务的 `params.node_path` 存工程外部 JSON，节点改名后
 ### 已知边界（如实声明）
 
 - 引擎持 Start 时内存快照（既定设计）：运行中改名只影响 JSON/面板，不影响本次 run。
-- 打开时**已**断的路径（上个会话遗留）没有节点可注册——非本次改名造成，执行时按既有「节点不存在」暴露；丢失状态可视化属二期。
+- 打开时**已**断的路径（上个会话遗留）没有节点可注册——非本次改名造成，执行时按既有「节点不存在」暴露；丢失态由面板交互间隙评估现形（见上节）。
 - **删除零即时反馈**（不订阅删除的既定语义）：删除被引用节点后面板红边框要等交互间隙评估（切回面板/编辑落盘/重开工程）才现形；节点删除+同名重建后，跟随要等下次 reconcile（面板交互点）恢复。
 - GUI 会话待验证（hython 无 undo 栈 API 探不了）：交互式改名（网络编辑器回车提交）的事件时序、undo 改名的事件流（预期 NameChanged 对称触发）。
 
-## 跨应用执行（EXTERNAL_RUN，2026-11 用户逐轮拍板）
+## 跨应用执行（EXTERNAL_RUN）
 
 用另一个**指定版本**的 Houdini 打开指定 .hip 工程、执行该工程自己的
 Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A → B → C → D
@@ -126,9 +126,7 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
    失效），``_hip_never_saved`` 能力探测链同样一行不动。子实例复用同一个
    ``ExecutionEngine``，该行为天然照常执行。
 2. **收尾阶段绝不新增任何 ``hipFile.save()``**：「不保存」针对的是**全部
-   任务执行完成后**的收尾动作，不是禁止任务项内部的保存命令。用户原话：
-   「这些动作实际上应该在用户设置自动化配置文件的时候就应该完成了，
-   自动化开始执行的时候就不应该再保存」。收尾只有
+   任务执行完成后**的收尾动作，不是禁止任务项内部的保存命令。配置文件里的保存动作应在配置阶段完成，执行期间不再保存。收尾只有
    ``写 result.json → hou.exit(0, suppress_save_prompt=True)``。
 3. ``suppress_save_prompt=True`` 只抑制**退出时**的「是否保存」模态框，
    不拦截任务项内已发生的保存。少了它，任一按钮回调改过场景就会弹框、
@@ -138,26 +136,26 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
 
 | 字段 | 控件 | 数据源 | 存进 JSON |
 |---|---|---|---|
-| 工程路径 | QLineEdit + 22×22 文件夹图标按钮（复用 Flipbook `_folder_icon_cached()`） | **只用系统原生 `QFileDialog.getOpenFileName`**：旧实现先开 Houdini chooser、用户点关闭后又弹一次系统对话框（双重弹窗 bug，2026-11 反馈已修）；返回路径 normpath | ``hip_path``（绝对路径） |
+| 工程路径 | QLineEdit + 22×22 文件夹图标按钮（复用 Flipbook `_folder_icon_cached()`） | **只用系统原生 `QFileDialog.getOpenFileName`**：旧实现先开 Houdini chooser、关闭选择器后又弹一次系统对话框（双重弹窗 bug，2026-11 反馈已修）；返回路径 normpath | ``hip_path``（绝对路径） |
 | Houdini 版本 | 只读下拉，**完全由配置文件驱动** | ``external_run.discover_apps()`` 读 ``{SETTINGS_DIR}/Automation_Config.json`` 的 ``apps`` 键（与 ``dw_exe_path`` 同文件，经 ``app_settings`` 的 JsonStore）；itemText=显示名、itemData=``app_id`` | ``app_id``（**不存路径**） |
 | 配置文件 | 只读下拉，工程路径**值稳定时**刷新（见下节「字段级红框与检测时机」） | ``AutomationDataManager.list_configs_for_hip(hip_path)`` 扫外部工程 ``<dirname(hip)>/HouTools_cfg/Automation_json/*.json``；默认选中该工程按机器的「上次使用配置」标记，回落第一项 | ``config_name``（无后缀 basename） |
 
 三个字段（以及「打开DW」任务的软件路径）都有存在性检测与红框提示，
 机制与检测时机见下节「字段级红框与检测时机」。
 
-- **两行布局的高度规则（2026-12 用户截图修复）**：行距 4px，三个控件
+- **两行布局的高度规则（实测修复）**：行距 4px，三个控件
   高度不钉、由样式表统一（``qss.py`` 输入类 ``min-height: 28px`` + 内边距
   ``4px`` + 边框 ``1px`` = 38px）。旧设计的「行距 0 + 控件
-  ``setFixedHeight(22)``」（2026-11 按用户「空白太多」反馈定的紧凑两行）在
+  ``setFixedHeight(22)``」（按「空白太多」实测反馈定的紧凑两行）在
   品牌统一提交给输入类加 ``min-height`` 之后就失效了：样式表的 ``min-height``
   是**控件级最小尺寸**，把最小高度抬回 38，而 ``setFixedHeight(22)`` 只把
   最大高度压到 22——布局按 38px 的尺寸提示排行高、摆放时却把控件压到最大
   值 22 并在行内垂直居中（下沉 8px）、最后控件又被自己的最小高度撑回 38：
   两行整体下移，第二行底部被页边界裁掉 8px；叠加行距 0，上下两行的红框
-  贴成一条线（用户反馈「边框重叠、下面没显示完」）。**规则：不要对输入类
+  贴成一条线（实测反馈「边框重叠、下面没显示完」）。**规则：不要对输入类
   / 按钮控件 ``setFixedHeight`` / ``setFixedSize`` 钉小于样式表最小高度的
   值**；要紧凑就给该控件写专门的 QSS（``min-height: 0`` + 更小内边距），
-  别在 Python 侧压高度。**槽高随类型（2026-12 用户拍板「任务项不应统一
+  别在 Python 侧压高度。**槽高随类型（2026-12 约定「任务项不应统一
   过宽」）**：参数容器是 ``_PageSizedStacked``（``QStackedWidget`` 子类），
   ``sizeHint`` / ``minimumSizeHint`` 只认**当前页**并在切页时主动
   ``updateGeometry``——单行类型（按钮点击 / Webhook / 打开DW）槽高 50，
@@ -196,12 +194,12 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   ``smoke_test`` 的 count 断言。未知类型占位槽
   追加 combo 项 + ``stacked.addWidget`` 后索引自动对齐（现为 5）。
 
-### 字段级红框与检测时机（2026-12 用户拍板）
+### 字段级红框与检测时机（约定）
 
 路径类字段的**存在性检测 + 红框**覆盖两处界面：Automation 面板（跨应用
 执行的三个字段 + 「打开DW」的软件路径，2026-12 同日追加）与
 `HouTools Settings → Automation` 页（打开DW 软件路径输入框 + 跨应用执行
-版本表格的 exe 单元格，2026-12 用户要求）。红框画在出问题的那个控件上
+版本表格的 exe 单元格，2026-12 约定）。红框画在出问题的那个控件上
 （ERROR token），三处共用同一组实现件（见下「共享红框件」）。与槽级
 「丢失」互不占用——槽级红框 + 丢失标签仍只表示按钮点击任务的节点断链。
 
@@ -220,7 +218,7 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   的文本，不展开 ``$HIP`` 等变量——引擎也不展开）。空值不标红（待填不是
   错误）；只提示、**不拦截 Start**（引擎对该任务报错并继续队列的既有
   行为不变）。
-- **检测时机**（用户明确「不希望频繁检测」：不逐键、不定时、不监听文件、
+- **检测时机**（明确「不希望频繁检测」：不逐键、不定时、不监听文件、
   不在悬停/绘制时检测）。面板侧唯一入口是
   ``AutomationWindow._settle_external_slot``：
 
@@ -259,11 +257,11 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   ``qss.py`` 里窗口级的 ``:hover`` / ``:focus`` 规则——聚焦蓝环、悬停描边
   都压不住红框（smoke 离屏渲染取边框像素固化）。边框 2px + padding
   ``3px 7px`` 与聚焦态几何一致，红框出现/消失时框内文字不位移。
-- **网络路径（用户拍板暂不处理）**：检测在主线程同步做。本地盘微秒级；
+- **网络路径（约定暂不处理）**：检测在主线程同步做。本地盘微秒级；
   exe 或工程指向连不上的网络位置（掉线的共享盘）时 Windows 要等系统
   超时，期间界面卡住。现有代码在同批路径上本就同步访问磁盘（装载时
   枚举配置），不是新增的一类风险。要保护就得放后台线程（回调返回时槽
-  可能已删、热重载、红框晚一拍），用户认为麻烦，先不做。
+  可能已删、热重载、红框晚一拍），实测认为麻烦，先不做。
 - **待实机验证**：Houdini 面板里「点空白让输入框失焦」是否触发
   ``editingFinished``——面板 ``mousePressEvent`` 已是点空白清焦，但这条
   路径没在 GUI 会话实测过。不触发的话退路是在点空白处理里补一句
@@ -315,7 +313,7 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   把 ``border: 2px solid transparent`` 写进自己的 ID 规则，保证红框出现/
   消失不跳版。
 
-#### 「打开DW」的软件路径检测（面板，2026-12 用户追加）
+#### 「打开DW」的软件路径检测（面板，2026-12 补充）
 
 「打开DW」槽里没有可编辑的路径——软件路径是应用级配置
 （``AutomationDataManager.load_dw_exe_path()``，空值回退出厂默认
@@ -324,7 +322,7 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
 文字仍是「启动 Deadline Worker」），悬停给出缺失路径与修复入口（
 「HouTools Settings → Automation」页 + 配置文件路径）：
 
-- **时机**（没有「用户改了值」这个触发，比跨应用字段少两类）：用户切到
+- **时机**（没有「值被改动」这个触发，比跨应用字段少两类）：用户切到
   本类型（``_on_type_changed`` → ``_on_dw_settled``，立即；装载期
   ``_dirty_loading`` 不走，由装载后的强制评估覆盖）/ 装载后 / showEvent /
   设置窗口保存 Automation 页后（``refresh_path_states``，强制）。类型
@@ -342,7 +340,7 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   由 ``_refresh_missing_states`` 逐槽分发（``_slot_type_index`` == 3）；路径
   每轮只读一次，各打开DW 槽共用。无头（smoke）可评估、不依赖 hou。
 
-#### 设置窗口 Automation 页的路径检测（2026-12 用户要求）
+#### 设置窗口 Automation 页的路径检测（约定）
 
 设置页与面板同一套时机规则——不逐键、不定时、不监听文件、不悬停检测：
 
@@ -361,7 +359,7 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   时跳过。结构性错误——id / exe 只填一半、id 重复——**红框标在出错的
   格子上**（重复只标后出现的行，与 ``_apps_from_table`` 的报错口径一致），
   且**照旧阻止保存**。
-- **存在性错误只提示、不阻止保存**（用户可能在软件还没装好的机器上先把
+- **存在性错误只提示、不阻止保存**（可能在软件还没装好的机器上先把
   版本表填好）：保存成功后提示「Automation 页已保存（面板上的红框已
   刷新；版本下拉的选项列表重开面板后生效）；N 处路径不存在，已标红
   （不影响保存）」，N 取 ``automation_error_count()``（结构性错误在更早
@@ -389,7 +387,7 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   要中途改返回值必须 ``with patch.object(...) as mock:`` 用 ``as`` 拿到的
   mock 改；顺带断言 ``Cls.m is mock`` 确认调用路径确实落在替身上。
 
-### 应用级配置（Automation_Config.json，2026-11-25 用户拍板 A+B）
+### 应用级配置（Automation_Config.json，2026-11-25 约定 A+B）
 
 **单一文件 + 单一写入通道 + 单一可视化入口**。原来 DW 软件路径放
 ``Automation_Config.json``、版本列表放 ``Automation_apps.json``，两者
@@ -441,7 +439,7 @@ tmp/``os.replace`` 原子写，与 hotkeys / hdrlight / recipelib 对齐。
 - ``discover_apps()`` **不做 isfile 过滤**：写进配置的条目就该在下拉里
   看得见；路径写错由 ``resolve_exe()`` 明确报错。
   ``set_apps()`` 跳过非对象 / 缺 id 或 exe / 重复 id 的条目，同样
-  **不校验 exe 存在**（用户可能先写好还没装的版本）。
+  **不校验 exe 存在**（可能先写好还没装的版本）。
 - 旧包清单 env ``HOUTOOLS_H21_EXE`` / ``HOUTOOLS_H22_EXE`` 只作兼容
   fallback，三份 HouTools.json 模板已移除这两个变量。
 - 任务 JSON 只存 ``app_id``，换小版本不动任何已存配置；下拉里已删掉的
@@ -450,7 +448,7 @@ tmp/``os.replace`` 原子写，与 hotkeys / hdrlight / recipelib 对齐。
 ### 设置窗口可视化编辑（2026-11-25，A+B 合并后）
 
 设置窗口布局照 ``recipelib/browser.py::_SettingsDialog`` 改成
-**左分类列表 + 右内容页**（2026-11-25 用户指定）：``_PAGES`` 三类
+**左分类列表 + 右内容页**（约定）：``_PAGES`` 三类
 「配置目录 / 快捷键 / Automation」，右侧 ``QStackedWidget`` 按同序
 放三页，底部 ``QDialogButtonBox.Close`` + 跨页共用的全局 ``_hint``。
 Automation 页同时编辑两个键：``dw_exe_path`` 一行（输入框 + 系统
@@ -493,7 +491,7 @@ smoke 有专门的「另一实例写 dw、本实例写 apps、dw 不被冲掉」
   「进程还在但卡在弹窗」这一 PID 方案覆盖不到的情形。
 - 完成只认 ``result.json``：有 = 正常完成（取成功/失败/取消计数、耗时、
   版本、子日志路径）；无 = 崩溃/被杀/许可失败/手动关窗，记失败并继续
-  C（用户拍板「崩溃不卡住」，不自动重试）。进程退出码只用于报错文案。
+  C（约定「崩溃不卡住」，不自动重试）。进程退出码只用于报错文案。
 - 子实例启动命令 ``houdini -foreground waitforui <bootstrap 绝对路径>``；
   hip 由 bootstrap 自己 ``hou.hipFile.load()`` 打开，不依赖命令行文件
   参数顺序（社区实测 Windows 上 .py 必须绝对路径、hip 顺序部分版本不稳）。
@@ -502,7 +500,7 @@ smoke 有专门的「另一实例写 dw、本实例写 apps、dw 不被冲掉」
 - ``hou.exit()`` 抛 ``SystemExit`` 会被引擎 ``except BaseException`` 吞掉
   —— 退出必须挂 ``all_completed`` 之后、经 ``hdefereval.executeDeferred``
   排到主线程，不能在引擎信号回调里同步调用。
-- **控制台精简 / 日志完整（2026-11 用户二次拍板）**：
+- **控制台精简 / 日志完整（约定）**：
   - print 一律不带 ``[跨应用执行]`` 标签；每个外部任务控制台只有两行
     ——启动短摘要（版本 + hip 文件名 + 配置名）、完成短摘要（统计 +
     耗时 + 日志文件名）。等待进度**不进控制台**。
@@ -511,10 +509,10 @@ smoke 有专门的「另一实例写 dw、本实例写 apps、dw 不被冲掉」
     ``ExecutionEngine._log_detail`` **只写 A 的日志文件**（window 构造
     引擎时传 ``log_sink=self._write_log``，持锁跨线程安全，不 print）；
     子实例日志文件开头另写一行完整运行信息。**缩减的是控制台噪音，
-    不是日志内容** —— 用户明确「日志中不能缩减」。
+    不是日志内容** —— 明确「日志中不能缩减」。
   - ``result.json`` 仍保留 ``log_path`` 完整绝对路径，控制台只显示
     ``os.path.basename``。
-  - 子日志名 = ``主程序配置名_日期_哈希.log``（用户指定，例如
+  - 子日志名 = ``主程序配置名_日期_哈希.log``（约定，例如
     ``WS-TEST_20261125_31a3f5.log``），由 A 侧
     ``external_run.log_basename(host_config, run_id)`` 算好写进 ticket，
     子实例照用；配置名经 ``_safe_log_name`` 净化。完整 run_id 仍在
@@ -525,7 +523,7 @@ smoke 有专门的「另一实例写 dw、本实例写 apps、dw 不被冲掉」
 
 ### GUI 实测（P0，2026-11-25 真机实证通过）
 
-用户已用真实 H21/H22 队列跑通 A→B→C→D：A 控制台打印出子日志文件名
+已用真实 H21/H22 队列跑通 A→B→C→D：A 控制台打印出子日志文件名
 （说明读到 ``result.json`` 回执），并按队列继续启动了后续工程。下列
 三项同时得到验证 —— 不再是未决风险，后续改动按此清单回归即可：
 
@@ -537,5 +535,5 @@ smoke 有专门的「另一实例写 dw、本实例写 apps、dw 不被冲掉」
 3. 子实例里不建面板直接跑 ``ExecutionEngine`` 时
    ``hdefereval.executeDeferred(...)`` → ``hou.exit()`` 是否真的退出进程
    （不退出会让 A 永远等）—— **已实证退出，A 被唤醒并继续队列**。
-   后续若改启动/退出链路，按 AGENTS.md:111 先用 hython + 隔离
+   后续若改启动/退出链路，先用 hython + 隔离
    HOUDINI_USER_PREF_DIR 探针回归，再开 GUI 会话验证。

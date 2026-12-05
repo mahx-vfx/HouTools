@@ -4,10 +4,10 @@
 这是**独立于 Houdini 主程序工具链**的第二套工具集，不复用
 `houtools.tools.*`（那些依赖 .hip 场景、节点树、`hou.ui.paneTab*`）。
 
-## 定位与边界（2026-11 用户拍板）
+## 定位与边界
 
 - 需求是「新增一个专门针对 MPlay 的工具集」，**不是把整个 HouTools 搬进
-  MPlay**。菜单是独立顶层 `HouTools`（2026-11 用户指定，旧名
+  MPlay**。菜单是独立顶层 `HouTools`（2026-11 约定，旧名
   `MPlay Tools` 已弃用；id 仍为 `houtools_mplay_tools_menu`），
   `insertBefore>windows_menu`——官方 `MainMenuMPlay.xml` 只有
   `file_menu / view_menu / render_menu / anim_menu / image_menu /
@@ -95,11 +95,8 @@
 - 模式串没有官方格式承诺，解析器同时认 `$F4` / `$F` / `####` /
   `@@@@` / `%04d` / `*` / `?` / 具体帧号 / 无编号单帧；`N:` 前缀与头部行自动跳过，
   最终以**扫盘得到的真实帧文件**为唯一事实来源，padding 仅作展示。
-- `$HIP` / `$HIPNAME`：本机 `hython` 实测两者都在 `os.environ` 里
-  （`HIPNAME=untitled`），Houdini 启动的 MPlay 会继承；独立启动没有。
-  解析链 `HOUTOOLS_MPLAY_HIP` 覆盖 → `$HIP` → env `HIP` →
-  `hou.hipFile.path()` 目录；名字链同理，且剥掉 `.hip/.hiplc/.hipnc`
-  并过滤文件名非法字符。两者缺一即报可操作的错误，**不猜输出位置**。
+- **`$HIP` / `$HIPNAME` 必须读 MPlay 自己的 hscript 变量表** `hou.hscript("echo $HIP")`：`os.environ['HIP']` 只是 MPlay 启动时继承的旧快照（未保存工程常指向 HOME），`hou.text` 在 MPlay 可能不存在。`hip_sources()` 来源顺序 = `HOUTOOLS_MPLAY_HIP` 显式覆盖 → hscript `$HIP` → `hou.getenv` → HOM `expandString` → 已保存 `$HIPFILE` 的目录（跳过 untitled）→ OS env `HIP`；优先非 HOME 的真实工程目录，全是 HOME 也返回可写目录（不硬报错）。`hip_name_sources()` 同法读 `$HIPNAME`，剥掉 `.hip/.hiplc/.hipnc` 并过滤非法字符，优先跳过 `untitled`。`HOUTOOLS_MPLAY_DEBUG_PATH=1` 打印各来源实际值，用于定位变量表。两者缺一即报可操作错误，**不猜输出位置**。
+- **内存序列落盘（`dump_current_sequence`）**：`seqls -f` 对拍屏/ip 渲染只返回名字（`Flipbook Images`），必须走 `imgsave -g auto -p C -f start end ...\$F.jpg` 临时落盘并在 `finally` 清理。`-p C` 只写颜色平面、`-g auto` 做显示空间转换（裸 `imgsave` 会白底 + 粗黑网格，与 MPlay 所见不符）；格式优先 8-bit jpg，png 回退；参数不被接受自动降级到裸 `-a/-f`，最多 4 种组合，任一组合写出帧即采用；`-f` 只写 MPlay 时间线范围，失败回退 `-a` 后仍按请求范围裁剪。临时路径含空格时 pattern 用引号包成单参数（hscript 按空白分词）。
 - 帧率取 `hou.fps()`，异常/越界落 24。
 
 ## 转码（export.py）
@@ -134,8 +131,7 @@
 - 输出路径 `$HIP/Flipbook/YYYY-MM-DD/$HIPNAME.vNNN.mp4`：只扫目标
   日期目录里同名 `.vNNN.mp4`，取最大 +1，`v001→v002`、`v009→v010`
   自然进位，绝不覆盖已有成片；目录由 `run_export` 创建。
-- 完成后 `explorer /select,<file>` 打开并选中成片，失败退
-  `os.startfile(目录)`；macOS `open -R`、Linux `xdg-open 目录`。
+- 完成后打开成片**所在目录**：`os.startfile(dirname)`（ShellExecute，结果确定）；**不用 `explorer /select,<file>`**——它不按 argv 解析、在 MPlay 拉起的子进程里常打开默认位置且不报错。失败退 `subprocess.Popen(["explorer", dirname])`；macOS `open -R`、Linux `xdg-open` 目录。
 - **v1 同步执行**：MPlay 的 `hou.ui` / `hdefereval` 没有官方线程承诺，
   后台线程回调 Qt 对话框有崩溃风险；所有 hou 调用留在菜单点击主线程，
   纯数据交给 export，转码期间 MPlay 短暂无响应。需要进度/取消时再引入
@@ -147,7 +143,7 @@
   也没有可用的 ``hou.ui``**。旧版 ``report()`` 的降级链仍会调
   ``houtools.dev.status`` → ``ui.notify._main_window()`` →
   ``hou.qt.mainWindow()`` → AttributeError；notify 自己 catch 了不崩，
-  但**每条状态都往日志刷一整段 traceback**（用户实机日志三条 WARNING）。
+  但**每条状态都往日志刷一整段 traceback**（实机日志三条 WARNING）。
 - 现按 ``_has_hou_qt()`` **分流**：有 ``hou.qt``（Houdini 主程序）才走
   项目统一 toast；没有（MPlay）绝不碰 toast，走
   ``hou.ui``（若有）→ 错误用 hscript ``message`` 弹可见框。
@@ -155,7 +151,7 @@
 - **控制台契约**：普通 ``report(msg)``（info）**完全静默**；
   ``report(msg, error=True)`` 一条 ``logger.error`` + 可见框；
   ``output_path(path)`` 在成功最后输出一行**纯路径**。
-  2026-11-28 用户拍板收紧：**成功流程控制台只输出这一行纯路径**——原
+  2026-11-28 约定收紧：**成功流程控制台只输出这一行纯路径**——原
   「[MPlay 输出帧范围] 请求/实际帧号」诊断行已删（``format_sequence_range``
   随之移除），普通中间状态全静默；``export.run_export`` 不打印完整
   ffmpeg 命令。``HOUTOOLS_MPLAY_DEBUG_PATH=1`` 的 HIP 来源诊断仍是
@@ -169,137 +165,16 @@
   另按 H21 实机形态完整 exec 菜单脚本，日志只剩 4 行 INFO，零
   ``ui.notify`` / ``AttributeError`` / ``toast 创建失败``。
 
-## 实机验收（H21 21.0.512，2026-11-25）
+## 实机验收与环境事实
 
-- 用户实机日志确认：`HOUDIN~1.512` = Houdini 21.0.512（Python 3.11），
-  ``python3.11libs`` 入口壳把 ``__path__`` 扩展到 python3.13libs 后整套
-  代码正常跑；菜单自举挂 sys.path 生效（H21 的 packages 副本**没有**
-  加 PYTHONPATH，功能照样正常）；``imgsave -a ...\$\F.png`` 转义写法
-  实机有效、50 帧全部落盘；hffmpeg 编码器探测选中 ``libopenh264``；
-  concat + ``-r`` + libopenh264 成功产出 mp4。
-- 该次 ``$HIP=C:/Users/<user>`` / ``$HIPNAME=untitled`` —— **工程未保存时
-  Houdini 把 $HIP 指到 HOME**，于是成片落到
-  ``C:/Users/<user>/Flipbook/2026-11-25/untitled.vNNN.mp4``。这是 Houdini
-  自身语义、不是路径规则 bug；用户指定的规则不改，工具在
-  ``hipname == untitled`` 或 ``$HIP == HOME`` 时加一条可见提示，
-  说明成片会输出到该目录（避免「怎么跑这儿去了」）。
+- H21 21.0.512 实机：`python3.11libs` 入口壳把 `__path__` 扩展到 `python3.13libs` 后整套代码正常；菜单 scriptCode 用 `hou.findFiles("MainMenuMPlay.xml")` 自举挂 `sys.path` 生效（H21 的 packages 副本没有加 `PYTHONPATH` 仍可运行）；`imgsave -a ...\$\F.png` 转义写法有效；hffmpeg 编码器探测选中 `libopenh264`，concat + `-r` 成功产出 mp4。
+- 工程未保存时 Houdini 把 `$HIP` 指到 HOME，成片落到 `HOME/Flipbook/YYYY-MM-DD/untitled.vNNN.mp4`；这是 Houdini 自身语义，不是路径 bug。工具在 `hipname == untitled` 或 `$HIP == HOME` 时给可见提示。
+- 自动范围探测（自定义 range 字段 / `rangeSlider.subRange` / 可见时间线四帧号框 / `$RFSTART/$RFEND` / `frange` / `hou.playbar`）在真实 MPlay 均无法可靠取得用户内层范围，已弃用；诊断函数保留供排查。当前入口是手动范围弹窗（见下节）。
 
-## 四项实机反馈修复（2026-11-25 晚）
-
-用户回传截图：MPlay 里是蓝灰背景 + 浅灰细网格 + 白色物体，导出的 mp4
-却是**纯白背景 + 粗黑网格 + 白色物体轮廓**，与所见不符；同时要求控制台
-精简、按用户设定范围导出、路径落到真实工程。
-
-1. **控制台**：实际编码帧诊断按「控制台契约」；成功最后追加纯成片路径。
-2. **范围（首次 RF 尝试，后经实机否定）**：曾优先读 MPlay hscript
-   ``echo $RFSTART`` / ``echo $RFEND``，``frange`` 仅在变量不可解析时
-   兜底。该优先级在 mock 中通过，但实机仍不一致，不能视为已验证事实；
-   当前实现与诊断见「手动范围弹窗与后台进度」节。
-3. **画面一致性**：``imgsave`` 显式 ``-g auto -p C``。
-   - ``-p C`` 只写颜色平面：ip flipbook 带多 plane，不指定时可能写出
-     alpha/其它平面（SideFX/odforce 论坛记载 MPlay 保存的 C/A 平面问题）。
-   - ``-g auto`` 让 Houdini 做显示空间色彩转换；SideFX 论坛明确记载
-     MPlay 导出颜色不匹配是 gamma / color space 问题。
-   - 格式优先 **8-bit jpg**（mplay_batch 的默认；原先选的无损 png 可能是
-     16-bit/线性，转 yuv420p 时容易对比溢出 → 白底粗线），png 回退。
-   - 参数不被接受时自动降级到裸 ``imgsave -a/-f``，最多 4 种组合，
-     任一组合写出帧即采用。
-   - **诊断开关**：``HOUTOOLS_MPLAY_KEEP_FIRST_FRAME=1`` 时把 imgsave
-     导出的首帧复制到成片目录 ``_mplay_source_first.<ext>``，
-     用于区分「导出就不对」还是「ffmpeg 编码不对」。默认关闭、无残留。
-4. **路径（两轮回传后定稿）**：用户明确「工程已保存，且 MPlay 自己的
-   保存功能支持 ``$HIP``」。所以 **``$HIP`` 本身是对的**，错在我的读取
-   来源：只看了 ``os.environ['HIP']``（MPlay 启动时继承的**旧快照** =
-   HOME）和 HOM 的 ``hou.text.expandString``（MPlay 的 hou 很窄，可能没有
-   ``text`` 子模块），完全漏了 **MPlay 自己的 hscript 变量表** ——
-   ``hou.hscript('echo $HIP')``，这才是 File ▸ Save Sequence As 展开
-   ``$HIP`` 用的那张表。
-   ``hip_sources()`` 现在按优先级列全部来源：显式覆盖 →
-   **``echo $HIP``** → ``hou.getenv('HIP')`` → HOM ``expandString`` →
-   已保存 ``$HIPFILE`` 的目录（跳过 untitled）→ OS env ``HIP``；
-   ``hip_name_sources()`` 同法读 ``$HIPNAME`` 并优先跳过 ``untitled``。
-   ``resolve_hip()`` 先挑非 HOME 的真实工程目录；**全是 HOME 也返回
-   可写目录**，不再硬报错（上一版门禁让未同步变量时工具完全不可用）。
-   ``HOUTOOLS_MPLAY_DEBUG_PATH=1`` 时 ``diagnose_hip()`` 打印每个来源的
-   实际值，一次点击即可定位 MPlay 变量表。默认关闭；手动范围模式的
-   实际编码帧诊断独立于该开关，始终输出。
-
-## 三条实机反馈修复（历史记录，当前流程见「手动范围弹窗与后台进度」）
-
-本节记录自动范围探测与开始通知方案的演进；其中开始 Toast 已按用户
-后续要求删除，不能把本节的旧行为当作当前实现。
-
-1. **打开的文件夹不对**：``explorer /select,<path>`` 在 MPlay 拉起的进程
-   里常打开默认位置，而 ``Popen`` 不抛异常、无法察觉失败。改为直接对
-   ``dirname(path)`` 做 ``os.startfile()``（ShellExecute），结果确定；
-   三平台一律打开目录，不再尝试选中文件。smoke 用 mock 断言传入的
-   参数就是成片所在目录。
-2. **没按用户设定范围（二次实机修复）**：MPlay 是独立进程，
-   ``hou.playbar.playbackRange()`` / ``frameRange()`` 对应 Houdini 动画
-   播放栏，不是 MPlay 底部可见时间线；旧代码优先读它，即使方法存在
-   也会静默选错。``frange`` 也被证明可能只返回完整序列的外层范围，
-   不是时间线内层起止框。现在优先解析 MPlay hscript ``echo $RFSTART`` /
-   ``echo $RFEND``（当前播放子范围），仅在两者不可解析时回退 ``frange``，
-   始终禁止回退到动画 playbar。smoke 用 ``frange=1–50``、
-   ``RFSTART/RFEND=1/20`` 固化优先级，防止再次把完整范围当成用户设定。
-   另修「``-f`` 失败回退 ``-a`` 时静默全量」：先试完所有 ``-f`` 组合，回退 ``-a`` 后仍按
-   范围裁剪；当时帧号体系不同会截前 N 帧，后续已改为严格校验（见下节）。
-   磁盘序列与范围无交集时明确报错，不偷导全部帧。
-3. **点击没有开始通知（二次实机修复）**：``feedback.start_notice()``
-   移到 ``sequence_to_mp4.run()`` 的第一行，早于读范围、``imgsave``
-   落盘和 ffmpeg 探测；旧代码等序列准备完才提示，用户看到的是
-   「已完成才开始通知」。MPlay 无 ``hou.qt``，项目 toast 链路在
-   ``ui.notify.py::_main_window()`` 抛 AttributeError。给该函数加
-   **Qt 回退**（``QApplication.topLevelWidgets()`` 挑最大可见主窗），
-   但**只在「有 hou 但缺 hou.qt」时生效** —— 完全无 hou 的无头测试
-   仍抛错，保持 smoke 里 ``ht_notify.success(...) is None`` 的既有
-   断言（第一版没加这个限制，全量 smoke 直接挂了）。
-   ``feedback.start_notice()`` 直接调 ``notify.show`` + **``processEvents()``**，
-   不再自行预检 Qt 宿主，避免与 ``notify`` 的主窗回退不一致而静默
-   跳过；同步转码阻塞 Qt 事件循环，不强制刷一次 toast 根本画不出来。
-   失败静默跳过，不进控制台、不打断工具。
-   Qt 模拟实测：toast 可见、位于主窗左下（y=684 / 主窗高 700）。
-
-## 可见四字段与实际帧诊断（自动探测版本的历史记录）
-
-前两版分别试过动画 ``hou.playbar`` 与 ``frange``，随后 RF 优先版在 mock
-中通过、实机仍报「没按范围」。以下顺序是自动探测版本的实现记录，后来已
-被手动范围弹窗取代；诊断函数保留供接手人排查：
-
-1. 以 ``frange`` 解析出的外层范围作全局锚点，枚举当前 QApplication 的
-   可见数字控件，按窗口与 y 坐标分行、x 排序，只接受同一行严格四个字段：
-   **全局起 / 播放起 / 播放止 / 全局止**。首尾必须等于外层范围，中间两框
-   有序且位于边界内，四个 x 严格递增；全应用必须唯一命中。滑块、标签、
-   隐藏控件与其它窗口的数字框不参与；不能拿「四个框彼此靠近」当条件，
-   外层起止框本来就可能分居时间线两端。
-2. 四字段不能唯一确认时，回退可解析的 ``$RFSTART/$RFEND``。
-3. 再回退 ``frange``。三者都不可解析时明确报错停止，**绝不把 None 当全帧**。
-4. 始终禁止读取 Houdini 动画 ``hou.playbar``。MPlay 二进制资源里存在
-   ``SI_PlaybackMPlay.ui`` / ``MPLAY_WithPlaybar``，支持自定义 Qt 时间线
-   与 HOM 动画播放栏不是同一状态源；Qt 字段识别是能力探测，不承诺所有
-   MPlay 版本都能命中。
-
-自动探测版本每次点击曾同步输出两类诊断（``flush=True``，先于阻塞转码）：
-
-- ``[MPlay 范围读取]``：RFSTART/RFEND 原始值、frange 原始输出、可见四字段
-  候选、识别到的 Qt 数字控件类名计数、最终采用来源与请求范围。
-- ``[MPlay 输出帧范围]``：请求范围、**实际交给 ffmpeg 的帧号首尾/数量/
-  帧号列表**、缺帧标记，以及磁盘过滤或 ``imgsave -f`` / ``imgsave -a``
-  后裁剪的来源。长列表只显示前 10 + 后 10，数量与首尾始终完整。
-
-成功最后仍追加一行纯成片路径。自动探测版本的验收不能再只看 mock；
-当前手动模式只保留第二类实际编码帧诊断，不再调用范围探针。
-
-内存序列无论 ``imgsave -f`` 是否被接受，落盘后都重新校验：能按帧号裁剪
-就裁剪；``-f`` 只写请求长度但采用偏移帧号时按明确帧数接受；``-a`` 回退
-且同体系时可按请求起点偏移裁剪。请求跨度完全不对应落盘帧时明确失败，
-**不再截前 N 帧猜位置**。smoke 固化「-f 被接受但写全序列仍裁剪」「偏移
-帧号且长度吻合可接受」「完全无法对应必须失败」三种边界。
-
-## 手动范围弹窗与后台进度（2026-11-28 定稿）
+## 手动范围弹窗与后台进度
 
 自动范围探测已放弃：实机日志始终是 `RFSTART/RFEND=1/240`、`frange=1–50`，
-而用户截图内层范围为 `1–10`。`SI_PlaybackMPlay.ui` 的 `rangeStartField` /
+而实机截图内层范围为 `1–10`。`SI_PlaybackMPlay.ui` 的 `rangeStartField` /
 `rangeEndField` / `subRange` 绑定与 `libSI.dll` 的 `SI_Playback::getRangeStart` /
 `getRangeEnd` 只说明状态存在 C++ 内部，Python 可达的 Qt 树和 HOM 均拿不到；
 `hou.playbar` 是 Houdini 动画播放栏，也不能作为 MPlay 来源。
@@ -309,7 +184,7 @@
 1. 点击弹**全中文**品牌设置面板：起始/结束、分辨率、编码器。范围默认由
    `session.global_frame_range()` 提供（**优先 `frange`**，缺失回退
    `$FSTART/$FEND`）；分辨率默认显示**当前导出内容的真实数值**（2026-11-28
-   用户指定「不要写『原始』，原始背后的数值是多少就写多少」）：磁盘序列读
+   约定「不要写『原始』，原始背后的数值是多少就写多少」）：磁盘序列读
    首帧 QImage；读不出（EXR 等 QImage 不认的格式）或内存序列（拍屏/ip，
    `seqls -f` 拿不到路径）时用**单帧 imgsave 临时落盘探测**（`dump_current_
    sequence(frame_range=(首帧, 首帧))`，png 优先——探测只读尺寸与画质无关；
@@ -318,11 +193,11 @@
    回填实际尺寸；编码器文案固定 `H.264`，其前 `info.svg` 图标
    悬停/点击显示实际 FFmpeg 路径。数值框统一 `QAbstractSpinBox.NoButtons`，
    不显示上下箭头；点击面板空白区域清除当前输入框焦点；取消不建临时
-   文件、不调 ffmpeg。**打开无焦点（2026-11-28 用户指定「面板打开不要
-   有任何焦点，由用户自己去点击」）**：QDialog 显示/首次激活会把首控件
+   文件、不调 ffmpeg。**打开无焦点（2026-11-28 约定「面板打开不要
+   有任何焦点，由使用者自行点击」）**：QDialog 显示/首次激活会把首控件
    焦点分给「首个 Tab 序可聚焦子控件」，`_SettingsDialog.__init__` 放进
    一个 1x1 不可见占位首控件（objectName `htFocusPlaceholder`，不进布局），
-   自动焦点落在它上面、任何用户可见控件零焦点；曾试过 showEvent+
+   自动焦点落在它上面、任何可见控件零焦点；曾试过 showEvent+
    singleShot(0) 清焦——焦点分配实际发生在 show 之后的首轮激活期且
    前序对话框延迟销毁的激活转移会在 timer 之后重新分配（离屏实测），
    单发清焦不成立；占位方案让「激活恢复的也是占位」，零竞态。用户点击
@@ -344,7 +219,7 @@
    用户取消不弹错误。准备阶段取消在 `current_sequence` 返回后立即收尾。
 5. 成功后关闭进度、打开成片所在目录，最后 `feedback.output_path()` 打印
    纯路径；临时内存序列在成功/失败/取消收尾均 cleanup。
-6. **开始通知已删除**：弹窗与进度条已让用户全程感知，不再发 toast。
+6. **开始通知已删除**：弹窗与进度条已全程可感知，不再发 toast。
 
 线程生命周期：`_LIVE_WORKERS` 与 `_LIVE_CONTROLLERS` 都用
 `try/except NameError` 守卫活过 Reload；`_ExportController(QObject)` 在
@@ -352,7 +227,7 @@
 worker `finished` 后摘除两表并 `deleteLater`。
 诊断函数保留供排查，但不再是导出入口。
 
-## QLabel already deleted 接手调查（2026-11-28，实机 traceback 已定位）
+## QLabel already deleted 调查与修复
 
 交接事项最终由**实机异常落盘**闭环：用户在真实 MPlay 复现后，
 `mplay_exceptions.log` 给出完整栈——
@@ -382,7 +257,7 @@ RuntimeError: Internal C++ object (PySide6.QtWidgets.QLabel) already deleted
    连泵 9 轮 processEvents 对象仍有效——毒化残留的 0ms forceTimer
    会在后续事件循环 `forceShow` → **毒化对象 show 即段错误**。拆卸
    必须用 `shiboken6.delete` 立即销毁（实测安全、即刻失效）。
-5. **孤儿进度框的成因**（用户观察「进度条出现了但没用」）：旧代码
+5. **孤儿进度框的成因**（现象「进度条出现了但没用」）：旧代码
    `fonts.apply` 在 `try` 块之前，崩溃后无人关闭进度框，0ms
    forceTimer 把它自动弹了出来。
 
@@ -415,7 +290,7 @@ RuntimeError: Internal C++ object (PySide6.QtWidgets.QLabel) already deleted
   C++ 虚函数，show/layout 期 Python 重载抛异常返回垃圾值，未定义
   行为会段错误（smoke 实测）——面积失效候选用纯 Mock 桩。
 
-## 临时文件与残留（2026-11 用户问询）
+## 临时文件与残留
 
 两处都在系统临时目录 `tempfile.gettempdir()`（Windows 实测为
 `C:/Users/<user>/AppData/Local/Temp`），**都不是** `$HIP` 里的产物：
