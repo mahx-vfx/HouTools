@@ -32,7 +32,7 @@ _houtools_dispatcher.run("<tool_id>")
 1. 新建 `houtools/tools/<tool_id>.py`，暴露 `run()`；
 2. 在 `MainMenuCommon.xml` / `NetworkViewMenu.xml` 各加 `scriptItem`（全局工具只进主菜单；网络编辑器工具两份都加）；
 3. 重启 Houdini 一次让菜单出现，此后代码迭代走 Reload；
-4. 同步 README、`docs/index.html`、AGENTS.md 索引与 `tests/test_about_sync.py` 的 `MENU_ITEM_TO_SECTION`；跑 `python tests/test_about_sync.py`。
+4. 同步 README（简短功能概览）、`docs/index.html`（完整说明）与 `tests/test_about_sync.py` 的 `MENU_ITEM_TO_SECTION`；只有项目结构/核心入口/笔记入口/测试入口变化时才更新 AGENTS.md 索引。跑 `python tests/test_about_sync.py`。
 
 ## Reset Viewport Camera
 

@@ -6,13 +6,13 @@
 
 整窗 + `_VideoSourceGroup` 双层接收拖放；`_load_media` 是浏览/拖放/手输共用入口（视频走原链，静帧走 `_load_still_sequence`）。
 
-## 文件夹拖入（2026-11 新增）
+## 文件夹拖入
 
 - **双信号并行**：`_VideoSourceGroup` 在 `mediaDropped` 旁新增 `folderDropped`，窗口级 dropEvent 同口径路由；文件/文件夹混拖时 `_folder_from_mime` 与 `_media_path_from_mime` 各自跳过对方候选（共用 `_mime_path_candidates`），互不遮蔽。
 - **扫描 = `scan_folder_sequences`**（模块级纯函数，smoke test 直测）：scandir 单趟枚举**第一层**，`_FRAME_NUM_RE` 按 `(stem, ext 小写)` 归组，**≥2 帧才算序列**（单帧编号文件是噪音）；帧号位数取组内最小宽度（2026-12 由 max 改 min，帧号可负，见「负帧号」节）；发出模式**保留首次见到的原始扩展名大小写**——归一成小写会让 `.EXR` 素材的 ffmpeg 输入模式在大小写敏感文件系统上失配（ad-hoc 实测抓到）。jpg 是输出格式不在输入白名单，不参与归组（与 `_load_media` 扩展名拒绝同口径）。
 - **产物直接喂 `_load_media`**：`stem.$F<pad>.ext` 经 parse_sequence_pattern 以声明位数重扫磁盘，两跳之间磁盘变动由"枚举不到帧"红字兜住；唯一序列直接装载，多条经 `_pick_sequence_dialog`（QDialog+QListWidget，按钮 localize，双击=确认，Esc/取消不装载）；零命中红字提示（文件夹入口只做序列，视频仍走文件拖入）。转换进行中拒绝（与 `_load_media` 换片拒绝同语义）。仅扫第一层，子目录不递归。
 
-## 品牌主题（2026-11 视觉统一）
+## 品牌主题
 
 - `STYLE_SHEET = qss.window_qss(_EXTRA_QSS)`：午夜石墨工作区 + 深砖动作面 + 品牌橙强调 + 电光蓝焦点/进度；
   不再有蓝 `#0d6399` / 紫 `#8a5cf5`。主按钮仅「开始转换」（`#convertBtn`，
@@ -37,7 +37,7 @@
 - **相机行「选择」改 chooser 图标按钮**（官方 `BUTTONS/chooser_node.svg` 提取件 = 参数面板 "Open floating operator chooser" 同款图标：浅色节点块 + 白光标；**不是红光标的 `chooser.svg`**——chooser 家族 7 个变体离屏渲染逐一比对定案，"node" 语义也对得上选节点器）+ 前置跳转按钮：点击 `hou.ui.selectNode(title, initial_node=当前所选, node_type_filter=hou.nodeTypeFilter.ObjCamera)` 原生浮动操作员选择器选相机。**返回值坑**：`multiple_select=False` 返回单个路径 str、取消/清空返回 None——勿按 tuple 处理（`houpythonportion/ui.py` 实证：`_hou` C 层只有 `ui__selectNode`，公开名在该文件以 `@_addMethod(hou.ui)` 绑定）。**过滤必须走原生 `node_type_filter`**（2026-11 实测反馈"选相机卡几秒"）：Python `custom_node_filter_callback` 会被选择器**对树里的每个节点各调一次**（官方文档措辞 "invoked for each node in the chooser dialog"），大场景几万次 HOM 往返 = 打开选择器即卡几秒；`nodeTypeFilter.ObjCamera` 枚举（getattr 容缺省）与回调版同口径只列 OBJ cam（SOP Camera 等同名类型不放行，所选相机要吃 `vm_background`/`resx`/`resy`），C++ 层过滤零回调，逐节点 Python 回调 `_cam_filter_callback` 已删（smoke test 以 `inspect.getsource` 固化"不得以实参回归"）。旧 `_on_pick_camera`（QInputDialog 下拉）已删——原生选择器列完整路径树，"同名相机按 basename 反查永远命中第一个"的问题不复存在。
 - **跳转按钮**（jump.svg，Automation 任务槽同款图标）：`ui/networknav.jump_to_node`（与 automation 同源实现，2026-11 迁出共享）定位当前所选相机（`_selected_camera_node()`，未选/已删黄字提示）。
 
-## 静帧序列（EXR/PNG/TIF → JPG，2026-11 新增）
+## 静帧序列（EXR/PNG/TIF → JPG）
 
 - **交互形态是约定**：整条序列的唯一入口是「浏览」按钮的 Houdini 文件选择器（`hou.ui.selectFile(collapse_sequences=True, pattern="*")`，同一序列折叠成一个选项、返回 `name.$F4.exr` 形态）；拖入/手输**具体帧只转换该帧，不向兄弟帧扩张**。`pattern` 必须显式传 `"*"`——文档明确 `None` 会复用该文件类型上次使用的记忆值。
 - **解析纯函数**（模块级、smoke test 直测）：`parse_still_frame`（具体帧 → 单帧 spec，无编号静帧返回 None 走"具体文件直转"）与 `parse_sequence_pattern`（`$F` 模式 → 扫盘枚举；位数取 `$F` 声明，裸 `$F` 且磁盘宽度唯一取磁盘宽度）。**两个坑都是点号**：`_SEQ_PATTERN_RE` 的 `ext` 捕获组不含前导点（`\.` 被消耗），拼 `%0Nd` 模式与枚举 regex 时都要显式补 `.`——两处漏补各自炸过一次（枚举 regex 少点 = 永远枚举 0 帧）。
@@ -99,7 +99,7 @@
   - `dialogs.choice` 的 `primary` 参数为此新增：下标按钮标 `htRole=primary` + NoFocus（与 `question` 的「确认」同语言——不标的话默认按钮持焦、焦点环从打开就常亮）；默认 None 全部普通按钮，Automation 冲突三选不变。
   - smoke：替身 worker（QObject + 同名信号，不跑 ffmpeg）直驱 `_on_convert`——取消零改动 / 替换成功后范围外旧帧删净 / 中途失败逐字节还原 / 无旧序列不弹窗。
 
-## 负帧号（2026-12 新增）
+## 负帧号
 
 Houdini 帧范围允许负帧（`$RFSTART` 可为负），此前起始帧数值框下限是 0（负的 `$RFSTART` 默认值被钳成 0）且各处帧号正则只认 `\d+`。约定跟上（如 -100 到 +100 的镜头）。
 

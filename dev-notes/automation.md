@@ -4,7 +4,7 @@
 
 ## 执行引擎（execution_engine.py）
 
-- QThread；Houdini API 经 `hdefereval.executeDeferred` + Event 同步派发主线程。**无超时同步等待是有意设计、禁止加超时**（原因与取消语义见 AGENTS.md 的 Automation 同步等待规则）。
+- QThread；Houdini API 经 `hdefereval.executeDeferred` + Event 同步派发主线程。**无超时同步等待是有意设计、禁止加超时**（原因与取消语义见本笔记「执行引擎」与「界面接入」；引擎侧禁止加超时）。
 - **任务循环包在 try/except BaseException/finally 里**（2026-10 审查修复）：按钮回调脚本抛 SystemExit 等非 Exception 的 BaseException 会穿透逐任务的 except Exception，漏了 finally 会让 `all_completed` 永不发——UI 永久停在「停止中…」、stdout 重定向挂到面板销毁。现在记账（fail+1）+ log.error 后吞掉，finally 必发 `all_completed`；在途任务按 cur_idx/cur_start **补发一条失败的 `task_completed`**（逐任务 except 接不住它，日志该任务有始有终），任务收账后 cur_idx 置 None 防重复补发。
 - `dl_Submit` 特例：工程从未保存过直接报错跳过（否则 hipFile.save 弹"保存工程"对话框阻塞无人值守队列），点击前强制 `hipFile.save()`，失败则跳过点击。**"从未保存"判据必须走 `_hip_never_saved` 能力探测链（hasNeverSaved > isNewFile > untitled 基名）**——`hou.hipFile.hasNeverSaved` 在 H22.0.429 不存在（2026-11 真机 AttributeError，`isNull` 也没有；该版本实际 API 是 `isNewFile`，未保存过为 True），写死任何单个 API 都会在别的版本翻车。
 - Flipbook 帧范围解析失败 warning 后沿用场景原范围。
@@ -29,12 +29,12 @@
 - 面板居中过滤器 `_PanelCenterFilter` 由 `_PANEL_FILTERS` 持引用保活到首次 Show 自摘，**自摘时同步 `discard(self)`**（2026-10 复审补，防无 parent QObject 连同其持有的 HOM FloatingPanel 包装滞留累积）。**默认位=主窗口正中再左移 1.25 个面板宽**（约定：半→一个半过头左缘贴屏→回拉四分之一身位；定位数学单点在 `_apply_default_position`，Show 过滤器/0ms/150ms 兜底三条路径共用；主窗较窄时面板左缘可能越出屏幕，属用户自担的可拖回状态）。
 - **应用级过滤器的 obj 类型守卫（2026-10-28 H21 真机实测）**：Houdini 21 会把原生 `QWindow` 的 Show 投进应用级事件过滤器（QtGui 层对象，没有 `windowTitle`；H22 未投过此类事件）——`_PanelCenterFilter` 曾直接 `obj.windowTitle()` 被 AttributeError 打崩。凡应用级过滤器的回调：先 `isinstance(obj, QWidget)` 再调部件方法，或只用 QObject/身份比对 API（Automation 的 Delete 过滤器拿 obj 比 `windowHandle()` 同一性、fonts 的 ChildAdded 走 `property()/parent()` 均属安全写法，已逐一核查）。
 
-## 杂项（2026-11 复审修复）
+## 杂项防护
 
 - **「设置」对话框 exec 后必须 deleteLater**（全仓 exec 站点成文约定的最后一处漏网）：`QDialog(self)` 有 C++ parent，Python 局部变量出作用域不析构——每开一次往面板挂一个隐藏对话框。复选框值先取到局部变量再删，不挂 self 属性。
 - **`_write_log` 的 `_log_active` 检查必须在 `_ensure_log_lock()` 之内**：它防的正是与 `_restore_stdout`（持同锁清 `_log_active`/`_current_log_path`）的竞争——检查放锁外会在竞争窗口"检查通过后路径被清空"，惰性创建重算路径、同分钟撞出 `.2` 分裂日志文件。
 
-## 自动保存（window.py，2026-11）
+## 自动保存（window.py）
 
 - **语义**（约定，翻掉原"仅 Start 落盘/关窗不保存"）：任务 JSON **改动即存**。编辑入口统一汇 `_mark_dirty`（置脏 + 600ms 单发 QTimer 防抖——连续打字每秒至多 1-2 次写，几十 KB 的原子写本地/SMB 均无感，性能不是该改动的约束）。
 - **装载守卫是第一设计点**：`_dirty_loading` 计数器（可嵌套）在程序化填充期间抑制脏标记——`_load_data` 重建槽、`_create_slot_widget` 内 populate 恢复值/类型都会触发 textChanged/currentIndexChanged，不守卫就会"打开面板即写盘"甚至把空槽覆盖回配置文件。叶子控件（parmPath/webhookUrl/flipbook 三框/saveToDisk/slotEnabled）的接线放在 populate **之后**，装载期信号天然不进脏标记；combo 的 `_on_type_changed` 走守卫（populate 恢复类型会触发它）。
@@ -48,7 +48,7 @@
 - **留底失败拒绝写入（同批）**：`AutomationDataManager._backup_corrupt` 返回 bool；留底失败（权限/占用）时 save/save_settings/ensure_dw_config 拒绝写入——原件还在原位，继续覆盖会把唯一可抢救副本冲掉。
 - **上次使用配置按机器随工程持久化**（约定，原共享单文件翻案）：`{HIP}/HouTools_cfg/Automation_last.<主机名>.json`（`load_last_config/save_last_config`，tmp+os.replace 原子写；主机名经 `config_hostname` 净化）。标记放 `HouTools_cfg/` **顶层**而非 `Automation_json/` 内——后者 `*.json` 会被 `list_configs` 枚举进下拉，标记混进去污染下拉。窗口打开恢复（标记指向的配置须仍在 `list_configs`，被删回落默认=本机计算机名配置）；`_on_config_changed`/`_on_new_config`/`_save_data`（Start 改名）三处赋值点回写 `_persist_last_config`（失败只 debug——可再生缓存，失败不影响切换本身）。损坏标记只告警按未持久化处理，不做 .bak 迁移（每次切换重写）。**旧共享标记 `Automation_last.json` 只读兼容**：本机标记缺失时回读、永不回写（升级用户的上次选择不丢）。smoke 用 patch 类方法 `_hip_base` + `config_hostname`（打桩 `WS-TEST`）把配置根与机器名隔离验证。
 
-## 多机器隔离与写盘冲突（约定）
+## 多机器隔离与写盘冲突
 
 - **背景**：多台机器共用同一工程目录时，原默认配置 `Automation.json` 是所有人共写的单一文件，「改动即存」会静默覆盖对方任务（`save()` 整文件替换 tasks、跨进程无合并基检查）。执行本身安全（引擎持 Start 内存快照，运行中外部改文件不影响本次 run），风险在写盘侧。
 - **身份选材**：**计算机名（hostname）**，不是用户名（公司内网重名常见）也不是 IP（DHCP 会漂移、多网卡多 IP、无外网内网取不准）。`config_hostname()` 在 data_manager（window 不能反向 import data_manager 的下游——`_sanitize_config_name` 在 window.py，hostname 净化必须自含在 data_manager）。
@@ -62,7 +62,7 @@
 - **日志默认保存**：`log_to_disk` 缺省翻为 True（`__init__` 初值 + `_load_settings` 双处），配置文件显式 false 才关闭——既有配置里已写 false 的保持关闭（持久化语义优先于默认值）。设置对话框复选框、tooltip 不变。
 - **完成摘要固定四段**（约定）：`... — 总共 N，成功 X，失败 Y，取消 Z`，总共 = 成功+失败+取消（本次运行的启用任务数，禁用任务不计），取消 0 也显示。引擎协作式取消生效点（循环顶部 `_cancelled` 分支）统计 `sum(enabled for tasks[idx:])` 记入 `_cancelled_count`（在途任务已完成收尾、计入各自结果，不计入取消数）；`_on_all_completed` 在 `finally` 复位 `_engine` **之前**读取——print 经 tee 同落日志与控制台（两条通道同一条输出，无需单独 logger 行）。
 
-## 节点路径跟随改名（path_tracker.py，2026-11）
+## 节点路径跟随改名（path_tracker.py）
 
 BUTTON_CLICK 任务的 `params.node_path` 存工程外部 JSON，节点改名后按旧路径解析失败（引擎报「节点不存在」）。path_tracker 用 `hou.Node.addEventCallback` 让路径像原生参数引用一样实时跟随。**方案对比结论（约定）**：锚点表达式方案（借 `chs()` 原生重写）虽零簿记，但实测祖先改名不触发 `ParmTupleChanged`（实时 UI 通道在父级改名上失灵）+ 锚点进 hip 污染 + task↔parm 双真值协调，弃用。
 
@@ -284,7 +284,7 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   打开DW 标签 + 设置页（表格委托 / 保存语义）共 30 项通过，两版行为一致
   （`Qt.UserRole` 上的 tuple 备忘在 6.5.3 同样原样往返，去重成立）。
 
-#### 共享红框件（`ui/qss.py` / `ui/components.py`，2026-12）
+#### 共享红框件（`ui/qss.py` / `ui/components.py`）
 
 三处界面同一种「字段级红框」，实现下沉成共享件，面板与设置窗口不再各
 写一份、也不再在各自的样式模板里手敲 ``[htInvalid="true"]`` 选择器：
@@ -313,7 +313,7 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   把 ``border: 2px solid transparent`` 写进自己的 ID 规则，保证红框出现/
   消失不跳版。
 
-#### 「打开DW」的软件路径检测（面板，2026-12 补充）
+#### 「打开DW」的软件路径检测
 
 「打开DW」槽里没有可编辑的路径——软件路径是应用级配置
 （``AutomationDataManager.load_dw_exe_path()``，空值回退出厂默认
@@ -387,7 +387,7 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   要中途改返回值必须 ``with patch.object(...) as mock:`` 用 ``as`` 拿到的
   mock 改；顺带断言 ``Cls.m is mock`` 确认调用路径确实落在替身上。
 
-### 应用级配置（Automation_Config.json，2026-11-25 约定 A+B）
+### 应用级配置（Automation_Config.json）
 
 **单一文件 + 单一写入通道 + 单一可视化入口**。原来 DW 软件路径放
 ``Automation_Config.json``、版本列表放 ``Automation_apps.json``，两者
@@ -445,7 +445,7 @@ tmp/``os.replace`` 原子写，与 hotkeys / hdrlight / recipelib 对齐。
 - 任务 JSON 只存 ``app_id``，换小版本不动任何已存配置；下拉里已删掉的
   id 回填时仍显示出来（不悄悄丢数据），执行时给明确报错。
 
-### 设置窗口可视化编辑（2026-11-25，A+B 合并后）
+### 设置窗口可视化编辑
 
 设置窗口布局照 ``recipelib/browser.py::_SettingsDialog`` 改成
 **左分类列表 + 右内容页**（约定）：``_PAGES`` 三类
@@ -521,7 +521,7 @@ smoke 有专门的「另一实例写 dw、本实例写 apps、dw 不被冲掉」
   PID 还在但死锁只给手动终止；崩溃时许可未必立即释放，C 启动拿到
   退出码 3 要识别；跨版本打开低/高版本 hip 本身可能不兼容。
 
-### GUI 实测（P0，2026-11-25 真机实证通过）
+### GUI 实测（P0 真机验证）
 
 已用真实 H21/H22 队列跑通 A→B→C→D：A 控制台打印出子日志文件名
 （说明读到 ``result.json`` 回执），并按队列继续启动了后续工程。下列

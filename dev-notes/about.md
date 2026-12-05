@@ -5,7 +5,7 @@
 ## 定位与硬约束
 
 - 离线使用手册：**零外部网络资源**——样式/JS 全内联、字体本地 woff2（`docs/fonts/DingTalk-JinBuTi.woff2`）、图片本地；不引 CDN/在线字体/远程图片。`tests/test_about_sync.py::check_offline` 守卫，另有 smoke 断言无外部 `http` 引用。无互联网工作站可直接打开。
-- 页面从 README 工具小节提炼；条目名照抄工具内实际选项文字（如「打开DW」）。改工具时 README / index.html / AGENTS.md 三处同步（README/About 记用法，AGENTS 记规则与笔记入口）。
+- 页面内容以工具的实际行为为准；条目名照抄工具内实际选项文字（如「打开DW」）。README 只保留简短功能概览，完整说明维护在本页面；只有结构变化才更新 AGENTS.md 索引。
 - **`:root` 变量集被测试锁死**：页面不得新增自定义 CSS 变量；`theme.TOKENS` ↔ `:root` 的键集契约由 `check_css_tokens` 校验，内联 SVG 色值也走 token 校验。品牌规范见 [../docs/brand.md](../docs/brand.md)。
 - 路径走 `constants.PROJECT_ROOT`（不依赖 cwd）；页面缺失时状态栏 Error 提示，不抛异常。
 

@@ -1,11 +1,11 @@
 ---
 name: houtools-release
-description: HouTools 发版流程（版本号更新、README/About 手册同步、截图重生成、提交打标签推送、打包 HouTools.zip 到系统下载文件夹、自动创建 gitcode 发行版并上传附件、产出发行说明）。当用户要求打包发布、发新版本、创建发行版/release、更新版本号、打 git 标签、打 zip 包或写发行说明时使用——即使用户只要了其中一步（如仅打包、仅改版本号、仅要发行说明、仅上传发行附件）。版本号从调用参数读取（如 $houtools-release v1.4.0）；参数缺版本号时先弹选项卡向用户要，不得自行猜测。
+description: HouTools 发版流程（版本号更新、README/About 手册同步、截图重生成、提交打标签推送、打包 HouTools.zip 到系统下载文件夹、自动创建 gitcode 发行版并上传附件、产出发行说明）。当用户要求打包发布、发新版本、创建发行版/release、更新版本号、打 git 标签、打 zip 包或写发行说明时使用——即使用户只要了其中一步（如仅打包、仅改版本号、仅要发行说明、仅上传发行附件）。版本号从调用参数读取（如 $houtools-release vX.Y.Z）；参数缺版本号时先弹选项卡向用户要，不得自行猜测。
 ---
 
 # HouTools 发版流程
 
-调用方式：`$houtools-release v1.4.0`——版本号取自调用参数（如 `v1.4.0`）。
+调用方式：`$houtools-release vX.Y.Z`——版本号取自调用参数（如 `vX.Y.Z`）。
 对外一律带 `v` 前缀，代码内不带。
 
 ## 硬约束：版本号必须先确定，否则流程不得开始
@@ -37,8 +37,7 @@ description: HouTools 发版流程（版本号更新、README/About 手册同步
   （那是启动时的一次性拷贝，可能过时；手法同 zhuque-ai-detector 的 key 处理）。
   未配置或 401/403 时按脚本输出引导用户更新令牌
   （https://gitcode.com/setting/token-classic，需授予仓库 releases 相关权限）。
-- **系统下载文件夹**：用户目录可能被重定向（作者机器实测 Documents 与 Downloads
-  都不在 C: 默认位置）——一律走 pack_zip.py 内置的 SHGetKnownFolderPath 解析，
+- **系统下载文件夹**：用户目录可能被重定向（Documents、Downloads 不一定在 C: 默认位置）——一律走 pack_zip.py 内置的 SHGetKnownFolderPath 解析，
   勿假设 `C:\Users\<名>\Downloads`。
 
 ## 流程步骤
@@ -50,8 +49,8 @@ description: HouTools 发版流程（版本号更新、README/About 手册同步
 
 | 位置 | 写法 |
 |------|------|
-| `python3.13libs/houtools/__init__.py` | `__version__ = "1.4.0"`（无 v） |
-| `docs/index.html` 头部横幅 | `<h1>HouTools<span class="v">v1.4.0</span></h1>`（带 v） |
+| `python3.13libs/houtools/__init__.py` | `__version__ = "X.Y.Z"`（无 v） |
+| `docs/index.html` 头部横幅 | `<h1>HouTools<span class="v">vX.Y.Z</span></h1>`（带 v） |
 
 改完用旧版本号 grep 确认无残留：
 `grep -rnE "v?旧版本号" --include="*.py" --include="*.html" --include="*.md" .`
@@ -59,15 +58,17 @@ description: HouTools 发版流程（版本号更新、README/About 手册同步
 ## 2. 文档同步（自上一个 tag 以来的改动决定改什么）
 
 - `git describe --tags --abbrev=0` 取上一版 tag，`git log <tag>..HEAD --oneline` 列出改动。
-- 新增用户可见功能 → 双处同步：README.md（「工具列表」表格行 + 详细小节）与
-  docs/index.html（工具目录 nav + section 小节；网络编辑器类功能加轮播 SVG 示意卡——
-  离屏截不了网络编辑器，参照现有 slide 风格：880×320、#241d1c 底、标题栏三色点、
-  #2d2d2d 网格线、左下角操作提示文字）。
+- 新增用户可见功能 → **README.md 只写简短功能概览**（工具列表一行/一段），完整操作步骤、
+  参数与边界条件写入 docs/index.html（工具目录 nav + section 小节；网络编辑器类功能加
+  轮播 SVG 示意卡——离屏截不了网络编辑器，参照现有 slide 风格：880×320、#241d1c 底、
+  标题栏三色点、#2d2d2d 网格线、左下角操作提示文字）。两处不重复维护大段相同内容。
 - 工具窗口 UI 有改动 → 用 Houdini 自带 python 重生成四张离屏截图（home /
   videoseq / recipe / package；offscreen，脚本自带打桩演示数据，改的是哪个
   窗口就全量重跑）；`docs/about_shots/hdr.png` 与 `automation.png` 是用户提供
   的固定资产，只校验在位、不重生成：
   `"$(bash .agents/skills/houtools-release/scripts/find_houdini_python.sh)" tests/gen_about_shots.py`
+- **AGENTS.md 只在项目目录结构、核心源码入口、专项笔记入口或重要测试入口发生结构性变化时更新**；普通功能迭代不改。
+- 文档/页面改动后跑 `python tests/test_about_sync.py`；改主题 token 时再跑 `python tests/test_theme_tokens.py`。
 - 跑无头回归，必须全绿再继续：
   `"$(bash .agents/skills/houtools-release/scripts/find_houdini_python.sh)" tests/smoke_test.py`
 
@@ -83,7 +84,7 @@ description: HouTools 发版流程（版本号更新、README/About 手册同步
 用本 skill 附带的脚本（清单/排除/验证都在脚本里，勿手搓命令）：
 
 ```
-"$(bash .agents/skills/houtools-release/scripts/find_houdini_python.sh)" .agents/skills/houtools-release/scripts/pack_zip.py v1.4.0
+"$(bash .agents/skills/houtools-release/scripts/find_houdini_python.sh)" .agents/skills/houtools-release/scripts/pack_zip.py vX.Y.Z   # 使用用户传入的版本号
 ```
 
 脚本行为与原因：
@@ -96,10 +97,10 @@ description: HouTools 发版流程（版本号更新、README/About 手册同步
 - zip 顶层恰好两项：`HouTools.json`（包清单，顶层）+ `HouTools/` 文件夹
   （其余全部文件都在里面）。整个 zip 直接解压进 `Documents/houdiniXX.X/packages/`
   即完成安装——清单引用 `$HOUDINI_PACKAGE_PATH/HouTools`，清单与包目录一次落位，
-  与 `HouTools.json` 的路径配置（2026-10-15 修正）一致。
-- 输出到**系统真实下载文件夹**。本机用户目录重定向过（Documents 在 D:、
-  Downloads 实测在 `E:\Users\pc\Downloads`）——脚本经 SHGetKnownFolderPath
-  解析，勿假设 `C:\Users\<名>\Downloads`。
+  与 `HouTools.json` 的路径配置一致。
+- 输出到**系统真实下载文件夹**。用户目录可能被重定向（Documents、Downloads 不一定在
+  C: 默认位置）——脚本经 SHGetKnownFolderPath 解析，勿假设
+  `C:\Users\<名>\Downloads`。
 - 用 Python zipfile 打包，条目名保证正斜杠；勿用 PowerShell 5.1 的
   Compress-Archive（条目名写反斜杠，部分解压工具打不开）。
 - 自带验证：zip 完整性、`v<版本号>` 已带入 index.html、`__init__.py` 版本已更新、
@@ -143,8 +144,7 @@ HouTools vX.Y.Z
 实现细节），3~6 条；首行概括 + 空行 + 条目列表的骨架不可变。
 
 定稿 tag 推送到远端后，用 skill 附带脚本创建发行版并上传附件
-（2026-10-17 于 v1.6.0 实测跑通，取代早期"MCP 无 release 端点、用户自行
-在网页创建"的流程）：
+（脚本已实测跑通，取代早期"MCP 无 release 端点、用户自行在网页创建"的流程）：
 
 ```
 "$(bash .agents/skills/houtools-release/scripts/find_houdini_python.sh)" .agents/skills/houtools-release/scripts/create_release.py vX.Y.Z

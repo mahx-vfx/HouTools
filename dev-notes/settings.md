@@ -40,9 +40,7 @@
 
 - `dw_exe_path` 输入框 + `apps` 两列表格（id / exe），共用 `automation/app_settings.py` 的 JsonStore；两个保存入口各写自己的脏键，禁止「读整份 → 改一键 → 整份写回」。
 - 保存走 `set_dw_exe_path` / `set_apps` / `reset_apps`；保存成功后调用 `window.refresh_path_states()` 推送存活 Automation 面板即时重测红框。
-- **路径存在性红框**：DW 输入框 / 表格 exe **非空且文件不存在** → 红框。输入框走 `qss.field_invalid_qss("dwExePath")` + `components.set_field_invalid`；单元格由 `components.InvalidCellDelegate` 自绘 2px ERROR 描边（标记写条目数据 `INVALID_ROLE`、原因写 `ToolTipRole`）。
-- id/exe 只填一半、id 重复**照旧阻止保存**，红框标在出错格（重复只标后出现的行）；存在性错误**只提示不阻止保存**（保存后提示附「N 处路径不存在，已标红」）。检测只动红框与 tooltip，「保存才生效」闸门不变。
-- 检测时机：输入框 `editingFinished`、表格 `itemChanged`（编辑提交才发）立即；切到本页 / 窗口重新可见且停在本页 / 保存成功后 / DW 浏览选完强制。值没变不重测（DW 记 `_dw_check`、表格记条目数据 `_EXE_MEMO_ROLE`）。`_validate_apps_table` 写标记会再触发 `itemChanged`，用 `blockSignals` + 重入护栏双保险。
+- **路径存在性红框**：DW 输入框 / 表格 exe 非空且文件不存在时标红；判定、红框共享件与检测时机的完整规则见 [automation.md](automation.md)「字段级红框与检测时机」。页面只负责编辑、红框展示与保存，不重复实现判定逻辑。
 
 ## 配置目录页
 

@@ -214,37 +214,12 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   不再出现「生成方式」「$JOB 当前 = …」「环境变量 / 持久化」等文字；
   实际 `$JOB` 值仍写入结果面板日志备查。
 
-### 删除的实现（避免有人再按旧文档找）
+### 环境变量边界与历史教训
 
-`paths.py`：`job_is_default()`、`default_job_roots()`、`resolve_job_root()`、
-`houdini_env_candidates()`、`job_entry_in_env_file()`、`job_env_diagnosis()`、
-`_path_key()` 全部删除；`target_prefix(root, package_name)` 去掉 `save_copy`
-与 `custom_base` 参数，只返回 `$HIP`（HIP）或 `$JOB/<包名>`（JOB）。
-
-`window.py`：模块级 `_JOB_OVERRIDE` / `_JOB_CONFIRMED` / `_job_env_candidates()`
-/ `_job_pref_env_file()` / `_job_persist_hint()`，实例字段 `_job_override`，
-以及 `_job_state()` / `_job_needs_setup()` / `_check_job()` / `_job_value()` /
-`_job_env_diagnosis()` / `_ensure_job_root()` 全部删除；新增
-`_root_path_value()` / `_hip_value()` / `_root_dir()` / `_set_session_job()`；2026-11-21 二次反馈起 `$HIP` / `$JOB` 共用 `_root_path_edit` / `_root_path_btn`（`_on_browse_root()`），输入框恒启用。
-生成方式两个 `QRadioButton` 与 `_EXTRA_QSS` 里的 `QRadioButton` 样式删除。
-
-### 为什么要这样改（历史教训）
-
-`$JOB` 展开值随 Houdini 启动方式变（GUI / hython / 是否带外部 HOME），
-比较 `$HOME` / CWD / `os.environ["JOB"]` 来猜「有没有设置」连续多轮不可靠；
-写进用户配置 `houdini.env` 又可能因 GUI 与无头读取的不是同一份而无效。
-**结论：不猜、不读配置，由工具在打包时直接指定会话变量**，把不确定性
-收敛到一个可见、可改的输入框里。
-
-**坑：包根下拉项的 userData 不能被提示文字覆盖。** `setItemData(index, text)`
-默认写 `Qt.UserRole`，会把 `addItem("$JOB", "JOB")` 存的 `"JOB"` 换成提示文字，
-之后 `currentData()` 返回它、拼出 `$$JOB = D:/…` 这种假变量，`_base_dir()`
-就判"不可用"（实测踩过）。提示一律写
-`setItemData(index, text, Qt.ToolTipRole)`。
-
-**坑：另存后 `$HIP` 会变成包目录。** 如果之后再用 `$HIP` 推包目录，会得到
-`<包>/<包>` 这种嵌套路径。窗口在打包时把 `(base, pkg, package_dir)` 记进
-`_last_base/_last_pkg/_last_package_dir`，zip 用这份快照，不重新展开。
+- 工具**不读取、不修改**任何环境变量配置文件（`houdini.env` / Package `.json` / 项目根 `.env`），也不猜 `$JOB` 是否已设置；`$JOB` 只在用户确认打包后用 `hou.putenv` 指向本次会话的输出目录。
+- 旧的「自动诊断 `$JOB` / 扫描 `houdini.env` / 会话首次确认弹窗」整套流程已删除，不要恢复：`$JOB` 的展开值随 Houdini 启动方式（GUI / hython / 外部 HOME）变化，猜环境变量连续多轮不可靠，且 GUI 与无头可能读到不同配置文件。
+- 包根下拉项的 userData 不能写提示文字：`setItemData(index, text)` 默认写 `Qt.UserRole`，会覆盖 `"JOB"` 值、拼出假变量；提示必须用 `Qt.ToolTipRole`。
+- 另存到包目录会改变 `hipFile.path()` 与 `$HIP`；zip 必须使用打包时记录的 `(base, pkg, package_dir)` 快照，不能重新展开。
 
 ## 线程模型
 
