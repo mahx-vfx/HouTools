@@ -11345,7 +11345,10 @@ def main():
     assert "已改名" in _log_text and "复制 1/1" in _log_text
     assert "tex/a.jpg" in _log_text
     # 头部标明打包所用 Houdini 版本（window 用 applicationVersionString 注入）
-    assert " Houdini  : 22.0.466" in _log_text
+    assert "Houdini  : 22.0.466" in _log_text
+    # 首部标明打包来源与仓库地址（宣传位）；顶层行顶格无前导空格
+    assert "仓库地址 : https://gitcode.com/mahx-vfx/HouTools" in _log_text
+    assert "\n 包目录" not in _log_text and "\n 汇总" not in _log_text
     print("package log text OK")
 
     # ③ filecache 参数现值：raw 保留 `$HIP/geo` 写法，扫描路径仍用绝对路径

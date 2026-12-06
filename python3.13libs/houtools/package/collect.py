@@ -658,30 +658,35 @@ def compact_copy_plan(plan):
     return entries
 
 
+# 工具仓库地址（打包日志首部标明打包来源）
+REPO_URL = "https://gitcode.com/mahx-vfx/HouTools"
+
+
 def build_package_log(refs, plan, targets, stats, package_dir, package_name,
                       mode_text, prefix, failures=None, notes=None,
                       houdini_version=""):
     """生成写入包目录的打包日志文本（纯函数，无 hou/Qt 依赖）。
 
-    内容含：时间戳无关的固定段落（生成方式、包目录、包根前缀、Houdini 版本）、
-    逐条引用（节点:参数 → 目标）、复制计划、失败项、改名说明、汇总。时间戳由
-    调用方生成后作为 ``stamp`` 注入不方便——这里保持纯函数，时间由调用方拼在
-    首行。``houdini_version`` 由调用方从 ``hou.applicationVersionString()`` 取，
+    首部为仓库地址行（``REPO_URL`` 常量）；首行「<时间> 由开源工具
+    HouTools · Package Project 打包生成」由调用方拼（时间戳只在会话里取），
+    这里保持纯函数。内容含：包目录、包名、Houdini 版本、包根前缀、生成方式、
+    逐条引用（节点:参数 → 目标）、复制计划、失败项、改名说明、汇总。
+    ``houdini_version`` 由调用方从 ``hou.applicationVersionString()`` 取，
     为空时不打该行（无头测试不传）。
     """
     failures = failures or []
     notes = notes or []
     lines = []
-    lines.append(" HouTools · Package Project 打包日志")
+    lines.append("仓库地址 : {}".format(REPO_URL))
     lines.append("=" * 60)
-    lines.append(" 包目录   : {}".format(package_dir))
-    lines.append(" 包名     : {}".format(package_name))
+    lines.append("包目录   : {}".format(package_dir))
+    lines.append("包名     : {}".format(package_name))
     if houdini_version:
-        lines.append(" Houdini  : {}".format(houdini_version))
-    lines.append(" 包根前缀 : {}".format(prefix))
-    lines.append(" 生成方式 : {}".format(mode_text))
+        lines.append("Houdini  : {}".format(houdini_version))
+    lines.append("包根前缀 : {}".format(prefix))
+    lines.append("生成方式 : {}".format(mode_text))
     lines.append("-" * 60)
-    lines.append(" 引用清单（共 {} 条）:".format(len(refs)))
+    lines.append("引用清单（共 {} 条）:".format(len(refs)))
     for index, ref in enumerate(refs):
         target = targets[index] if index < len(targets) else ""
         lines.append("  [{:>3}] {:<8} {}:{}".format(
@@ -693,7 +698,7 @@ def build_package_log(refs, plan, targets, stats, package_dir, package_name,
             lines.append("         扫描: {}".format(ref.abs_path))
         lines.append("         目标: {}".format(target))
     lines.append("-" * 60)
-    lines.append(" 复制计划（共 {} 个文件，按来源目录聚合）:".format(len(plan)))
+    lines.append("复制计划（共 {} 个文件，按来源目录聚合）:".format(len(plan)))
     for source, target, count in compact_copy_plan(plan):
         if count > 1:
             lines.append("  {}  ->  {}（{} 个文件）".format(source, target, count))
@@ -701,16 +706,16 @@ def build_package_log(refs, plan, targets, stats, package_dir, package_name,
             lines.append("  {}  ->  {}".format(source, target))
     if notes:
         lines.append("-" * 60)
-        lines.append(" 目录改名:")
+        lines.append("目录改名:")
         for note in notes:
             lines.append("  - {}".format(note))
     if failures:
         lines.append("-" * 60)
-        lines.append(" 失败项:")
+        lines.append("失败项:")
         for failure in failures:
             lines.append("  - {}".format(failure))
     lines.append("=" * 60)
-    lines.append(" 汇总: {}".format(stats or ""))
+    lines.append("汇总: {}".format(stats or ""))
     return "\n".join(lines) + "\n"
 
 

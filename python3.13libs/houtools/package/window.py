@@ -1762,7 +1762,7 @@ class PackageProjectWindow(QWidget):
                 mode_text=ctx.get("mode_text", ""), prefix=ctx.get("prefix", ""),
                 failures=failures, notes=ctx.get("notes", []),
                 houdini_version=hou.applicationVersionString())
-            text = stamp + " 生成\n" + text
+            text = stamp + " 由开源工具 HouTools · Package Project 打包生成\n" + text
             log_path = os.path.join(package_dir, "package_log.txt")
             with open(log_path, "w", encoding="utf-8") as handle:
                 handle.write(text)

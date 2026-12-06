@@ -136,8 +136,10 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
 
 打包完成后（`_on_copy_done`，成功/失败都写）由 `collect.build_package_log()`
 生成纯文本明细，写入 `<包根>/<包名>/package_log.txt`（UTF-8），随包目录一起
-被 zip 归档。内容：生成时间、包目录/包名/Houdini 版本（`hou.applicationVersionString()`，
-window 注入，标记打包所用版本）/包根前缀/生成方式、逐条引用
+被 zip 归档。首部：时间戳行「…由开源工具 HouTools · Package Project 打包生成」
+（window 拼时间戳）+ 仓库地址行（`collect.REPO_URL` 常量，标明打包来源）；
+其后包目录/包名/Houdini 版本（`hou.applicationVersionString()`，window 注入，
+标记打包所用版本）/包根前缀/生成方式、逐条引用
 （节点:参数 → 源 → 目标）、复制计划、改名说明、失败项、汇总。复制计划经
 `collect.compact_copy_plan(plan)` 聚合：同一对（源目录 → 目标目录）合并成
 一行 + 文件数（`D:\...\v1 -> <包>\geo\...\v1（50 个文件）`），散文件保持
