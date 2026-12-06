@@ -34,10 +34,10 @@ def frame_node(editor, node):
         rect = editor.itemRect(node)
         mn = rect.min()
         sz = rect.size()
-        # 边距取节点尺寸的 1 倍（节点约占画面 1/3），视野留白更宽松；
+        # 边距取节点尺寸的 2 倍（节点约占画面 1/5），视野更开阔；
         # 矩形越大所需放大倍率越小，也更不容易触发 max_scale 缩放上限
-        pad_x = max(sz[0] * 1.0, 2.0)
-        pad_y = max(sz[1] * 1.0, 1.5)
+        pad_x = max(sz[0] * 2.0, 4.0)
+        pad_y = max(sz[1] * 2.0, 3.0)
         editor.setVisibleBounds(
             hou.BoundingRect(
                 mn[0] - pad_x, mn[1] - pad_y,
