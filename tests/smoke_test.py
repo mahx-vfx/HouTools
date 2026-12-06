@@ -10544,6 +10544,79 @@ def main():
     assert _pkg_win._checked == {1}
     print("package multi-select OK")
 
+    # 2026-12-06 用户实测反馈：表头勾选列此前是一片空白——点击能全选/全不选，
+    # 但没有任何可见提示。现在表头是三态复选框，随勾选集合同步。
+    from PySide6.QtCore import QRect as _PkgRect
+    from PySide6.QtWidgets import QStyle as _PkgStyle
+    from PySide6.QtWidgets import QStyleOptionViewItem as _PkgViewItemOpt
+
+    assert isinstance(_pkg_hdr, pkg_window._CheckHeader)
+    assert _pkg_win._table.horizontalHeader() is _pkg_win._check_header
+    assert _pkg_hdr.check_state == _PkgQt.PartiallyChecked    # 2 行只勾了 1 行
+    _pkg_win._set_rows_checked({0, 1}, True)
+    assert _pkg_hdr.check_state == _PkgQt.Checked
+    _pkg_win._set_all_checked(False)
+    assert _pkg_hdr.check_state == _PkgQt.Unchecked
+    _pkg_hdr.sectionClicked.emit(0)        # 表头点击：全不选 → 全勾
+    assert _pkg_win._checked == {0, 1}
+    assert _pkg_hdr.check_state == _PkgQt.Checked
+    _pkg_hdr.sectionClicked.emit(0)        # 再点：全勾 → 全不选
+    assert _pkg_win._checked == set()
+    assert _pkg_hdr.check_state == _PkgQt.Unchecked
+    _pkg_hdr.sectionClicked.emit(1)        # 点别的列不动勾选
+    assert _pkg_hdr.check_state == _PkgQt.Unchecked
+    # 单行勾选变化实时反映到表头
+    _pkg_win._table.item(0, 0).setCheckState(_PkgQt.Checked)
+    assert _pkg_win._checked == {0}
+    assert _pkg_hdr.check_state == _PkgQt.PartiallyChecked
+    # 指示器矩形与行内勾选框走同一个 subElementRect（落在各行勾选框正上方）
+    _cell = _PkgRect(0, 0, 34, 30)
+    _row_opt = _PkgViewItemOpt()
+    _pkg_win._table.itemDelegate().initStyleOption(
+        _row_opt, _pkg_win._table.model().index(0, 0))
+    _row_opt.rect = _cell
+    _indicator = _pkg_hdr.indicator_rect(_cell)
+    assert not _indicator.isEmpty() and _cell.contains(_indicator), _indicator
+    assert _indicator == _pkg_win._table.style().subElementRect(
+        _PkgStyle.SE_ItemViewItemCheckIndicator, _row_opt,
+        _pkg_win._table), _indicator
+    assert "全选" in _pkg_win._table.horizontalHeaderItem(0).toolTip()
+    # 表达式帧序列行：按序列显示，提示里说明表达式原样保留
+    _expr_tail = "cam.`padzero(4,clamp($F4,950,1099))`.jpg"
+    _pkg_win._refs = [pkg_collect.Ref(
+        kind="input", node_path="/obj/cam1", parm_name="vm_background",
+        raw="$HIP/images/untitled/" + _expr_tail,
+        abs_path="D:/p/images/untitled/cam.0950.jpg", token="$F",
+        files=["D:/p/images/untitled/cam.0950.jpg",
+               "D:/p/images/untitled/cam.0951.jpg"],
+        in_hip=True, expr_tail=_expr_tail)]
+    _pkg_win._targets = ["$HIP/tex/images/untitled/" + _expr_tail]
+    _pkg_win._checked = {0}
+    _pkg_win._fill_table()
+    # 只重建表格、没调 _update_status 时表头也必须已同步（截图脚本就这么用）
+    assert _pkg_hdr.check_state == _PkgQt.Checked
+    assert _pkg_win._table.item(0, 5).text() == "$HIP 内 · 序列 2 帧", \
+        _pkg_win._table.item(0, 5).text()
+    assert _pkg_win._table.item(0, 4).text() == \
+        "$HIP/tex/images/untitled/" + _expr_tail
+    assert "表达式" in _pkg_win._table.item(0, 4).toolTip()
+    _pkg_win._update_status()
+    assert _pkg_hdr.check_state == _PkgQt.Checked
+    # 还原成 2 条 fixture、只勾第 2 行（与进入本段时一致，供后续断言使用）
+    _pkg_win._refs = [pkg_collect.Ref(
+        kind="input", node_path="/obj/a", parm_name="file",
+        raw="a.jpg", abs_path="D:/p/a.jpg", files=["D:/p/a.jpg"],
+        in_hip=True),
+        pkg_collect.Ref(kind="output", node_path="/obj/b", parm_name="picture",
+                        raw="b.$F4.exr", abs_path="D:/p/b.$F4.exr", files=[])]
+    _pkg_win._targets = ["$HIP/tex/a.jpg", "$HIP/render/b.$F4.exr"]
+    _pkg_win._checked = {1}
+    _pkg_win._fill_table()
+    assert _pkg_hdr.check_state == _PkgQt.PartiallyChecked
+    _pkg_win._update_status()
+    assert _pkg_hdr.check_state == _PkgQt.PartiallyChecked
+    print("package header check box OK")
+
     # P2-01 回归：布局冲突按勾选集合判定——未勾选的问题行不得阻断打包
     _pkg_win._root_path_edit.setText("D:/out")
     _pkg_win._refs = [

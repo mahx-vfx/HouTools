@@ -302,6 +302,19 @@ objectName=`htWindow`，主按钮走 components.PrimaryButton（htRole=primary�
 
 - **表格 6 列**：勾选 / 节点 / 参数 / 参数现值 / 打包后参数值 / 状态（类型列已并入状态文案）；勾选列 Fixed 34px，数据列 `Interactive` 可拖宽，`setStretchLastSection(True)` 让状态列吸收余宽。**字号 Ctrl+滚轮**：在表格上缩放 7–24pt（夹紧），行高 `resizeRowsToContents()` 跟随；`_fill_table` 末尾也调用一次，重扫后新行保持当前字号。基线字号 `_table_default_pt` 在 `tool_fonts.apply` 之后取一次；只影响本窗口会话，不持久化。
 - **勾选 = Windows 文件夹式多选**：`QAbstractItemView.ExtendedSelection` + `SelectRows`（Ctrl 加选 / Shift 连选 / 拖拽框选 / Ctrl+A）；选中多行后点任一行勾选框 → 整批切换（点勾选框会让 selection 收窄，选区快照必须在 `eventFilter` 的 `MouseButtonPress` 里存进 `_check_batch_rows`，`_on_item_changed` 再用）；空格切换选区；点表头勾选列 = 全选/全不选。批量 `setCheckState` 用 `_filling` 标志包住，避免 `itemChanged` 逐行回灌。
+- **表头三态全选框**（2026-12-06 用户实测反馈：表头勾选列此前一片空白，点击能
+  全选/全不选却没有任何可见提示）：`_CheckHeader(QHeaderView)` 经
+  `setHorizontalHeader()` 装到表格上，勾选列分节里画复选框（未勾 / 全勾 / 部分
+  勾选），点击仍走 `sectionClicked` → `_on_header_clicked`；状态是勾选集合的派生态：
+  `_update_status()`（各交互路径都会走到）和 `_fill_table()` 末尾都调
+  `_sync_header_check()`——后者不能省，只重建表格、不刷状态栏的调用方（离屏截图
+  脚本直接灌演示数据）否则会看到上一次的表头状态。两个坑（离屏实测）：
+  - **基类 `paintSection()` 画完后 painter 的裁剪区被留成空矩形**（`hasClipping()`
+    为真、范围 0×0）——补画前必须用 `painter.save()` / `restore()` 包住基类调用，
+    否则后画的指示器整块被裁掉、三种状态表头都是空白；
+  - `subElementRect(SE_ItemViewItemCheckIndicator)` 的 option **缺
+    `HasCheckIndicator` feature 时直接返回空矩形**（行内的 option 是 delegate 填好的）。
+    补上 feature 后表头指示器与行内勾选框走同一套 style 几何，自然对齐，不要手工居中。
 - **双击行** → `ui.networknav.jump_to_node(node_path, prefix="Package Project")`。
 - **跳转前无条件切 Manual 更新模式**（2026-11-20 约定，二版收紧）：
   Auto Update / OnMouseUp 下跳到 filecache/sim/karma 等重节点都会当场重烤
@@ -399,5 +412,6 @@ argv 解析，Python 给整段加引号后它看到的是 `"/select,C:\x y\a.jpg
   - 布局与目标：`build_layout(by_category=True)`、`target_for` 的 `$HIP`/$JOB 写法、`copy_plan` 去重、`is_within` 越界、重复目标冲突、`_norm_slash` 混合分隔符；表达式帧序列 `_gather_ref` → `resolve` → `build_layout`（整段帧收全、目标保留表达式、两种拒绝写法、普通模板对照）。
   - 窗口：6 列 / 勾选列 Fixed 34px / 数据列 Interactive / 包根下拉只两项 / 输出目录输入框 / 暂停-继续-中断按钮联动 / 自动 zip 标志 / 重置清空 / 缓存目录行 `in_hip` 弱化 / `reveal` 缺失路径抛 OSError。
   - 线程：`_WorkerGate` 暂停阻塞与 cancel 唤醒、worker 生命周期与延迟关闭协议、复制/压缩临时名带 PID + 线程 id、无 `~htpart` / `.part` 残留。
+  - 表头三态复选框：状态随勾选集合同步（含只重建表格的路径）、点击切换、指示器矩形与行内勾选框同一套几何。
 - `tests/test_theme_tokens.py`：窗口不得写裸 hex。
 - 页面/手册同步：`tests/test_about_sync.py`。

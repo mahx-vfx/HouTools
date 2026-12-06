@@ -46,12 +46,13 @@ import shutil
 import threading
 import zipfile
 
-from PySide6.QtCore import Qt, QEvent, QThread, QTimer, Signal
+from PySide6.QtCore import Qt, QEvent, QRect, QThread, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QFileDialog, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMenu, QPlainTextEdit, QProgressBar,
-    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QPushButton, QStyle, QStyleOptionViewItem, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from houtools.package import collect, paths
@@ -479,6 +480,74 @@ class _ZipWorker(QThread):
             pass
 
 
+class _CheckHeader(QHeaderView):
+    """表头勾选列的三态复选框（Windows 详细信息视图的全选框）。
+
+    只负责画与记住状态：点击仍走 ``QHeaderView.sectionClicked`` →
+    ``PackageProjectWindow._on_header_clicked``（全选 / 全不选），状态由窗口
+    按勾选集合用 ``set_check_state()`` 同步。指示器用与表格行相同的
+    ``PE_IndicatorItemViewItemCheck`` 原语、同样的 option 类型与 widget 上下文
+    绘制，外观跟着主题和调色板走，不另写颜色（不引入裸 hex）。
+    """
+
+    _STATES = {Qt.Unchecked: QStyle.State_Off,
+               Qt.Checked: QStyle.State_On,
+               Qt.PartiallyChecked: QStyle.State_NoChange}
+
+    def __init__(self, section, parent=None):
+        super().__init__(Qt.Horizontal, parent)
+        self._section = section
+        self.check_state = Qt.Unchecked
+
+    def set_check_state(self, state):
+        """窗口按勾选集合同步：未勾 / 全勾 / 部分勾选。"""
+        if state != self.check_state:
+            self.check_state = state
+            self.updateSection(self._section)
+
+    def indicator_rect(self, section_rect):
+        """指示器矩形：与行内勾选框走同一个 subElementRect，正好落在各行勾选框的正上方。
+
+        行内勾选框的 option 由 delegate 填好 ``HasCheckIndicator``；缺了这个
+        feature，style 对该 subElement 直接返回空矩形（离屏实测），所以这里要补上。
+        """
+        option = QStyleOptionViewItem()
+        option.initFrom(self)
+        option.rect = section_rect
+        option.features |= QStyleOptionViewItem.HasCheckIndicator
+        rect = self.style().subElementRect(
+            QStyle.SE_ItemViewItemCheckIndicator, option, self)
+        if rect.isEmpty():
+            # 个别 style 仍不给尺寸：按行内勾选框最终使用的 pixelMetric 自己拼
+            style = self.style()
+            height = style.pixelMetric(QStyle.PM_IndicatorHeight, option, self)
+            rect = QRect(section_rect.left() + style.pixelMetric(
+                QStyle.PM_FocusFrameHMargin, option, self) + 1,
+                section_rect.top() + (section_rect.height() - height) // 2,
+                style.pixelMetric(QStyle.PM_IndicatorWidth, option, self), height)
+        return rect
+
+    def paintSection(self, painter, rect, logicalIndex):  # noqa: N802 — Qt 命名约定
+        # 坑：基类画完分节后 painter 的裁剪区被留成空矩形（hasClipping=True、
+        # 范围 0×0），不 save/restore 的话之后补画的指示器会被整块裁掉——
+        # 离屏实测三种状态表头都是空白才发现。
+        painter.save()
+        super().paintSection(painter, rect, logicalIndex)
+        painter.restore()
+        if logicalIndex != self._section or rect.isEmpty():
+            return
+        option = QStyleOptionViewItem()
+        option.initFrom(self)
+        option.rect = self.indicator_rect(rect)
+        # 行内勾选框由 delegate 以 State_On/Off/NoChange 画，不带 MouseOver
+        option.state &= ~QStyle.State_MouseOver
+        option.state |= self._STATES[self.check_state]
+        # widget 上下文取表格：与行内勾选框命中同一套样式表规则
+        self.style().drawPrimitive(
+            QStyle.PE_IndicatorItemViewItemCheck, option, painter,
+            self.parentWidget())
+
+
 class PackageProjectWindow(QWidget):
     """工程打包主窗口（窗口模式）/ 工具页（embedded=True 页面模式）。"""
 
@@ -766,8 +835,15 @@ class PackageProjectWindow(QWidget):
 
         # 预览表
         self._table = QTableWidget(0, 6, self)
+        # 表头换成会画三态全选框的子类：此前勾选列表头是一片空白，点击能
+        # 全选/全不选但没有任何可见提示（2026-12-06 用户实测反馈）。
+        # 表头的 parent 归表格（setHorizontalHeader 转移所有权）。
+        self._check_header = _CheckHeader(_COL_CHECK, self._table)
+        self._table.setHorizontalHeader(self._check_header)
         self._table.setHorizontalHeaderLabels(
             ["", "节点", "参数", "参数现值", "打包后参数值", "状态"])
+        self._table.horizontalHeaderItem(_COL_CHECK).setToolTip(
+            "全选 / 全不选：点击切换；框里是横线表示只勾了一部分")
         self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         # Windows 资源管理器风格多选（2026-11-20 用户拍板）：Ctrl 加选 /
@@ -791,6 +867,8 @@ class PackageProjectWindow(QWidget):
         # H21 / PySide6 6.5 会把表头指针粘连成 QAbstractScrollArea 包装，
         # 取派生 API 前按 C++ 指针重包（见 ui/qtcompat）。重包失败也要
         # 保住窗口可用：只是少几列自适应策略，不能让整个工具打不开。
+        # 表头是上面装的 _CheckHeader 实例；重包到基类只为取 resize API，
+        # 画三态复选框的是 Python 对象本身（rewrap 对已是目标类型即短路）。
         header = qtcompat.rewrap(self._table.horizontalHeader(), QHeaderView)
         self._table.setColumnWidth(_COL_CHECK, 34)
         # 全部数据列 Interactive：鼠标拖列边界直接调宽（2026-11-20 用户要求）。
@@ -834,7 +912,7 @@ class PackageProjectWindow(QWidget):
             "勾选全部行。表格支持 Windows 文件夹式多选：Ctrl 加选 / "
             "Shift 连选 / 拖拽框选，选中多行后点任一勾选框或按空格可整批"
             "一起切换，Ctrl+A 全选行，右键可批量勾选/取消/反选，"
-            "点表头勾选列也能全选/全不选")
+            "点表头的全选框也能全选/全不选（框里是横线 = 只勾了一部分）")
         self._select_all_btn.clicked.connect(lambda: self._set_all_checked(True))
         btn_row.addWidget(self._select_all_btn)
         self._clear_btn = QPushButton("清空")
@@ -1170,6 +1248,9 @@ class PackageProjectWindow(QWidget):
             if getattr(ref, "builtin", False):
                 tip = ("Houdini 安装目录内置资源（$HH/$HFS），非工程素材；"
                        "取消勾选即可不打包。\n" + tip)
+            if getattr(ref, "expr_tail", ""):
+                tip = ("文件名里的表达式原样保留，打包只换目录、表达式继续"
+                       "逐帧生效。\n" + tip)
             for column, cell in enumerate(cells):
                 # tooltip 按单元项挂载，只在悬停打包项时显示（用户反馈：
                 # 表格级 tooltip 会在空白区域也弹，干扰视线）
@@ -1179,6 +1260,10 @@ class PackageProjectWindow(QWidget):
         # 行高跟随当前字号（缩放后重扫的场景行数会变，新行也要套用）
         self._table.resizeRowsToContents()
         self._filling = False
+        # 表格按 _checked 重建完，表头全选框要立刻与之一致：只调 _fill_table
+        # 不调 _update_status 的调用方（如离屏截图脚本直接灌演示数据）否则
+        # 会看到上一次的表头状态（6 行勾 5 行、表头却显示未勾）
+        self._sync_header_check()
 
     def _on_item_changed(self, item):
         if self._filling or item.column() != _COL_CHECK:
@@ -1233,11 +1318,27 @@ class PackageProjectWindow(QWidget):
         self._set_rows_checked(rows, not rows.issubset(self._checked))
 
     def _on_header_clicked(self, section):
-        """点表头勾选列：全选 / 全不选（Windows 详细信息视图的表头复选框）。"""
+        """点表头勾选列：全选 / 全不选（表头三态复选框，全勾时点了变全不选）。"""
         if section != _COL_CHECK:
             return
         rows = set(range(self._table.rowCount()))
         self._set_rows_checked(rows, not rows.issubset(self._checked))
+
+    def _sync_header_check(self):
+        """表头全选框跟随勾选集合：全未勾 / 全勾 / 部分勾选（三态）。
+
+        只数表格里实际存在的行：测试或异常路径下 ``_checked`` 可能留着
+        越界的旧行号，不能让它把「全勾」算成「部分勾选」。
+        """
+        total = self._table.rowCount()
+        count = sum(1 for row in range(total) if row in self._checked)
+        if count == 0:
+            state = Qt.Unchecked
+        elif count == total:
+            state = Qt.Checked
+        else:
+            state = Qt.PartiallyChecked
+        self._check_header.set_check_state(state)
 
     def _set_all_checked(self, checked):
         self._checked = set(range(len(self._refs))) if checked else set()
@@ -1270,6 +1371,9 @@ class PackageProjectWindow(QWidget):
 
     def _update_status(self):
         refs = self._selected_refs()
+        # 表头全选框是勾选集合的派生态：每次勾选变化都从这里同步，单一批
+        # 量/右键/空格/表头各条路径不必各自记得去改它
+        self._sync_header_check()
         # 用纯函数按当前勾选重算：取消勾选某项后，它的文件立刻从"待复制
         # 文件数/体积"里消失（用户反馈该项曾不更新）。plan 的键可能与
         # ref.files 大小写/分隔符不同，用 normcase 匹配兜底。
