@@ -56,7 +56,26 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   tooltip 说明"非工程素材，取消勾选即可不打包"，避免误认成工程文件。
   判定用纯函数 `paths.is_builtin_ref()`（匹配 `$HH/`、`${HFS}` 等前缀），
   经 `Candidate.builtin` → `Ref.builtin` 传递。
-- **反引号表达式不碰**：`` `chs("...")` `` 展开即冻结，改写等于破坏表达式。
+- **反引号表达式**：整值都是表达式的参数（`` `chs("../x")` ``，`raw.startswith("`")`）
+  不碰——展开即冻结，改写等于破坏表达式。
+- **帧号由内嵌表达式算出**（2026-12-06 用户实测修复）：
+  ``cam.`padzero(4,clamp($F4,950,1099))`.jpg``（Video to Sequence 给相机背景写的
+  格式）此前被误判「引用缺失」——`mask_frame_tokens` 把表达式里的 `$F4` 也换成了
+  MARKER，而 `hou.text.expandString` 对反引号整段求值，
+  `padzero(4,clamp(__HTFRAME__,…))` 求值失败、展开成 `cam..jpg`。现行规则：
+  - `paths.mask_frame_tokens` 只遮罩**反引号之外**的帧模板（`split_backtick_exprs`
+    切分；落单的反引号不构成表达式）；
+  - 帧模板只出现在表达式里 → `collect._expand_expr_frame`：不走模板遮罩，按当前帧
+    `parm.evalAsString()` 取具体文件，`expr_tail` 记原始值的文件名段
+    （`paths.expr_file_tail`）；`resolve()` 用 `_expr_frame_files` 按文件名段结构
+    glob 整段帧——最后一个表达式之后的静态尾部 + 末尾数字段，所以
+    ``shot_`padzero(4,$F)`_beauty.exr`` 这种帧号后带字符的命名也收全
+    （`_frames_from_path` 会把它当成单个文件）；
+  - 改写目标 = `<前缀>/<子目录>/<expr_tail>`：表达式原样保留、只换目录
+    （`parm.set()` 写回带反引号的值后表达式仍逐帧生效，hython 实证）；
+  - 拒绝并计入「表达式驱动」跳过统计：表达式内外都有帧模板；表达式含路径分隔符
+    （``chs("sub/a")`` 可能算出目录，保留文件名段会指不到复制落点）；没有
+    表达式外的分隔符（无文件名段可保留）。
 - **表达式驱动参数拒绝**（2026-11 复审补充）：`parm.keyframes()` 非空 → 跳过
   （对齐 filecache_abs_path 的拒绝语义）——`parm.set()` 不覆盖已有表达式
   （paste_bbox 实测），对表达式参数写静态值只会虚报"改写成功"而表达式继续
@@ -110,7 +129,8 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   `$HIP` 省略包名是因为 hip 另存进 `<原 $HIP>/<包名>/` 后会话的 `$HIP`
   变成包目录，再带一层包名会得到 `<包目录>/<包名>/…`（多一级、读取不到）。
   `$JOB` 是工具在打包时用 `putenv` 固定的会话变量，不随另存变化，必须带
-  包名才指向包目录。两种写法都随包可移植。帧模板 `$F4` 原样保留。
+  包名才指向包目录。两种写法都随包可移植。帧模板 `$F4` 原样保留；帧号由内嵌
+  表达式算出的序列保留原始文件名段（含反引号表达式，见扫描规则），只换目录。
 
 ## 打包日志
 
@@ -357,8 +377,10 @@ argv 解析，Python 给整段加引号后它看到的是 `"/select,C:\x y\a.jpg
 ## 已知边界
 
 - 只收被场景**引用**的文件；`$HIP` 里没被引用的散落缓存不会自动带上。
-- 不解析表达式依赖（`chs()` / Python 表达式）——表达式驱动参数直接跳过
-  （见扫描规则）；不处理 `op:` 协议路径。
+- 不解析表达式依赖（`chs()` / Python 表达式）——整值是表达式 / 关键帧驱动的参数
+  直接跳过（见扫描规则）；路径中段不含帧变量的 `` `chs("…")` `` 经
+  `hou.text.expandString` 展开为空（该函数没有节点上下文），按缺失列出。帧号由
+  表达式算出的序列已支持。不处理 `op:` 协议路径。
 - 不做贴图转码/降分辨率；不处理 unlocked HDA 内部参数的导出问题。
 - `$F` 之外的帧写法（`%04d`）不识别；UDIM 只识别 `<UDIM>`（4 位 Tile），
   `<UVTILE>`（u1_v1）暂不支持。
@@ -373,8 +395,8 @@ argv 解析，Python 给整段加引号后它看到的是 `"/select,C:\x y\a.jpg
 ## 测试
 
 - `tests/smoke_test.py`：
-  - `paths` 纯函数：帧模板 / `needs_packaging` / POSIX 绝对形态 / `flatten_dir` / 包名净化 / `category_for` / `category_subdir_for` / `default_package_name` / `target_prefix` / `scene_signature` / `selection_summary` / `build_package_log` / `compact_copy_plan`。
-  - 布局与目标：`build_layout(by_category=True)`、`target_for` 的 `$HIP`/$JOB 写法、`copy_plan` 去重、`is_within` 越界、重复目标冲突、`_norm_slash` 混合分隔符。
+  - `paths` 纯函数：帧模板 / `needs_packaging` / POSIX 绝对形态 / `flatten_dir` / 包名净化 / `category_for` / `category_subdir_for` / `default_package_name` / `target_prefix` / `scene_signature` / `selection_summary` / `build_package_log` / `compact_copy_plan`；反引号切分与「只遮罩表达式外」（`split_backtick_exprs` / `frame_token_in_expr` / `expr_file_tail` / `expr_has_separator`）。
+  - 布局与目标：`build_layout(by_category=True)`、`target_for` 的 `$HIP`/$JOB 写法、`copy_plan` 去重、`is_within` 越界、重复目标冲突、`_norm_slash` 混合分隔符；表达式帧序列 `_gather_ref` → `resolve` → `build_layout`（整段帧收全、目标保留表达式、两种拒绝写法、普通模板对照）。
   - 窗口：6 列 / 勾选列 Fixed 34px / 数据列 Interactive / 包根下拉只两项 / 输出目录输入框 / 暂停-继续-中断按钮联动 / 自动 zip 标志 / 重置清空 / 缓存目录行 `in_hip` 弱化 / `reveal` 缺失路径抛 OSError。
   - 线程：`_WorkerGate` 暂停阻塞与 cancel 唤醒、worker 生命周期与延迟关闭协议、复制/压缩临时名带 PID + 线程 id、无 `~htpart` / `.part` 残留。
 - `tests/test_theme_tokens.py`：窗口不得写裸 hex。

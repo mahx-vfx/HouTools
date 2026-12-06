@@ -12,8 +12,11 @@
   `sopoutput` 求值拿真实路径、严格 glob 整段帧，改写的参数定为 `basedir`。
 - **UDIM**：`texture.<UDIM>.exr` 这类贴图模板按 4 位 Tile 号（1001–1999）
   枚举复制，参数里保留 `<UDIM>` 模板（不同语义，不与 `$F` 混用）。
-- 过滤非素材：节点路径、目录值、`$HIP/galleries`、`$HIP/backup`、反引号
-  表达式；表达式驱动（keyframes 非空）的参数也跳过。
+- 过滤非素材：节点路径、目录值、`$HIP/galleries`、`$HIP/backup`、整值都是
+  反引号表达式的参数；表达式驱动（keyframes 非空）的参数也跳过。
+- **帧号由内嵌表达式算出**（``cam.`padzero(4,clamp($F4,950,1099))`.jpg``，
+  Video to Sequence 给相机背景写的格式）：按当前帧把参数求值成具体文件，
+  再按文件名段的结构 glob 整段帧；改写只换目录，文件名段（含表达式）原样保留。
 - **两阶段扫描**：``gather()`` 只在主线程读 HOM（节点/参数/展开），
   ``resolve()`` 只做文件系统检查（isfile/glob/isdir）——后者可以放
   QThread，扫描大型工程/网络盘时不阻塞 GUI。``collect()`` 是两者串联，
@@ -73,6 +76,8 @@ class Ref:
     rewrite_dir: bool = False  # True = 改的是目录参数（filecache basedir）
     basedir: str = ""          # rewrite_dir 时的目录绝对路径
     builtin: bool = False      # $HH/$HFS 内置引用（Houdini 安装目录资源）
+    # 非空 = 文件名段由反引号表达式算出帧号：改写目标原样保留这一段，只换目录
+    expr_tail: str = ""
 
     @property
     def is_sequence(self):
@@ -109,6 +114,7 @@ class Candidate:
     rewrite_dir: bool = False
     basedir: str = ""
     builtin: bool = False
+    expr_tail: str = ""
 
 
 def _hou():
@@ -363,6 +369,60 @@ def _expand(parm, raw):
     return expanded, "", expanded
 
 
+def _expr_frame_files(expanded, tail):
+    """表达式算帧号的引用：按文件名段的结构 glob 整段帧。
+
+    ``tail`` 是原始值的文件名段（含反引号表达式），最后一个表达式之后的
+    静态尾部记作 ``S``。当前帧的具体文件名去掉 ``S``、再去掉末尾数字段就是
+    glob 前缀——``shot_`padzero(4,$F)`_beauty.exr`` 这种帧号后面还带字符的
+    名字也能收全；``_frames_from_path`` 只认「末尾数字段 + 字母开头的扩展名
+    链」，对不上时会把序列当成单个文件。结构对不上或一帧都没 glob 到时回退
+    ``_frames_from_path``（缺帧的引用仍按「当前帧文件在不在」判缺失）。
+    """
+    directory, name = os.path.split(expanded)
+    static_suffix = tail.rpartition("`")[2]
+    if static_suffix:
+        if not name.endswith(static_suffix):
+            return _frames_from_path(expanded)
+        name = name[:-len(static_suffix)]
+    match = re.search(r"[0-9]+$", name)
+    if match is None:
+        return _frames_from_path(expanded)
+    files = _digit_files(os.path.join(directory, name[:match.start()]),
+                         static_suffix)
+    return files or _frames_from_path(expanded)
+
+
+def _expand_expr_frame(parm, raw):
+    """帧号由内嵌表达式算出的路径：按当前帧求值成具体文件。
+
+    ``cam.`padzero(4,clamp($F4,950,1099))`.jpg`` 这类值不能走 ``_expand``：
+    模板遮罩会把表达式里的 ``$F4`` 一起换掉，表达式求值失败、展开成
+    ``cam..jpg``，整条引用被误判缺失（2026-12-06 用户实测）。这里改用
+    ``parm.evalAsString()`` 拿当前帧的具体文件，整段帧由 ``resolve()`` 用
+    ``_expr_frame_files`` 按文件名段的结构 glob；``expr_tail`` 是原始值的
+    文件名段，改写目标原样保留它（表达式继续逐帧生效，只换目录）。
+
+    返回 ``(具体路径, "$F", 具体路径, 文件名段)``；没有可保留的文件名段、
+    表达式含路径分隔符（见 ``paths.expr_has_separator``）或求不出具体文件时
+    返回 None。
+    """
+    hou = _hou()
+    tail = paths.expr_file_tail(raw)
+    if not tail or paths.expr_has_separator(tail):
+        return None
+    try:
+        expanded = parm.evalAsString()
+    except Exception:
+        return None
+    if not expanded:
+        return None
+    if not paths.is_absolute_like(expanded):
+        expanded = os.path.normpath(os.path.join(
+            hou.text.expandString("$HIP"), expanded))
+    return expanded, "$F", expanded, tail
+
+
 def _gather_ref(node, parm, include_output=False):
     """单个参数 → (Candidate|None, 排除原因|None)。"""
     name = parm.name()
@@ -404,10 +464,26 @@ def _gather_ref(node, parm, include_output=False):
     if not _looks_like_file_path(raw):
         return None, None
 
-    resolved = _expand(parm, raw)
+    # 帧模板只出现在反引号表达式里（cam.`padzero(4,clamp($F4,950,1099))`.jpg）：
+    # 不能走模板遮罩，按当前帧求值取具体文件（见 _expand_expr_frame）。
+    expr_frame = paths.frame_token_in_expr(raw)
+    if expr_frame and paths.frame_token_outside_expr(raw):
+        # 表达式内外都有帧模板：求值会丢掉外面的 $F4、遮罩会毁掉里面的
+        # 表达式，两种写法无法同时保留——按表达式驱动拒绝
+        return None, "expr"
+    if expr_frame:
+        # 文件名段没法原样保留（表达式含分隔符）或求不出具体文件：同样按
+        # 表达式驱动计入跳过统计，不要静默不出现在列表里
+        resolved = _expand_expr_frame(parm, raw)
+        if resolved is None:
+            return None, "expr"
+        expr_tail = resolved[3]
+    else:
+        resolved = _expand(parm, raw)
+        expr_tail = ""
     if resolved is None:
         return None, None
-    expanded, token, abs_path = resolved
+    expanded, token, abs_path = resolved[:3]
     # 与 _is_noise 同口径：UNC 网络路径（//server/...）不是 Houdini 节点路径，
     # 不能在这里提前判 noise（2026-11-19 合并后复审）
     if expanded.startswith("/") and not expanded.startswith("//") \
@@ -423,6 +499,7 @@ def _gather_ref(node, parm, include_output=False):
         token=token,
         absolute_raw=paths.needs_packaging(raw),
         builtin=paths.is_builtin_ref(raw),
+        expr_tail=expr_tail,
     ), None
 
 
@@ -469,8 +546,13 @@ def resolve(candidates, hip_dir, include_output=False, should_cancel=None,
         if _is_noise(expanded, hip):
             skip_stats["noise"] = skip_stats.get("noise", 0) + 1
             continue
+        # 候选是鸭子类型（测试直接喂 SimpleNamespace）：新增字段用 getattr 取
+        expr_tail = getattr(cand, "expr_tail", "")
         if cand.rewrite_dir:
             files = _frames_from_path(cand.abs_path)
+        elif expr_tail:
+            # 表达式算帧号：expanded 是当前帧的具体文件，按文件名段结构 glob
+            files = _expr_frame_files(cand.expanded, expr_tail)
         elif cand.token == paths.UDIM_TOKEN:
             files = _udim_files(expanded)
         elif cand.token:
@@ -493,6 +575,7 @@ def resolve(candidates, hip_dir, include_output=False, should_cancel=None,
             rewrite_dir=cand.rewrite_dir,
             basedir=cand.basedir if cand.rewrite_dir else "",
             builtin=cand.builtin,
+            expr_tail=expr_tail,
         ))
     return refs, skip_stats
 
@@ -765,7 +848,9 @@ def build_layout(refs, prefix, base_dir="", package_name=paths.PACKAGE_DIR,
         base_sub = subdir_of(ref.abs_path, ref.kind)
         sub = assign(src_dir, base_sub)
         note_renamed(src_dir, sub, base_sub)
-        targets.append(target_of(sub, os.path.basename(ref.abs_path)))
+        # 表达式算帧号的引用：文件名段（含反引号表达式）原样保留，只换目录
+        targets.append(target_of(
+            sub, getattr(ref, "expr_tail", "") or os.path.basename(ref.abs_path)))
         if not base_dir:
             continue
         for file_path in ref.files:

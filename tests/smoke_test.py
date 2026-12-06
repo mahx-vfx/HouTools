@@ -10072,6 +10072,34 @@ def main():
     _masked = pkg_paths.mask_frame_tokens("D:/c/foo.$F4.exr")
     assert pkg_paths.MARKER in _masked and "$F4" not in _masked
     assert pkg_paths.unmask(_masked, "$F4").endswith("$F4.exr")
+    # 2026-12-06 用户实测：帧号由反引号表达式算出的路径
+    # （cam.`padzero(4,clamp($F4,950,1099))`.jpg，Video to Sequence 给相机
+    # 背景写的格式）被误判「引用缺失」。根因：模板遮罩把表达式里的 $F4 也
+    # 换成了 MARKER，表达式求值失败、展开成 cam..jpg。遮罩只能作用于表达式之外。
+    _expr_raw = "$HIP/images/untitled/cam.`padzero(4,clamp($F4,950,1099))`.jpg"
+    assert pkg_paths.frame_token_in_expr(_expr_raw)
+    assert not pkg_paths.frame_token_outside_expr(_expr_raw)
+    assert pkg_paths.mask_frame_tokens(_expr_raw) == _expr_raw
+    assert not pkg_paths.frame_token_in_expr("cam.$F4.jpg")
+    assert pkg_paths.frame_token_outside_expr("cam.$F4.jpg")
+    assert not pkg_paths.frame_token_in_expr("cam.jpg")
+    # 表达式外仍有普通模板时照常遮罩，表达式里的 $F 原样保留
+    _mixed_masked = pkg_paths.mask_frame_tokens("cam_${F4}_`padzero(4,$F)`.jpg")
+    assert _mixed_masked == "cam_" + pkg_paths.MARKER + "_`padzero(4,$F)`.jpg", \
+        _mixed_masked
+    # 落单的反引号不构成表达式：其后的 $F 仍按普通模板处理
+    assert not pkg_paths.frame_token_in_expr("cam.`padzero(4,$F).jpg")
+    assert pkg_paths.frame_token_outside_expr("cam.`padzero(4,$F).jpg")
+    # 文件名段 = 最后一个「表达式外」分隔符之后的部分（原样，含表达式）
+    assert pkg_paths.expr_file_tail(_expr_raw) == \
+        "cam.`padzero(4,clamp($F4,950,1099))`.jpg"
+    assert pkg_paths.expr_file_tail("cam.`padzero(4,$F)`.jpg") == ""
+    assert pkg_paths.expr_file_tail('$HIP/a/`chs("x/y")`.jpg') == \
+        '`chs("x/y")`.jpg'
+    assert pkg_paths.expr_has_separator('`chs("sub/a")`')
+    assert not pkg_paths.expr_has_separator(
+        "cam.`padzero(4,clamp($F4,950,1099))`.jpg")
+    print("package expr frame helpers OK")
     assert pkg_paths.needs_packaging("D:/tex/a.jpg")
     assert pkg_paths.needs_packaging("\\\\server\\share\\a.jpg")
     assert not pkg_paths.needs_packaging("$HIP/tex/a.jpg")
@@ -10955,6 +10983,115 @@ def main():
         assert pkg_collect._expand(
             None, "D:/tex/foo.<UDIM>.$F4.exr") is None
     print("mixed UDIM/frame template OK")
+
+    # 2026-12-06 用户实测：帧号由内嵌表达式算出的序列被误判「引用缺失」。
+    # gather 改为按当前帧求值取具体文件（不走模板遮罩），resolve 按文件名段
+    # 结构 glob 整段帧，改写目标保留表达式、只换目录。
+    class _ExprParm:
+        def __init__(self, raw, evaluated):
+            self._raw = raw
+            self._evaluated = evaluated
+
+        def name(self):
+            return "vm_background"
+
+        def keyframes(self):
+            return ()
+
+        def unexpandedString(self):
+            return self._raw
+
+        def isAtDefault(self):
+            return False
+
+        def evalAsString(self):
+            return self._evaluated
+
+    class _CamNode:
+        def type(self):
+            return _types.SimpleNamespace(name=lambda: "cam")
+
+        def path(self):
+            return "/obj/cam1"
+
+    _EXPR_TAIL = "cam.`padzero(4,clamp($F4,950,1099))`.jpg"
+    _seq_dir = tempfile.mkdtemp(prefix="pkg_exprseq_")
+    try:
+        _seq_img = Path(_seq_dir) / "images" / "untitled"
+        _seq_img.mkdir(parents=True)
+        for _name in ("cam.0950.jpg", "cam.0951.jpg", "cam.1099.jpg",
+                      "cam.backup.jpg", "shot_0950_beauty.exr",
+                      "shot_0951_beauty.exr"):
+            (_seq_img / _name).write_bytes(b"x")
+        _cur = str(_seq_img / "cam.0950.jpg")       # 当前帧求值出的具体文件
+        _expand_calls = []
+        _saved_expand = pkg_collect._expand
+
+        def _gather(raw, evaluated):
+            """表达式帧序列的 gather：桩掉 hou，并盯住模板遮罩路径有没有被走。"""
+            def _spy(*args):
+                _expand_calls.append(1)
+                return _saved_expand(*args)
+
+            pkg_collect._expand = _spy
+            try:
+                with _patched_hou(lambda v: v):
+                    return pkg_collect._gather_ref(
+                        _CamNode(), _ExprParm(raw, evaluated))
+            finally:
+                pkg_collect._expand = _saved_expand
+
+        _cand, _reason = _gather("$HIP/images/untitled/" + _EXPR_TAIL, _cur)
+        assert _cand is not None and _reason is None, (_cand, _reason)
+        assert _cand.token == "$F" and _cand.expr_tail == _EXPR_TAIL
+        assert os.path.normcase(_cand.expanded) == os.path.normcase(_cur)
+        _seq_refs, _ = pkg_collect.resolve([_cand], _seq_dir)
+        # 整段帧收全，非帧数字文件（cam.backup.jpg）不混入
+        assert [os.path.basename(f) for f in _seq_refs[0].files] == [
+            "cam.0950.jpg", "cam.0951.jpg", "cam.1099.jpg"], _seq_refs[0].files
+        assert _seq_refs[0].is_sequence and not _seq_refs[0].missing
+        assert _seq_refs[0].expr_tail == _EXPR_TAIL
+        assert _seq_refs[0].in_hip
+        _t, _p, _n, _c = pkg_collect.build_layout(
+            _seq_refs, "$HIP", "C:/hip", "pack", _seq_dir, by_category=True)
+        # 改写目标只换目录、表达式原样保留；复制计划覆盖整段帧
+        assert _t == ["$HIP/tex/images/untitled/" + _EXPR_TAIL], _t
+        assert not _c
+        assert len(_p) == 3, _p
+        _plan_by_key = {os.path.normcase(k): v for k, v in _p.items()}
+        assert _plan_by_key[os.path.normcase(_cur)] == os.path.normpath(
+            "C:/hip/pack/tex/images/untitled/cam.0950.jpg"), _p
+        # 帧号后面还带字符的命名同样收全（_frames_from_path 会把它当成单个文件）
+        _beauty_tail = "shot_`padzero(4,clamp($F4,950,1099))`_beauty.exr"
+        _cand_b, _ = _gather("$HIP/images/untitled/" + _beauty_tail,
+                             str(_seq_img / "shot_0950_beauty.exr"))
+        _refs_b, _ = pkg_collect.resolve([_cand_b], _seq_dir)
+        assert [os.path.basename(f) for f in _refs_b[0].files] == [
+            "shot_0950_beauty.exr", "shot_0951_beauty.exr"], _refs_b[0].files
+        assert _cand_b.expr_tail == _beauty_tail
+        # 序列一帧都不在：仍按缺失列出，路径是当前帧求出的具体文件
+        # （修复前展开成 cam..jpg 这种残值）
+        _cand_m, _ = _gather("$HIP/images/untitled/none." +
+                             "`padzero(4,clamp($F4,950,1099))`" + ".jpg",
+                             str(_seq_img / "none.1000.jpg"))
+        _refs_m, _ = pkg_collect.resolve([_cand_m], _seq_dir)
+        assert _refs_m[0].missing
+        assert os.path.basename(_refs_m[0].abs_path) == "none.1000.jpg"
+        # 无法安全改写的写法按「表达式驱动」跳过：内外都有帧模板 / 表达式含分隔符
+        assert _gather("images/untitled/cam$F4.`padzero(4,$F)`.jpg",
+                       _cur) == (None, "expr")
+        assert _gather('images/untitled/`chs("sub/a")`.`$F4`.jpg',
+                       _cur) == (None, "expr")
+        assert not _expand_calls, "表达式帧序列不能走模板遮罩"
+        # 对照：不含反引号的普通模板仍走模板遮罩，行为不变
+        with _patched_hou(lambda v: v.replace("$HIP", "C:/hip")):
+            _plain = pkg_collect._expand(
+                None, "$HIP/images/untitled/shot_${F4}_beauty.exr")
+        assert _plain[1] == "${F4}", _plain
+        assert _plain[2] == "C:/hip/images/untitled/shot_${F4}_beauty.exr"
+    finally:
+        shutil.rmtree(_seq_dir, ignore_errors=True)
+    print("package expr frame sequence OK")
 
     # 中：布局越界与重复目标必须报冲突，不静默产出错误包
     _outside = "D:/elsewhere/sim.1001.bgeo.sc"

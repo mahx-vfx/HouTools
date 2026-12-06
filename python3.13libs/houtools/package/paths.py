@@ -21,6 +21,10 @@ import re
 # Houdini 帧模板：$F / $F1-$F9 / $FF / $FF1-$FF9 / ${F} / ${F4} / ${FF2}
 _FRAME_RE = re.compile(r"\$\{(?:FF|F)\d?\}|\$(?:FF|F)\d?(?![A-Za-z0-9_])")
 
+# 反引号内嵌表达式（Houdini 字符串参数写法）：``cam.`padzero(4,$F)`.jpg``。
+# 只认成对的反引号；落单的反引号不构成表达式，其后的文本仍按普通字段处理。
+_EXPR_RE = re.compile(r"`[^`]*`")
+
 # 展开前把帧模板换成一个不会出现在文件名里的标记，展开后再按需还原。
 # 不能用 \x00 之类控制字符：hou.text.expandString 遇到 NUL 会截断，$F4 模板
 # 会变成"目录 + foo."这种残值（实测）。
@@ -76,9 +80,88 @@ def has_udim_token(raw):
     return UDIM_TOKEN.lower() in (raw or "").lower()
 
 
+def split_backtick_exprs(raw):
+    """按反引号把原始值切成 [(片段, 是否在表达式内)]。
+
+    Houdini 字符串参数用成对反引号内嵌表达式（``cam.`padzero(4,$F)`.jpg``）。
+    落单的反引号不构成表达式，留在字段里（Houdini 对它同样不求值）。
+    """
+    parts = []
+    raw = raw or ""
+    pos = 0
+    for match in _EXPR_RE.finditer(raw):
+        if match.start() > pos:
+            parts.append((raw[pos:match.start()], False))
+        parts.append((match.group(0), True))
+        pos = match.end()
+    if pos < len(raw):
+        parts.append((raw[pos:], False))
+    return parts
+
+
 def mask_frame_tokens(raw):
-    """把帧模板换成 MARKER（展开 $HIP 等变量时不能让 $F 被算成当前帧）。"""
-    return _FRAME_RE.sub(MARKER, raw)
+    """把**表达式外**的帧模板换成 MARKER（展开 $HIP 等变量时不能让 $F 被算成当前帧）。
+
+    反引号表达式里的 ``$F4`` 不能换（2026-12-06 用户实测）：
+    ``hou.text.expandString`` 会把表达式整段求值，换成 MARKER 后
+    ``padzero(4,clamp(__HTFRAME__,…))`` 求值失败，展开成 ``cam..jpg``，
+    整条引用被误判「缺失」。这类值由 ``frame_token_in_expr`` 分流到
+    ``collect._expand_expr_frame``，不走模板遮罩。
+    """
+    if "`" not in raw:
+        return _FRAME_RE.sub(MARKER, raw)
+    return "".join(text if in_expr else _FRAME_RE.sub(MARKER, text)
+                   for text, in_expr in split_backtick_exprs(raw))
+
+
+def _frame_token_in(raw, in_expr):
+    for text, inside in split_backtick_exprs(raw or ""):
+        if inside is in_expr and _FRAME_RE.search(text):
+            return True
+    return False
+
+
+def frame_token_in_expr(raw):
+    """帧模板是否出现在反引号表达式**内**（帧号由表达式算出）。"""
+    if "`" not in (raw or ""):
+        return False
+    return _frame_token_in(raw, True)
+
+
+def frame_token_outside_expr(raw):
+    """帧模板是否出现在反引号表达式**外**（普通的 ``$F4`` 模板写法）。"""
+    if "`" not in (raw or ""):
+        return has_frame_token(raw)
+    return _frame_token_in(raw, False)
+
+
+def expr_file_tail(raw):
+    """原始值里最后一个**表达式外**路径分隔符之后的文件名段（原样，含表达式）。
+
+    ``$HIP/img/cam.`padzero(4,$F)`.jpg`` → ``cam.`padzero(4,$F)`.jpg``；表达式
+    里的分隔符（``chs("../a")``）不是切分点。没有表达式外的分隔符返回空串。
+    """
+    raw = raw or ""
+    cut = -1
+    offset = 0
+    for text, in_expr in split_backtick_exprs(raw):
+        if not in_expr:
+            for sep in ("/", "\\"):
+                found = text.rfind(sep)
+                if found >= 0:
+                    cut = max(cut, offset + found)
+        offset += len(text)
+    return raw[cut + 1:] if cut >= 0 else ""
+
+
+def expr_has_separator(text):
+    """反引号表达式内是否含路径分隔符（``chs("sub/a")``）。
+
+    这类表达式可能算出目录：改写时保留文件名段，``$HIP/<子目录>/<表达式>``
+    就不再指向复制落点，调用方应拒绝。
+    """
+    return any(in_expr and ("/" in part or "\\" in part)
+               for part, in_expr in split_backtick_exprs(text))
 
 
 def first_frame_token(raw):
