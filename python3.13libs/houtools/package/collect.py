@@ -659,12 +659,15 @@ def compact_copy_plan(plan):
 
 
 def build_package_log(refs, plan, targets, stats, package_dir, package_name,
-                      mode_text, prefix, failures=None, notes=None):
+                      mode_text, prefix, failures=None, notes=None,
+                      houdini_version=""):
     """生成写入包目录的打包日志文本（纯函数，无 hou/Qt 依赖）。
 
-    内容含：时间戳无关的固定段落（生成方式、包目录、包根前缀）、逐条引用
-    （节点:参数 → 目标）、复制计划、失败项、改名说明、汇总。时间戳由调用方
-    生成后作为 ``stamp`` 注入不方便——这里保持纯函数，时间由调用方拼在首行。
+    内容含：时间戳无关的固定段落（生成方式、包目录、包根前缀、Houdini 版本）、
+    逐条引用（节点:参数 → 目标）、复制计划、失败项、改名说明、汇总。时间戳由
+    调用方生成后作为 ``stamp`` 注入不方便——这里保持纯函数，时间由调用方拼在
+    首行。``houdini_version`` 由调用方从 ``hou.applicationVersionString()`` 取，
+    为空时不打该行（无头测试不传）。
     """
     failures = failures or []
     notes = notes or []
@@ -673,6 +676,8 @@ def build_package_log(refs, plan, targets, stats, package_dir, package_name,
     lines.append("=" * 60)
     lines.append(" 包目录   : {}".format(package_dir))
     lines.append(" 包名     : {}".format(package_name))
+    if houdini_version:
+        lines.append(" Houdini  : {}".format(houdini_version))
     lines.append(" 包根前缀 : {}".format(prefix))
     lines.append(" 生成方式 : {}".format(mode_text))
     lines.append("-" * 60)

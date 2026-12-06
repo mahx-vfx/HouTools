@@ -1751,6 +1751,7 @@ class PackageProjectWindow(QWidget):
         if not package_dir or not os.path.isdir(package_dir):
             return
         try:
+            import hou
             from datetime import datetime
             stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             text = collect.build_package_log(
@@ -1759,7 +1760,8 @@ class PackageProjectWindow(QWidget):
                                        summary),
                 package_dir=package_dir, package_name=ctx.get("pkg", ""),
                 mode_text=ctx.get("mode_text", ""), prefix=ctx.get("prefix", ""),
-                failures=failures, notes=ctx.get("notes", []))
+                failures=failures, notes=ctx.get("notes", []),
+                houdini_version=hou.applicationVersionString())
             text = stamp + " 生成\n" + text
             log_path = os.path.join(package_dir, "package_log.txt")
             with open(log_path, "w", encoding="utf-8") as handle:

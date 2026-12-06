@@ -11329,6 +11329,8 @@ def main():
     assert "（3 个文件）" in _agg_text and "a.0001.exr" not in _agg_text, \
         "序列帧必须按目录聚合，不逐文件列"
     assert "D:/p/other/one.jpg  ->  C:/pkg/tex/one.jpg" in _agg_text
+    # 未传 Houdini 版本时不打该行（无头调用方缺省）
+    assert "Houdini  :" not in _agg_text
     print("package log compact plan OK")
 
     # 打包日志文本：含引用/复制计划/失败/汇总，不需要 hou/Qt
@@ -11336,11 +11338,14 @@ def main():
         refs=[_ref_a], plan=_sel_plan, targets=["$HIP/tex/a.jpg"],
         stats="[完成] 复制 1/1", package_dir="C:/pkg/xxx-pack",
         package_name="xxx-pack", mode_text="另存到包目录", prefix="$HIP",
-        failures=["复制 x.jpg：拒绝访问"], notes=["D:/q 已改名"])
+        failures=["复制 x.jpg：拒绝访问"], notes=["D:/q 已改名"],
+        houdini_version="22.0.466")
     assert "node_path" not in _log_text and "/obj/a:file" in _log_text
     assert "C:/pkg/xxx-pack" in _log_text and "拒绝访问" in _log_text
     assert "已改名" in _log_text and "复制 1/1" in _log_text
     assert "tex/a.jpg" in _log_text
+    # 头部标明打包所用 Houdini 版本（window 用 applicationVersionString 注入）
+    assert " Houdini  : 22.0.466" in _log_text
     print("package log text OK")
 
     # ③ filecache 参数现值：raw 保留 `$HIP/geo` 写法，扫描路径仍用绝对路径
