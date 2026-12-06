@@ -308,13 +308,20 @@ objectName=`htWindow`，主按钮走 components.PrimaryButton（htRole=primary�
   勾选），点击仍走 `sectionClicked` → `_on_header_clicked`；状态是勾选集合的派生态：
   `_update_status()`（各交互路径都会走到）和 `_fill_table()` 末尾都调
   `_sync_header_check()`——后者不能省，只重建表格、不刷状态栏的调用方（离屏截图
-  脚本直接灌演示数据）否则会看到上一次的表头状态。两个坑（离屏实测）：
+  脚本直接灌演示数据）否则会看到上一次的表头状态。三个坑：
   - **基类 `paintSection()` 画完后 painter 的裁剪区被留成空矩形**（`hasClipping()`
     为真、范围 0×0）——补画前必须用 `painter.save()` / `restore()` 包住基类调用，
     否则后画的指示器整块被裁掉、三种状态表头都是空白；
   - `subElementRect(SE_ItemViewItemCheckIndicator)` 的 option **缺
     `HasCheckIndicator` feature 时直接返回空矩形**（行内的 option 是 delegate 填好的）。
     补上 feature 后表头指示器与行内勾选框走同一套 style 几何，自然对齐，不要手工居中。
+  - **自建表头默认「分节不可点击、按下不高亮」**（`sectionsClickable` /
+    `highlightSections` 都是 False）。这两项 `QTableView` 只给它自己初始化时建的那只
+    表头打开，`setHorizontalHeader()` 换上来的表头不会被补——构造函数里必须显式
+    `setSectionsClickable(True)`，否则鼠标按下 / 抬起都送到了表头，却始终不发
+    `sectionClicked`，框画出来了但点不动（用户在真实 Houdini 里点出来才知道）。回归
+    测试要用 `QTest.mouseClick` 往表头 viewport 发真实鼠标事件；手动
+    `sectionClicked.emit()` 只验证了槽函数，测不出这一层。
 - **双击行** → `ui.networknav.jump_to_node(node_path, prefix="Package Project")`。
 - **跳转前无条件切 Manual 更新模式**（2026-11-20 约定，二版收紧）：
   Auto Update / OnMouseUp 下跳到 filecache/sim/karma 等重节点都会当场重烤
@@ -412,6 +419,6 @@ argv 解析，Python 给整段加引号后它看到的是 `"/select,C:\x y\a.jpg
   - 布局与目标：`build_layout(by_category=True)`、`target_for` 的 `$HIP`/$JOB 写法、`copy_plan` 去重、`is_within` 越界、重复目标冲突、`_norm_slash` 混合分隔符；表达式帧序列 `_gather_ref` → `resolve` → `build_layout`（整段帧收全、目标保留表达式、两种拒绝写法、普通模板对照）。
   - 窗口：6 列 / 勾选列 Fixed 34px / 数据列 Interactive / 包根下拉只两项 / 输出目录输入框 / 暂停-继续-中断按钮联动 / 自动 zip 标志 / 重置清空 / 缓存目录行 `in_hip` 弱化 / `reveal` 缺失路径抛 OSError。
   - 线程：`_WorkerGate` 暂停阻塞与 cancel 唤醒、worker 生命周期与延迟关闭协议、复制/压缩临时名带 PID + 线程 id、无 `~htpart` / `.part` 残留。
-  - 表头三态复选框：状态随勾选集合同步（含只重建表格的路径）、点击切换、指示器矩形与行内勾选框同一套几何。
+  - 表头三态复选框：状态随勾选集合同步（含只重建表格的路径）、`QTest` 真实鼠标点击切换（含点别的列不触发）、指示器矩形与行内勾选框同一套几何。
 - `tests/test_theme_tokens.py`：窗口不得写裸 hex。
 - 页面/手册同步：`tests/test_about_sync.py`。

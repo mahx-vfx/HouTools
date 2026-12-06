@@ -496,6 +496,14 @@ class _CheckHeader(QHeaderView):
 
     def __init__(self, section, parent=None):
         super().__init__(Qt.Horizontal, parent)
+        # 坑：QHeaderView 自己默认「分节不可点击、按下不高亮」（两项都是
+        # False）；QTableView 只给它初始化时建的那只表头打开，不会替之后
+        # setHorizontalHeader 换上来的表头补。不显式打开，鼠标按下 / 抬起
+        # 都送到了表头，却始终不发 sectionClicked——框画出来了但点不动
+        # （2026-12-06 用户实测反馈；只 emit 信号、不发真实鼠标事件的测试
+        # 测不出来）。
+        self.setSectionsClickable(True)
+        self.setHighlightSections(True)
         self._section = section
         self.check_state = Qt.Unchecked
 

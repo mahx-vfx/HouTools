@@ -10565,6 +10565,26 @@ def main():
     assert _pkg_hdr.check_state == _PkgQt.Unchecked
     _pkg_hdr.sectionClicked.emit(1)        # 点别的列不动勾选
     assert _pkg_hdr.check_state == _PkgQt.Unchecked
+    # 真实鼠标点击：QTest 往表头 viewport 发按下 / 抬起，走 QHeaderView 自己的
+    # 鼠标事件处理，而不是手动 emit 信号。自建表头默认 sectionsClickable 为
+    # False，框画出来了却点不动——只 emit 信号的断言测不出来。
+    from PySide6 import QtTest as _PkgQtTest
+    from PySide6.QtCore import QPoint as _PkgPoint
+    assert _pkg_hdr.sectionsClickable() is True
+    _pkg_sec0 = _PkgRect(_pkg_hdr.sectionViewportPosition(0), 0,
+                         _pkg_hdr.sectionSize(0), _pkg_hdr.height())
+    _pkg_hdr_pos = _pkg_hdr.indicator_rect(_pkg_sec0).center()
+    _PkgQtTest.QTest.mouseClick(
+        _pkg_hdr.viewport(), _PkgQt.LeftButton, pos=_pkg_hdr_pos)
+    assert _pkg_win._checked == {0, 1}, _pkg_win._checked       # 未勾 → 全勾
+    _PkgQtTest.QTest.mouseClick(
+        _pkg_hdr.viewport(), _PkgQt.LeftButton, pos=_pkg_hdr_pos)
+    assert _pkg_win._checked == set(), _pkg_win._checked        # 全勾 → 全不选
+    _PkgQtTest.QTest.mouseClick(
+        _pkg_hdr.viewport(), _PkgQt.LeftButton,
+        pos=_PkgPoint(_pkg_hdr.sectionViewportPosition(1) + 8, 8))
+    assert _pkg_win._checked == set()                            # 别的列不动勾选
+    assert _pkg_hdr.check_state == _PkgQt.Unchecked
     # 单行勾选变化实时反映到表头
     _pkg_win._table.item(0, 0).setCheckState(_PkgQt.Checked)
     assert _pkg_win._checked == {0}
