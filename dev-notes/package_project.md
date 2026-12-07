@@ -180,9 +180,17 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   按参数名拦截）。官方 API 的 `Parm=None` 条目（原 `hda_def` 计数桶）
   已由本层文件行取代，桶删除。已知取舍：Labs 库是单个大 .hda，用到
   任意 Labs 节点就会整库列出（由勾选决定是否打包）。
+- **loadfromdisk 过滤**（2026-12-08 用户定稿）：缓存族节点只有
+  `loadfromdisk == 1`（Load from Disk 勾选，读盘模式）才收录——读盘模式
+  的文件才是工程依赖；写模式节点 cook 时会重新生成缓存，磁盘上的现成
+  文件不是依赖。跳过计入 `cache_write`（窗口文案「未开启读取缓存」），
+  每个节点只计一次（官方 API 对同一节点返回多条入口）。参数缺失的老
+  变体按收录处理（保守不丢依赖）。落点：`_gather_filecache_node` 入口
+  （官方路由）+ `_gather_ref` 缓存分支（输出遍历/HDA 层，静默跳过）。
 - **跳过统计按原因分桶**：`collect()` 返回 (refs, skip_stats)，只统计"像文件
   路径但被排除"的参数——noise（目录/记账路径）、not_written（未落盘输出）、
-  expr（表达式驱动）、unlisted（未识别后缀）；不再把 label/comment 这类
+  expr（表达式驱动）、unlisted（未识别后缀）、cache_write（未开启读取缓存）；
+  不再把 label/comment 这类
   无关注算进"跳过"（此前数字虚大无意义）。结果面板按原因分列。
 
 ## 包目录与目标写法

@@ -368,6 +368,23 @@ def _gather_filecache(node, parm, include_output):
     ), None
 
 
+def _cache_loads_from_disk(node):
+    """缓存节点是否开启 Load from Disk（读盘模式）。
+
+    读盘模式 = 节点真正读取磁盘上的缓存文件（文件是打包依赖）；写模式的
+    节点 cook 时会重新生成缓存，磁盘上的现成文件不是依赖——2026-12-08
+    用户定稿：只有 ``loadfromdisk == 1`` 才收录缓存输出。参数缺失（老
+    变体）按收录处理（保守，不丢依赖）。
+    """
+    parm = node.parm("loadfromdisk")
+    if parm is None:
+        return True
+    try:
+        return parm.eval() == 1
+    except Exception:
+        return True
+
+
 def _filecache_action(node, name):
     """File Cache 节点收录分流（2026-12-07 用户定稿）。
 
@@ -384,6 +401,10 @@ def _filecache_action(node, name):
     """
     if name not in ("basedir", "file", "sopoutput"):
         return None
+    if not _cache_loads_from_disk(node):
+        # 写模式（Load from Disk 未勾选）：cook 时重新生成缓存，磁盘上的
+        # 现成文件不是依赖——2026-12-08 用户定稿，跳过收录
+        return "write_mode"
     sop = node.parm("sopoutput")
     if sop is not None:
         try:
@@ -631,6 +652,9 @@ def _gather_ref(node, parm, include_output=False):
         # （2026-12-08 HDA 层新增扫描）必须落到下面的通用处理，不能被
         # 分流吞掉。
         action = _filecache_action(node, name)
+        if action == "write_mode":
+            # 写模式缓存：静默跳过（计数在官方路由层按节点只记一次）
+            return None, None
         if action == "dir":
             return _gather_filecache(node, parm, include_output)
         if action == "sopoutput":
@@ -715,6 +739,10 @@ def _gather_filecache_node(node, include_output, handled):
     `handled` 记录已产出候选的参数路径——同一节点的多个入口参数
     （basedir + descriptivelabel）只收一次。
     """
+    if not _cache_loads_from_disk(node):
+        # 写模式缓存（Load from Disk 未勾选）：cook 时重新生成缓存，
+        # 磁盘上的现成文件不是依赖——2026-12-08 用户定稿，跳过收录并计数
+        return None, "cache_write"
     for name in ("basedir", "file", "sopoutput"):
         parm = node.parm(name)
         if parm is None:
@@ -866,6 +894,7 @@ def gather(hip_dir="", include_output=False):
     candidates = []
     skip_stats = {}
     handled = set()
+    cache_counted = set()
 
     def _emit(cand, reason):
         if cand is not None:
@@ -928,6 +957,17 @@ def gather(hip_dir="", include_output=False):
             if _is_cache_family(node):
                 cand, reason = _gather_filecache_node(
                     node, include_output, handled)
+                if reason == "cache_write":
+                    # 写模式缓存：一个节点有多条官方条目，只计一次
+                    try:
+                        node_key = node.path()
+                    except Exception:
+                        node_key = id(node)
+                    if node_key not in cache_counted:
+                        cache_counted.add(node_key)
+                        skip_stats["cache_write"] = \
+                            skip_stats.get("cache_write", 0) + 1
+                    continue
                 _emit(cand, reason)
                 continue
             cand, reason = _gather_ref(node, parm, include_output)

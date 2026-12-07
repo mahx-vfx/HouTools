@@ -11782,6 +11782,42 @@ def main():
         assert _cands[0].parm_name == "file" and not _cands[0].rewrite_dir
         print("package cache family detection OK")
 
+        # 场景 B4：loadfromdisk 过滤（2026-12-08 用户定稿）——只有开启
+        # Load from Disk 的缓存节点才收录（读盘模式的文件才是依赖）；
+        # 写模式节点 cook 时会重新生成缓存，跳过并计入统计
+        def _fc_node_with_load(path, load):
+            node = _OffNode(tname="labs::filecache::2.0", path=path, parms={
+                "basedir": _OffParm("basedir", None, "$HIP/geo",
+                                    path + "/basedir"),
+                "sopoutput": _OffParm("sopoutput", None, "",
+                                      path + "/sopoutput", at_default=True),
+                "descriptivelabel": _OffParm(
+                    "descriptivelabel", None, "$OS_v1.$F4.bgeo.sc",
+                    path + "/descriptivelabel"),
+                "loadfromdisk": _OffParm("loadfromdisk", None, str(load),
+                                         path + "/loadfromdisk")})
+            node.parm("sopoutput").evalAsString = \
+                lambda: "C:/hip/geo/" + path.strip("/").replace("/", "_") + \
+                ".0001.bgeo.sc"
+            for name in ("basedir", "sopoutput", "loadfromdisk"):
+                node.parm(name)._node = node
+            node.parm("loadfromdisk").eval = lambda: load
+            return node
+
+        _n_load0 = _fc_node_with_load("/obj/fcL0", 0)
+        _n_load1 = _fc_node_with_load("/obj/fcL1", 1)
+        _cands, _stats = _run_official_gather({
+            "fileReferences": lambda: [
+                (_n_load0.parm("basedir"), "/obj/fcL0/basedir"),
+                (_n_load1.parm("basedir"), "/obj/fcL1/basedir"),
+            ]})
+        assert len(_cands) == 1, (_cands, _stats)
+        assert _cands[0].node_path == "/obj/fcL1" and \
+            _cands[0].parm_name == "basedir", _cands
+        assert _stats == {"cache_write": 1}, _stats
+        assert pkg_window._SKIP_LABELS.get("cache_write") == "未开启读取缓存"
+        print("package loadfromdisk filter OK")
+
         # 场景 C：官方 API 不含的输出参数（vm_picture）由补充遍历收录；
         # 官方 API 也返回同一条时按参数路径去重，不重复收录
         class _TplParm(_OffParm):
