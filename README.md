@@ -75,7 +75,7 @@ Houdini 生效。当前生效位置可随时在 `HouTools → HouTools Settings.
 
 ## 使用手册
 
-完整的功能说明、操作步骤、参数与边界条件见 [docs/index.html](docs/index.html)，也可从菜单 `HouTools → About HouTools` 打开（离线可用，零外部网络资源）。README 只保留功能概览与安装/配置入口。
+完整的功能说明、操作步骤、参数与边界条件见[在线使用手册](https://mahx-vfx.github.io/HouTools/)，也可从菜单 `HouTools → About HouTools` 打开（离线可用，零外部网络资源）。README 只保留功能概览与安装/配置入口。
 
 ## 开发与贡献
 
