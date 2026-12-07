@@ -110,7 +110,7 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   UDIM/反引号表达式不影响末段识别，`~` 结尾也算备份）。接入点在
   `_gather_ref` 的 `_looks_like_file_path` 之后 → `(None, "excluded")`，
   窗口 `_SKIP_LABELS` 映射为「排除后缀」，进扫描统计不静默。
-  `.bak` 不排（同日用户拍板：备份后缀可能被当资产引用）。
+  `.bak`/`.json` 不排（同日用户拍板：可能被当资产引用，不能在扫描时排除）。
   **用户明确不排的**：`.py/.pyc`（scripts 分类还要用）、`.xml/.yaml/
   .ini/.cfg/.env`（第三方求解器可能当配置资产引用）、`$HH/$HFS` 内置
   引用（继续列出由勾选决定）。filecache `basedir` 是目录、不走此检查。

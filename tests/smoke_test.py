@@ -11421,21 +11421,23 @@ def main():
     # 扫描排除列表（2026-12-07 用户拍板）：.exe/.json 等后缀不进扫描，
     # 计入「排除后缀」跳过统计。列表内容见 paths.EXCLUDED_SUFFIXES。
     _ief = pkg_paths.is_excluded_file
+    # 命中排除表：可执行/二进制、嵌套工程、日志/临时、文档、压缩包、许可
     assert _ief("D:/tools/tool.exe")
-    assert _ief("C:/proj/config.json")
-    assert _ief("C:/proj/TOOL.EXE")
-    assert _ief("D:/proj/shot.hip")
-    assert _ief("D:/proj/render.zip")
-    assert _ief("D:/proj/backup.bgeo~")
+    assert _ief("C:/proj/TOOL.EXE"), "大小写不敏感"
+    assert _ief("D:/proj/shot.hip"), "嵌套工程引用"
+    assert _ief("D:/proj/render.zip"), "压缩包"
+    assert _ief("D:/proj/backup.bgeo~"), "~ 结尾 = 编辑器备份"
     assert _ief("D:/proj/Thumbs.db")
-    assert _ief("D:/proj/desktop.ini")
-    assert _ief("C:/proj/bg/cam.$F4.log")
-    assert _ief("D:/tex/texture.<UDIM>.json")
+    assert _ief("D:/proj/desktop.ini"), "系统杂项按完整文件名排除"
+    assert _ief("C:/proj/bg/cam.$F4.log"), "帧模板不影响末段后缀识别"
+    # 不命中：核心资产形态 + 用户拍板不排的类别
     assert not _ief("C:/proj/bg/cam.$F4.jpg")
-    assert not _ief("D:/proj/geo/cache.bgeo.sc")
+    assert not _ief("D:/proj/geo/cache.bgeo.sc"), ".bgeo.sc 双扩展名不误判"
+    assert not _ief("D:/tex/texture.<UDIM>.exr")
     assert not _ief("D:/proj/script.py"), ".py 不排除（scripts 分类还要用）"
     assert not _ief("C:/proj/config.yaml"), "配置类暂不排除"
-    assert not _ief("D:/tex/texture.<UDIM>.exr")
+    assert not _ief("C:/proj/config.json"), ".json 不排除（同 .bak，可能被当资产引用）"
+    assert not _ief("D:/tex/texture.<UDIM>.json")
     # _gather_ref 层：命中排除列表 → (None, "excluded")，不静默
     class _ExParm:
         def __init__(self, raw):
