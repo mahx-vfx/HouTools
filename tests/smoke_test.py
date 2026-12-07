@@ -11712,7 +11712,8 @@ def main():
         assert not _stats, _stats
         print("package official filecache routing OK")
 
-        # 场景 B2：老版本 filecache 变体没有 descriptivelabel → 回落 basedir 原文
+        # 场景 B2：参数族判定的防误判边界——没有 descriptivelabel 的节点
+        # 不认定缓存族（哪怕类型名碰巧带 filecache、有 basedir/sopoutput）
         _fc_old = _OffNode(tname="filecache::2.0", path="/obj/fc2", parms={
             "basedir": _OffParm("basedir", None, "$HIP/geo", "/obj/fc2/basedir"),
             "sopoutput": _OffParm("sopoutput", None, "",
@@ -11723,7 +11724,7 @@ def main():
         _cands, _ = _run_official_gather({
             "fileReferences": lambda: [(
                 _fc_old.parm("basedir"), "/obj/fc2/basedir")]})
-        assert len(_cands) == 1 and _cands[0].raw == "$HIP/geo", _cands
+        assert len(_cands) == 0, _cands
         print("package filecache label fallback OK")
 
         # 场景 B3：缓存族判定——labs::filecache / vellumio 不以 filecache

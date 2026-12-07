@@ -596,20 +596,16 @@ def _expand_expr_frame(parm, raw):
 
 
 def _is_cache_family(node):
-    """缓存节点族判定（2026-12-08 用户定稿，取代「类型名 filecache 前缀」）。
+    """缓存节点族判定（2026-12-08 用户定稿：纯参数族判定）。
 
     File Cache / Labs File Cache / Vellum IO 是同一套缓存模板出来的家族
     （hython 实测三者都齐 ``descriptivelabel + filemethod + basedir + file +
-    sopoutput``），类型名前缀判定盖不住它们——``labs::filecache::2.0`` 不以
-    ``filecache`` 开头，其缓存此前被静默漏收（basedir 无扩展名被通用过滤丢、
-    sopoutput 被当表达式驱动跳过）。判定 = 类型名含 ``filecache``（保底覆盖
-    老版本变体，``labs::filecache`` 也命中）**或** 节点同时有
-    ``descriptivelabel`` 与 ``filemethod/basedir/sopoutput`` 之一——后者防
-    第三方 HDA 恰好定义同名 spare 参数（descriptivelabel 非保留名）。
+    sopoutput``），不能按类型名前缀区分（``labs::filecache::2.0`` 不以
+    ``filecache`` 开头）。判定 = 节点同时有 ``descriptivelabel`` 与
+    ``filemethod/basedir/sopoutput`` 之一——后者防第三方 HDA 恰好定义
+    同名 spare ``descriptivelabel`` 参数的误判。
     """
     try:
-        if "filecache" in node.type().name():
-            return True
         if node.parm("descriptivelabel") is None:
             return False
         return any(node.parm(n) is not None
