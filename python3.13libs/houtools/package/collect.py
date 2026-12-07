@@ -467,6 +467,11 @@ def _gather_ref(node, parm, include_output=False):
     if not _looks_like_file_path(raw):
         return None, None
 
+    # 扫描排除列表（2026-12-07 用户拍板）：.exe/.json 等后缀不进列表，
+    # 计入「排除后缀」跳过统计（表见 paths.EXCLUDED_SUFFIXES）
+    if paths.is_excluded_file(raw):
+        return None, "excluded"
+
     # 帧模板只出现在反引号表达式里（cam.`padzero(4,clamp($F4,950,1099))`.jpg）：
     # 不能走模板遮罩，按当前帧求值取具体文件（见 _expand_expr_frame）。
     expr_frame = paths.frame_token_in_expr(raw)
@@ -663,6 +668,51 @@ def compact_copy_plan(plan):
 
 # 工具仓库地址（打包日志首部标明打包来源）
 REPO_URL = "https://gitcode.com/mahx-vfx/HouTools"
+
+
+def build_file_report(refs, title="", meta_lines=None):
+    """生成文件链接报告文本（纯函数，无 hou/Qt 依赖）。
+
+    首部风格与打包日志一致：``title``（调用方拼时间戳的标题行）→
+    仓库地址行 → 分隔线 → ``meta_lines``（工程/包根/包名等）。内容
+    上下两段：上 = 缺失文件（files 为空的引用），下 = 不缺失文件。
+    每条引用三行：节点:参数、参数现值、预期/实际路径（序列标帧数，
+    不逐帧罗列）。
+    """
+    missing = [r for r in refs if r.missing]
+    present = [r for r in refs if not r.missing]
+    lines = []
+    if title:
+        lines.append(title)
+    lines.append("仓库地址 : {}".format(REPO_URL))
+    lines.append("=" * 60)
+    lines.extend(meta_lines or [])
+    lines.append("-" * 60)
+
+    lines.append("缺失文件（{} 条）:".format(len(missing)))
+    for index, ref in enumerate(missing):
+        lines.append("  [{:>3}] {}:{}  ({})".format(
+            index + 1, ref.node_path, ref.parm_name, ref.kind))
+        lines.append("         参数值: {}".format(ref.raw))
+        lines.append("         预期路径: {}".format(ref.abs_path or ref.raw))
+
+    lines.append("-" * 60)
+    lines.append("不缺失文件（{} 条）:".format(len(present)))
+    for index, ref in enumerate(present):
+        if ref.rewrite_dir:
+            detail = "缓存目录 · {} 帧".format(len(ref.files))
+        elif ref.token == paths.UDIM_TOKEN:
+            detail = "UDIM {} 块".format(len(ref.files))
+        elif ref.is_sequence:
+            detail = "序列 {} 帧".format(len(ref.files))
+        else:
+            detail = "单文件"
+        lines.append("  [{:>3}] {}:{}  ({})".format(
+            index + 1, ref.node_path, ref.parm_name, ref.kind))
+        lines.append("         参数值: {}".format(ref.raw))
+        lines.append("         实际路径: {}（{}）".format(
+            ref.files[0] if len(ref.files) == 1 else ref.abs_path, detail))
+    return "\n".join(lines) + "\n"
 
 
 def build_package_log(refs, plan, targets, stats, package_dir, package_name,

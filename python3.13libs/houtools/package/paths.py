@@ -65,6 +65,52 @@ _EXT_IMAGE = {"exr", "hdr", "dpx", "tif", "tiff", "png", "jpg", "jpeg", "rat",
 # 序列 .bgeo.sc 的末段扩展名是 .sc，需整链匹配（见 _ext_chain）
 _EXT_GEO_CHAIN = {"bgeo.sc", "bgeo.gz", "bgeo.sc.gz"}
 
+# 扫描排除列表（2026-12-07 用户拍板，后续按需在此追加）：这些后缀的引用
+# 不进扫描列表，计入「排除后缀」跳过统计。只按文件名末段后缀匹配，
+# 大小写不敏感；帧模板/$F4/<UDIM>/反引号表达式都不影响末段识别。
+# 用户拍板不排的：.py/.pyc（scripts 分类还要用）、.xml/.yaml/.ini/.cfg/.env
+# （第三方求解器可能当配置资产引用）、$HH/$HFS 内置引用（继续列出）。
+EXCLUDED_SUFFIXES = (
+    # 可执行/二进制库（.exe 用户点名；农场用不上还可能带隐私）
+    ".exe", ".dll", ".pyd", ".so", ".lib", ".pdb",
+    # 配置（.json 用户点名）
+    ".json",
+    # 嵌套工程引用：参数里引用另一个 hip 几乎都是误填，本工具不做嵌套
+    ".hip", ".hiplc", ".hipnc",
+    # 日志/临时（.bak 用户拍板不排，2026-12-07：备份后缀可能被当资产引用）
+    ".log", ".tmp", ".swp",
+    # 文档（引用文档对打包无意义）
+    ".pdf", ".docx", ".txt", ".md", ".xlsx", ".csv",
+    # 压缩包（引用压缩包作资产基本是误操作）
+    ".zip", ".7z", ".rar",
+    # 许可/密钥（隐私 + 无用）
+    ".lic", ".key", ".license",
+)
+# 按完整文件名排除的杂项（后缀规则盖不住的）
+EXCLUDED_FILENAMES = frozenset({"thumbs.db", "desktop.ini", ".ds_store"})
+_EXCLUDED_SUFFIX_SET = frozenset(EXCLUDED_SUFFIXES)
+
+
+def is_excluded_file(raw):
+    """文件名是否命中扫描排除列表（纯函数，大小写不敏感）。
+
+    只看末段文件名：后缀在 EXCLUDED_SUFFIXES、完整名在
+    EXCLUDED_FILENAMES、或以 ``~`` 结尾（编辑器备份）都算命中。
+    帧模板（$F4）、<UDIM>、反引号表达式不影响末段后缀识别——
+    ``cam.$F4.jpg`` 取到 .jpg、``…`padzero(…)`.jpg`` 同样取到 .jpg。
+    """
+    name = (raw or "").strip().replace("\\", "/").rpartition("/")[2]
+    if not name:
+        return False
+    low = name.lower()
+    if low.endswith("~") or low in EXCLUDED_FILENAMES:
+        return True
+    _stem, dot, ext = low.rpartition(".")
+    if not dot or not ext or len(ext) > 8 or not ext.isalnum():
+        return False
+    return "." + ext in _EXCLUDED_SUFFIX_SET
+
+
 _DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
 # UDIM 贴图模板（Houdini 标准写法）

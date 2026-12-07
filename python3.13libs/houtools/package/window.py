@@ -44,6 +44,7 @@ from __future__ import annotations
 import os
 import shutil
 import threading
+import time
 import zipfile
 
 from PySide6.QtCore import Qt, QEvent, QRect, QThread, QTimer, Signal
@@ -80,6 +81,7 @@ _SKIP_LABELS = {
     "noise": "目录/记账路径",
     "not_written": "未落盘输出",
     "expr": "表达式驱动",
+    "excluded": "排除后缀",
 }
 
 # ---------------------------------------------------------------------------
@@ -957,6 +959,17 @@ class PackageProjectWindow(QWidget):
             "（无需再点一次）")
         self._zip_btn.clicked.connect(lambda: self._on_apply(True))
         btn_row.addWidget(self._zip_btn)
+        # 「输出文件链接报告」：把当前扫描列表按 缺失/不缺失 两段写成
+        # file_report.txt 落到包目录（随包一起归档）；路径打印到控制台。
+        # 只输出报告，不依赖勾选/布局冲突，有扫描结果即可用
+        self._report_btn = QPushButton("输出文件链接报告")
+        self._report_btn.setEnabled(False)
+        self._report_btn.setToolTip(
+            "把扫描列表写成报告文件：上半部分缺失文件、下半部分不缺失文件，"
+            "输出到 <包根>/<包名>/<工程名>_链接报告.txt，路径打印到控制台，"
+            "并在资源管理器中定位该文件")
+        self._report_btn.clicked.connect(self._on_report)
+        btn_row.addWidget(self._report_btn)
         btn_row.addSpacing(16)
         self._pause_btn = QPushButton("暂停")
         self._pause_btn.setEnabled(False)
@@ -1425,6 +1438,8 @@ class PackageProjectWindow(QWidget):
         self._zip_btn.setToolTip(
             "执行打包，并在成功后自动把包目录压成 <包根>/<包名>.zip"
             "（无需再点一次）")
+        # 报告只读当前扫描列表，不看勾选/冲突：有结果就可用
+        self._report_btn.setEnabled(bool(self._refs))
 
     # ------------------------------------------------------------------
     # 行操作
@@ -1834,6 +1849,87 @@ class PackageProjectWindow(QWidget):
             return "", str(exc)
 
     # ------------------------------------------------------------------
+    def _project_name(self):
+        """工程名（hip 文件名主干）：报告等派生文件命名用。
+
+        hou.hipFile.path() 取主干；未保存工程（untitled.hip / 无 hou）
+        用工程目录名兜底，再回落 ``ht_package``（同 default_package_name
+        的回落约定）。"""
+        hip = ""
+        try:
+            import hou
+            hip = hou.hipFile.path() or ""
+        except Exception:
+            hip = ""
+        if hip and not os.path.basename(hip).startswith("untitled"):
+            stem = os.path.splitext(os.path.basename(hip))[0]
+            if stem:
+                return stem
+        if self._hip_dir:
+            stem = os.path.basename(os.path.normpath(self._hip_dir))
+            if stem:
+                return stem
+        return paths.PACKAGE_DIR
+
+    def _on_report(self):
+        """「输出文件链接报告」：把当前扫描列表按 缺失/不缺失 两段写成
+        `<工程名>_链接报告.txt`，落到包目录 <包根>/<包名>/（与
+        package_log.txt 同目录，随包一起归档）。首部风格与打包日志一致；
+        写完把文件路径打印到控制台（用户点名），并打开所在文件夹选中该
+        文件。只输出报告：不改文件、不写参数，重复点击覆盖。"""
+        if not self._refs:
+            return
+        base = self._base_dir()
+        if not base:
+            name, value = self._root_var_value()
+            msg = "包根目录不可用：{} = {!r}（不是绝对路径），报告未输出。".format(
+                name, value)
+            self._set_hint(msg, error=True)
+            self._log("[失败] " + msg)
+            return
+        pkg = self._pkg_name()
+        project = self._project_name()
+        package_dir = os.path.join(base, pkg)
+        report_path = os.path.join(
+            package_dir, "{}_链接报告.txt".format(project))
+        output_dir_note = self._root_path_value()
+        meta_lines = [
+            "工程目录 : {}".format(self._hip_dir or "(未知)"),
+            "包根     : ${}{}".format(
+                self._root_var(),
+                "（输出目录 {}）".format(output_dir_note)
+                if output_dir_note else ""),
+            "包名     : {}".format(pkg),
+            "包目录   : {}".format(package_dir),
+        ]
+        title = "{} 由开源工具 HouTools · Package Project 生成".format(
+            time.strftime("%Y-%m-%d %H:%M:%S"))
+        try:
+            os.makedirs(package_dir, exist_ok=True)
+            text = collect.build_file_report(
+                self._refs, title=title, meta_lines=meta_lines)
+            with open(report_path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        except Exception as exc:              # 权限/盘符等 IO 异常回面板
+            msg = "报告写入失败：{}".format(exc)
+            self._set_hint(msg, error=True)
+            self._log("[失败] " + msg)
+            return
+        missing_n = sum(1 for r in self._refs if r.missing)
+        self._log("[完成] 文件链接报告已输出（缺失 {} / 正常 {}）：{}".format(
+            missing_n, len(self._refs) - missing_n, report_path))
+        self._set_hint("文件链接报告已输出到包目录。")
+        # 用户点名：控制台打印格式 = 标题行 + 换行 + 顶格路径
+        print("文件链接报告：\n{}".format(report_path))
+        # 完成后打开文件所在文件夹并选中该文件（ui/reveal 的
+        # SHOpenFolderAndSelectItems；路径不存在/失败只记面板不打断）
+        try:
+            reveal.reveal(report_path)
+        except OSError as exc:
+            self._log("[警告] 报告已写出，但资源管理器定位失败：{}".format(
+                exc))
+
+    # ------------------------------------------------------------------
     def _on_zip(self):
         import hou
 
@@ -1907,7 +2003,8 @@ class PackageProjectWindow(QWidget):
         """复制/压缩进行中锁界面：计划已固定，中途改勾选/包根/输出目录会
         与在跑的复制错位。解锁后由调用方 _update_status 恢复按钮态。"""
         for widget in (self._scan_btn, self._reset_btn, self._apply_btn,
-                       self._zip_btn, self._select_all_btn, self._clear_btn,
+                       self._zip_btn, self._report_btn,
+                       self._select_all_btn, self._clear_btn,
                        self._table, self._root_combo, self._pkg_edit):
             widget.setEnabled(not busy)
         # 包根输出目录控件对 $HIP / $JOB 都可用；busy 时一律禁用

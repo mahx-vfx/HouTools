@@ -10341,6 +10341,46 @@ def main():
     assert _cache1.foreground().color() == _QColor(_theme.color("TEXT"))
     print("package cache row color OK")
 
+    # 「输出文件链接报告」：上下两段（缺失在上、不缺失在下），纯函数生成；
+    # 首部风格与打包日志一致（标题行 → 仓库地址 → meta）
+    _report = pkg_collect.build_file_report([
+        pkg_collect.Ref(kind="input", node_path="/obj/a", parm_name="file",
+                        raw="D:/p/missing.jpg", abs_path="D:/p/missing.jpg",
+                        files=[]),
+        pkg_collect.Ref(kind="input", node_path="/obj/b", parm_name="file",
+                        raw="D:/p/ok.$F4.exr", abs_path="D:/p/ok.$F4.exr",
+                        token="$F4",
+                        files=["D:/p/ok.0001.exr", "D:/p/ok.0002.exr"]),
+    ], title="2026-12-07 由开源工具 HouTools · Package Project 生成",
+        meta_lines=["包名 : shot-pack"])
+    assert _report.splitlines()[0].endswith(
+        "由开源工具 HouTools · Package Project 生成")
+    _miss_i = _report.index("缺失文件（1 条）")
+    _ok_i = _report.index("不缺失文件（1 条）")
+    assert 0 < _miss_i < _ok_i, "缺失段必须在上、不缺失段在下"
+    assert "/obj/a:file" in _report and "D:/p/missing.jpg" in _report
+    assert "预期路径" in _report and "实际路径" in _report
+    assert "序列 2 帧" in _report
+    print("package file report OK")
+
+    # 报告按钮：有扫描结果才可用（不看勾选/冲突）；busy 由 _set_busy 锁
+    _pkg_win._refs = [pkg_collect.Ref(
+        kind="input", node_path="/obj/a", parm_name="file",
+        raw="a.jpg", abs_path="a.jpg", files=["a.jpg"])]
+    _pkg_win._plan = {}
+    _pkg_win._update_status()
+    assert _pkg_win._report_btn.text() == "输出文件链接报告"
+    assert _pkg_win._report_btn.isEnabled()
+    _pkg_win._refs = []
+    _pkg_win._update_status()
+    assert not _pkg_win._report_btn.isEnabled(), "无扫描结果必须禁用"
+    # 工程名回落链：hip 文件主干 → 工程目录名 → ht_package
+    # （smoke 无 hou，走 _hip_dir 兜底）
+    _pkg_win._hip_dir = "D:/proj/shot_v001"
+    assert _pkg_win._project_name() == "shot_v001"
+    _pkg_win._hip_dir = ""
+    assert _pkg_win._project_name() == pkg_paths.PACKAGE_DIR
+
     # 内置引用（$HH/$HFS）状态列标「内置」，仍可勾选、仍显示原始写法
     _pkg_win._refs = [pkg_collect.Ref(
         kind="input", node_path="/obj/ocean/geo1", parm_name="geometrydef",
@@ -11214,6 +11254,50 @@ def main():
     finally:
         shutil.rmtree(_seq_dir, ignore_errors=True)
     print("package expr frame sequence OK")
+
+    # 扫描排除列表（2026-12-07 用户拍板）：.exe/.json 等后缀不进扫描，
+    # 计入「排除后缀」跳过统计。列表内容见 paths.EXCLUDED_SUFFIXES。
+    _ief = pkg_paths.is_excluded_file
+    assert _ief("D:/tools/tool.exe")
+    assert _ief("C:/proj/config.json")
+    assert _ief("C:/proj/TOOL.EXE")
+    assert _ief("D:/proj/shot.hip")
+    assert _ief("D:/proj/render.zip")
+    assert _ief("D:/proj/backup.bgeo~")
+    assert _ief("D:/proj/Thumbs.db")
+    assert _ief("D:/proj/desktop.ini")
+    assert _ief("C:/proj/bg/cam.$F4.log")
+    assert _ief("D:/tex/texture.<UDIM>.json")
+    assert not _ief("C:/proj/bg/cam.$F4.jpg")
+    assert not _ief("D:/proj/geo/cache.bgeo.sc")
+    assert not _ief("D:/proj/script.py"), ".py 不排除（scripts 分类还要用）"
+    assert not _ief("C:/proj/config.yaml"), "配置类暂不排除"
+    assert not _ief("D:/tex/texture.<UDIM>.exr")
+    # _gather_ref 层：命中排除列表 → (None, "excluded")，不静默
+    class _ExParm:
+        def __init__(self, raw):
+            self._raw = raw
+        def name(self):
+            return "file"
+        def keyframes(self):
+            return ()
+        def unexpandedString(self):
+            return self._raw
+        def isAtDefault(self):
+            return False
+
+    class _GeoNode:
+        def type(self):
+            return _types.SimpleNamespace(name=lambda: "geo")
+        def path(self):
+            return "/obj/geo1"
+
+    with _patched_hou(lambda v: v):
+        _cand, _reason = pkg_collect._gather_ref(
+            _GeoNode(), _ExParm("D:/tools/tool.exe"))
+    assert _cand is None and _reason == "excluded", (_cand, _reason)
+    assert pkg_window._SKIP_LABELS.get("excluded") == "排除后缀"
+    print("package excluded suffixes OK")
 
     # 中：布局越界与重复目标必须报冲突，不静默产出错误包
     _outside = "D:/elsewhere/sim.1001.bgeo.sc"

@@ -86,6 +86,17 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   生效。filecache 的 `basedir` 同样检查（`sopoutput` 求值不受影响——那是读
   不是写）。filecache 的 `file`/`basename` 常是表达式驱动属正常形态，不做
   此检查（本来就不改写它们）。
+- **扫描排除列表**（2026-12-07 用户拍板）：`.exe/.json` 等后缀不进扫描
+  列表。常量在 `paths.EXCLUDED_SUFFIXES`（元组，追加改一行）+ 完整名
+  `EXCLUDED_FILENAMES`（Thumbs.db/desktop.ini/.DS_Store），判定走纯函数
+  `paths.is_excluded_file()`（大小写不敏感，只看末段文件名，帧模板/
+  UDIM/反引号表达式不影响末段识别，`~` 结尾也算备份）。接入点在
+  `_gather_ref` 的 `_looks_like_file_path` 之后 → `(None, "excluded")`，
+  窗口 `_SKIP_LABELS` 映射为「排除后缀」，进扫描统计不静默。
+  `.bak` 不排（同日用户拍板：备份后缀可能被当资产引用）。
+  **用户明确不排的**：`.py/.pyc`（scripts 分类还要用）、`.xml/.yaml/
+  .ini/.cfg/.env`（第三方求解器可能当配置资产引用）、`$HH/$HFS` 内置
+  引用（继续列出由勾选决定）。filecache `basedir` 是目录、不走此检查。
 - **跳过统计按原因分桶**：`collect()` 返回 (refs, skip_stats)，只统计"像文件
   路径但被排除"的参数——noise（目录/记账路径）、not_written（未落盘输出）、
   expr（表达式驱动）；不再把 label/comment 这类无关注算进"跳过"（此前数字
@@ -390,6 +401,24 @@ argv 解析，Python 给整段加引号后它看到的是 `"/select,C:\x y\a.jpg
 - 扫描排除统计按原因分列（目录/记账路径、未落盘输出、表达式驱动）。
 
 ## 打包 / 打包+zip
+
+**输出文件链接报告**（2026-12-07 新增，四条反馈后定稿）：底部按钮行
+「打包+zip」右侧新增「输出文件链接报告」。点击把**当前扫描列表**（全部
+引用，不看勾选/冲突）写成 `<工程名>_链接报告.txt` 落到包目录
+`<包根>/<包名>/`——与 package_log.txt 同目录，随包一起归档；**只输出
+报告**，不改文件不写参数，重复点击覆盖。报告纯函数
+`collect.build_file_report(refs, title, meta_lines)`（无 hou/Qt）：首部
+风格与打包日志一致（`<时间> 由开源工具 HouTools · Package Project 生成`
+→ 仓库地址 → 分隔线 → meta：工程目录/包根/包名/包目录）；上段 = 缺失
+文件（`files` 为空，标「预期路径」），下段 = 不缺失文件（标「实际路径」+
+单文件/序列 N 帧/UDIM N 块/缓存目录 N 帧，序列不逐帧罗列）。工程名取
+`hou.hipFile.path()` 主干（`_project_name()`，untitled/无 hou 回落工程
+目录名、再回落 `ht_package`）。写完后：① **路径打印到控制台**（用户点名
+的格式 = `文件链接报告：` + 换行 + 4 空格缩进路径，`print` 直出——这是
+该功能唯一的控制台输出）；② `ui/reveal.reveal()` 打开所在文件夹并选中
+该文件（OSError 只记面板不打断）。门控：有扫描结果即可用
+（`_update_status` 里 `bool(self._refs)`，不看勾选/冲突）；busy 由
+`_set_busy` 锁；包根不是绝对路径/写盘失败在结果面板与提示行报错。
 
 两个平级按钮（2026-11-21 三次反馈）：**「打包」**只做复制 + 改写 + 另存；
 **「打包+zip」**走同一套打包链路，成功后自动压缩，无需再点一次。后者不再是
