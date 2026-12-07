@@ -11726,6 +11726,60 @@ def main():
         assert len(_cands) == 1 and _cands[0].raw == "$HIP/geo", _cands
         print("package filecache label fallback OK")
 
+        # 场景 B3：缓存族判定——labs::filecache / vellumio 不以 filecache
+        # 开头，按参数族（descriptivelabel + filemethod/basedir/sopoutput）
+        # 认定并走缓存分流（2026-12-08 用户定稿）；dopio 只有 file 参数，
+        # 不误入，按普通引用收
+        _labs_node = _OffNode(tname="labs::filecache::2.0", path="/obj/labs1",
+                              parms={"basedir": _OffParm(
+                                  "basedir", None, "$HIP/geo",
+                                  "/obj/labs1/basedir"),
+                                  "sopoutput": _OffParm(
+                                  "sopoutput", None, "",
+                                  "/obj/labs1/sopoutput", at_default=True),
+                                  "descriptivelabel": _OffParm(
+                                  "descriptivelabel", None,
+                                  "$HIPNAME.$OS_v1.$F4.bgeo.sc",
+                                  "/obj/labs1/descriptivelabel")})
+        _labs_node.parm("sopoutput").evalAsString = \
+            lambda: "C:/hip/geo/labs.0001.bgeo.sc"
+        _labs_node.parm("basedir")._node = _labs_node
+        _cands, _ = _run_official_gather({
+            "fileReferences": lambda: [(
+                _labs_node.parm("basedir"), "/obj/labs1/basedir")]})
+        assert len(_cands) == 1 and _cands[0].parm_name == "basedir", _cands
+        assert _cands[0].rewrite_dir and _cands[0].kind == "output", _cands[0]
+
+        _vellum_node = _OffNode(tname="vellumio::2.0", path="/obj/vio1",
+                                parms={"basedir": _OffParm(
+                                    "basedir", None, "$HIP/geo",
+                                    "/obj/vio1/basedir"),
+                                    "descriptivelabel": _OffParm(
+                                    "descriptivelabel", None,
+                                    "$HIPNAME.$OS_v1.$F4.bgeo.sc",
+                                    "/obj/vio1/descriptivelabel"),
+                                    "sopoutput": _OffParm(
+                                    "sopoutput", None, "",
+                                    "/obj/vio1/sopoutput", at_default=True)})
+        _vellum_node.parm("sopoutput").evalAsString = \
+            lambda: "C:/hip/geo/vio.0001.bgeo.sc"
+        _vellum_node.parm("basedir")._node = _vellum_node
+        _cands, _ = _run_official_gather({
+            "fileReferences": lambda: [(
+                _vellum_node.parm("basedir"), "/obj/vio1/basedir")]})
+        assert len(_cands) == 1 and _cands[0].rewrite_dir, _cands
+
+        _dopio_node = _OffNode(tname="dopio", path="/obj/dopio1", parms={
+            "file": _OffParm("file", None, str(_real_input).replace("\\", "/"),
+                             "/obj/dopio1/file")})
+        _dopio_node.parm("file")._node = _dopio_node
+        _cands, _ = _run_official_gather({
+            "fileReferences": lambda: [(
+                _dopio_node.parm("file"), "/obj/dopio1/file")]})
+        assert len(_cands) == 1 and _cands[0].kind == "input", _cands
+        assert _cands[0].parm_name == "file" and not _cands[0].rewrite_dir
+        print("package cache family detection OK")
+
         # 场景 C：官方 API 不含的输出参数（vm_picture）由补充遍历收录；
         # 官方 API 也返回同一条时按参数路径去重，不重复收录
         class _TplParm(_OffParm):

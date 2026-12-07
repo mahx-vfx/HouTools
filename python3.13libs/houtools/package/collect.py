@@ -630,6 +630,29 @@ def _expand_expr_frame(parm, raw):
     return expanded, "$F", expanded, tail
 
 
+def _is_cache_family(node):
+    """缓存节点族判定（2026-12-08 用户定稿，取代「类型名 filecache 前缀」）。
+
+    File Cache / Labs File Cache / Vellum IO 是同一套缓存模板出来的家族
+    （hython 实测三者都齐 ``descriptivelabel + filemethod + basedir + file +
+    sopoutput``），类型名前缀判定盖不住它们——``labs::filecache::2.0`` 不以
+    ``filecache`` 开头，其缓存此前被静默漏收（basedir 无扩展名被通用过滤丢、
+    sopoutput 被当表达式驱动跳过）。判定 = 类型名含 ``filecache``（保底覆盖
+    老版本变体，``labs::filecache`` 也命中）**或** 节点同时有
+    ``descriptivelabel`` 与 ``filemethod/basedir/sopoutput`` 之一——后者防
+    第三方 HDA 恰好定义同名 spare 参数（descriptivelabel 非保留名）。
+    """
+    try:
+        if "filecache" in node.type().name():
+            return True
+        if node.parm("descriptivelabel") is None:
+            return False
+        return any(node.parm(n) is not None
+                   for n in ("filemethod", "basedir", "sopoutput"))
+    except Exception:
+        return False
+
+
 def _gather_ref(node, parm, include_output=False):
     """单个参数 → (Candidate|None, 排除原因|None)。"""
     name = parm.name()
@@ -638,8 +661,9 @@ def _gather_ref(node, parm, include_output=False):
     kind = ("output" if name in _OUTPUT_PARMS
             or name.lower() in _EXTRA_OUTPUT_PARMS else "input")
 
-    if node.type().name().startswith("filecache"):
-        # File Cache 收录分流（_filecache_action，2026-12-07 用户定稿）：
+    if _is_cache_family(node):
+        # 缓存族（File Cache / Labs File Cache / Vellum IO…）收录分流
+        # （_filecache_action，2026-12-07 用户定稿；族判定 2026-12-08）：
         # sopoutput 被接管 → 整条路径收 sopoutput；默认 + 直接模式 → 收
         # file；默认 + 组合模式/老版本 → 收 basedir（真实路径按 sopoutput
         # 求值，改写只动目录，下游 chs("…/sopoutput") 引用跟着走）。
@@ -839,7 +863,7 @@ def gather(hip_dir="", include_output=False):
                 # 维持不收录；官方 API 会返回，计入统计不静默
                 skip_stats["locked_hda"] = skip_stats.get("locked_hda", 0) + 1
                 continue
-            if node.type().name().startswith("filecache"):
+            if _is_cache_family(node):
                 cand, reason = _gather_filecache_node(
                     node, include_output, handled)
                 _emit(cand, reason)

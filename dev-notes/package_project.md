@@ -18,11 +18,23 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   RefManager 的实现方式；与旧启发式遍历的 hython 实测对比见工作日志）：
   引用枚举走官方 API——只收「文件引用」类型参数，类型准确、零误报。
   **普通字符串参数**（自定义 HDA 的 spare 路径参数）官方 API 不返回，
-  **不再收录**。filecache 的 `basedir` 是官方 API 恒返回的入口（连同
-  `descriptivelabel` 标签），据此触发 `_gather_filecache_node` 分流：
-  按 basedir → file → sopoutput 顺序试 `_filecache_action` 的既有分流，
-  与旧全参数遍历等价；`descriptivelabel`（回显 `$HIPNAME.$OS_v1.$F4.bgeo.sc`
-  模板串）按参数名跳过（`_SKIP_PARM_NAMES`）。
+  **不再收录**。缓存族节点（File Cache / Labs File Cache / Vellum IO…）的
+  `basedir` 是官方 API 恒返回的入口（连同 `descriptivelabel` 标签），据此
+  触发 `_gather_filecache_node` 分流：按 basedir → file → sopoutput 顺序试
+  `_filecache_action` 的既有分流，与旧全参数遍历等价；`descriptivelabel`
+  （回显 `$HIPNAME.$OS_v1.$F4.bgeo.sc` 模板串）按参数名跳过
+  （`_SKIP_PARM_NAMES`）。
+- **缓存族判定 `_is_cache_family`**（2026-12-08 用户定稿，取代「类型名
+  filecache 前缀」）：类型名含 `filecache`（`labs::filecache` 也命中，保底
+  老变体）**或**节点同时有 `descriptivelabel` 与
+  `filemethod/basedir/sopoutput` 之一。原因：File Cache / Labs File Cache /
+  Vellum IO 是同一套缓存模板的家族（hython 实测三者参数族齐全），旧前缀
+  判定漏掉 `labs::filecache` / `vellumio`——其缓存此前被静默漏收
+  （basedir 无扩展名被通用过滤丢、sopoutput 被当表达式驱动跳过）。
+  `descriptivelabel` 非保留名，第三方 HDA 可能定义同名 spare 参数，所以
+  必须与家族参数同时出现才认定；dopio 这类只有 `file` 的节点不受影响。
+  判定同时接入 `_gather_ref` 的缓存分支（输出参数补充遍历对 labs/vellumio
+  的 sopoutput 也走缓存分流，不再误报「表达式驱动」）。
 - **输出参数补充遍历**：官方 API 实测不含 mantra 的 `vm_picture` 等输出
   参数（不是 FileReference 类型），而打包渲染输出是核心职责——仍按参数名
   （`_OUTPUT_PARMS` + `_EXTRA_OUTPUT_PARMS`）遍历启用节点补充收录，与官方
