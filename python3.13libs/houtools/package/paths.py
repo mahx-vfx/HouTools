@@ -248,6 +248,31 @@ def is_absolute_like(path):
                             or value.startswith(("/", "\\")))
 
 
+# $HIP / $JOB 相对写法：$HIP、$HIP/geo/x、${JOB}/tex/a.jpg（大小写不敏感；
+# 变量名后必须跟分隔符或到此结束，避免把 $hipfile 之类误认成 $HIP）
+_PORTABLE_VAR_RE = re.compile(r"^\$\{?(hip|job)\}?(?:[\\/].*)?$",
+                              re.IGNORECASE)
+
+
+def is_portable_ref(raw):
+    """参数写法是否为可移植的相对形式：``$HIP`` / ``$JOB`` 开头或纯相对路径。
+
+    窗口「成功色」的条件①（2026-12-07 用户拍板）：写法相对 + 文件存在才
+    标成功色。盘符、``/`` 开头 POSIX 形态、其他 ``$VAR``（``$HH``/``$HFS``
+    指向 Houdini 安装目录）都不算。注意本函数只认路径写法——**表达式
+    整值**（``chs(…)`` 等不以 ``$`` 开头）会被当成相对路径，调用方必须
+    先行排除（窗口的 expr_locked 分支不经过这里）。
+    """
+    value = (raw or "").strip()
+    if not value:
+        return False
+    if _PORTABLE_VAR_RE.match(value):
+        return True
+    if _DRIVE_RE.match(value) or value.startswith(("/", "\\")):
+        return False
+    return not value.startswith("$")
+
+
 def flatten_dir(directory):
     """``D:\\proj\\tex`` -> ``D_proj_tex``；只保留字母数字/中文/._-，空段丢弃。"""
     path = os.path.normpath(directory or "")

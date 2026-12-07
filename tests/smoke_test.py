@@ -10504,6 +10504,41 @@ def main():
     assert _cache1.foreground().color() == _QColor(_theme.color("TEXT"))
     print("package cache row color OK")
 
+    # 成功色重新梳理（2026-12-07 用户拍板）：写法可移植（$HIP/$JOB 相对
+    # 形式或纯相对路径）+ 文件存在才标成功色——不再看物理位置 in_hip
+    assert pkg_paths.is_portable_ref("$HIP/geo/x.bgeo.sc")
+    assert pkg_paths.is_portable_ref("${JOB}/tex/a.jpg")
+    assert pkg_paths.is_portable_ref("geo/shot.bgeo.sc")
+    assert not pkg_paths.is_portable_ref("D:/proj/tex/a.jpg")
+    assert not pkg_paths.is_portable_ref("/mnt/proj/a.jpg")
+    assert not pkg_paths.is_portable_ref("$HH/geo/defgeo.bgeo")
+    assert not pkg_paths.is_portable_ref("$hipfile/x.jpg")
+    assert not pkg_paths.is_portable_ref("")
+    # 物理在 $HIP 内 + 参数写绝对路径 → 正文色（写法本身不可移植）
+    _pkg_win._refs = [pkg_collect.Ref(
+        kind="input", node_path="/obj/a", parm_name="file",
+        raw="D:/p/images/a.jpg", abs_path="D:/p/images/a.jpg",
+        files=["D:/p/images/a.jpg"], in_hip=True)]
+    _pkg_win._targets = ["$HIP/tex/a.jpg"]
+    _pkg_win._fill_table()
+    app.processEvents()
+    _abs_row = _pkg_win._table.item(0, 5)
+    assert _abs_row.text() == "$HIP 内 · 1 个文件", _abs_row.text()
+    assert _abs_row.foreground().color() == _QColor(_theme.color("TEXT"))
+    # 表达式接管行：写法是表达式源码、条件①无法判定，统一警告色
+    _pkg_win._refs = [pkg_collect.Ref(
+        kind="output", node_path="/obj/cache1", parm_name="sopoutput",
+        raw="chs('file')", abs_path="D:/p/geo/a.$F4.bgeo.sc", token="$F4",
+        files=["D:/p/geo/a.0001.bgeo.sc"], in_hip=True, expr_locked=True)]
+    _pkg_win._fill_table()
+    app.processEvents()
+    _el_row = _pkg_win._table.item(0, 5)
+    assert _el_row.text() == "$HIP 内 · 表达式接管 · 1 个文件", \
+        _el_row.text()
+    assert _el_row.foreground().color() == _QColor(
+        _theme.color("WARNING_TEXT"))
+    print("package success color rules OK")
+
     # 「输出文件链接报告」：上下两段（缺失在上、不缺失在下），纯函数生成；
     # 首部风格与打包日志一致（标题行 → 仓库地址 → meta）
     _report = pkg_collect.build_file_report([

@@ -1241,6 +1241,12 @@ class PackageProjectWindow(QWidget):
                            | Qt.ItemIsSelectable)
             check.setCheckState(
                 Qt.Checked if row in self._checked else Qt.Unchecked)
+            # 成功色判定（2026-12-07 用户拍板重新梳理）：两个条件同时满足
+            # ① 参数写法可移植（$HIP/$JOB 相对形式或纯相对路径，paths.
+            #    is_portable_ref）——文件物理在 $HIP 内但参数写绝对路径的
+            #    行不给成功色（写法本身不可移植，打包要靠改写才能搬走）；
+            # ② 文件存在（不缺失）——缺失行直接红色，轮不到成功色。
+            portable = paths.is_portable_ref(ref.raw)
             if ref.missing:
                 # 类型列并入状态列后，缺失行保留 缓存/引用 前缀（kind 信息）
                 state_text = "{}缺失".format(
@@ -1248,20 +1254,21 @@ class PackageProjectWindow(QWidget):
                 color = QColor(theme.color("ERROR_TEXT"))
             elif getattr(ref, "expr_locked", False):
                 # sopoutput 被用户接管成表达式：文件照常复制，落写时恢复
-                # 默认表达式并切 file（filemethod=1）——状态列说明这个动作
+                # 默认表达式并切 file（filemethod=1）——状态列说明这个动作。
+                # 写法是表达式源码、不是静态路径，条件①无法判定，且打包会
+                # 替换用户表达式——统一警告色，不再按 in_hip 给成功色
                 state_text = ("$HIP 内 · " if ref.in_hip else "") + \
                     "表达式接管 · {} 个文件".format(len(ref.files))
-                color = QColor(theme.color(
-                    "SUCCESS_TEXT" if ref.in_hip else "WARNING_TEXT"))
+                color = QColor(theme.color("WARNING_TEXT"))
             elif ref.rewrite_dir:
-                # 缓存目录行同样按 in_hip 分层：$HIP/geo 本就可移植，与序列行
-                # 一样标「$HIP 内」+ 成功色（2026-11-20 用户反馈：basedir 是
-                # $HIP/geo 却恒亮，看不出和其它行的区别；2026-12-07 改成功色，
-                # 与主题绑定不新建色卡）。
+                # 缓存目录行按写法分层：basedir 是 $HIP/$JOB 相对写法才标
+                # 成功色（2026-11-20 用户反馈：basedir=$HIP/geo 的行看不出
+                # 区别；2026-12-07 改成功色后，成功色语义再收紧为「写法
+                # 可移植 + 文件存在」，绝对写法的 basedir 用正文色）。
                 state_text = ("$HIP 内 · " if ref.in_hip else "") + \
                     "缓存目录 · {} 帧".format(len(ref.files))
                 color = QColor(
-                    theme.color("SUCCESS_TEXT" if ref.in_hip else "TEXT"))
+                    theme.color("SUCCESS_TEXT" if portable else "TEXT"))
             else:
                 if ref.token == paths.UDIM_TOKEN:
                     source_text = "UDIM {} 块".format(len(ref.files))
@@ -1272,7 +1279,7 @@ class PackageProjectWindow(QWidget):
                 state_text = "{} · {}".format(
                     "$HIP 内" if ref.in_hip else "包外", source_text)
                 color = QColor(
-                    theme.color("SUCCESS_TEXT" if ref.in_hip else "TEXT"))
+                    theme.color("SUCCESS_TEXT" if portable else "TEXT"))
             # $HH/$HFS 指向 Houdini 安装目录的内置资源（如 $HH/geo/defgeo.bgeo
             # 默认几何体），不是工程素材；按用户要求仍列出，但状态列标「内置」
             # 便于识别，避免误以为需要随包搬运。
