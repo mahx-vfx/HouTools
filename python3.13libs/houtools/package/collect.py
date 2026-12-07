@@ -1,9 +1,23 @@
 """扫描当前 hip 的文件引用：手动引用的输入路径 + 节点缓存（filecache 等）。
 
-规则（2026-11 用户定稿）：
+规则（2026-11 用户定稿；2026-12-07 扫描来源改为官方 API）：
 
-- **输入引用**：`file` / `fileName` / 贴图路径这类输入参数，**只要手动填了值就收**，
-  文件不存在也列出来（标"缺失"，打包时跳过不复制不改写）。
+- **候选来源 = `hou.fileReferences()`**（官方 API，参考 OD RefManager 的实现；
+  hython 实测对比后用户拍板）：只收「文件引用」类型参数上的引用，不再对
+  全部字符串参数做启发式猜测——类型准确、零误报。普通字符串参数
+  （自定义 HDA 的 spare 路径参数等）官方 API 不返回，**不再收录**。
+- **输出参数补充遍历**：官方 API 实测不含 mantra 的 `vm_picture` 等输出参数
+  （它们不是 FileReference 类型），而打包渲染输出是本工具的核心职责——
+  仍按参数名（`sopoutput` / `vm_picture` / `picture` / `outputimage` 及
+  `_EXTRA_OUTPUT_PARMS`）遍历启用节点补充收录，与官方 API 结果按参数去重。
+- **filecache 节点**：官方 API 会返回其 `basedir`（FileReference 类型，
+  恒出现），以此为入口触发既有分流 `_filecache_action`（sopoutput 接管 /
+  filemethod 直接模式收 `file` / 组合模式收 `basedir`），按
+  basedir → file → sopoutput 顺序试，只收分流出的一条。另有一个
+  `descriptivelabel` 标签参数会回显文件路径（模板串，不是真实路径），
+  按参数名跳过。
+- **输入引用**：只要手动填了值就收，文件不存在也列出来（标"缺失"，
+  打包时跳过不复制不改写）。
 - **节点缓存**：输出参数（`sopoutput` / `vm_picture` / `picture` / `outputimage`）
   默认只收**磁盘上已有文件**的（filecache 的 geo 缓存就靠这条）；
   勾「含空输出路径」才把还没落盘的输出也列出来。
@@ -57,7 +71,10 @@ _FRAME_NAME_RE = re.compile(
 _SKIP_PARM_NAMES = {"label", "name", "comment", "group", "tags",
                     "spare_label", "parmtag",
                     # /stage 的渲染画廊库（Houdini 记账文件，不是用户素材）
-                    "rendergallerysource"}
+                    "rendergallerysource",
+                    # filecache 的描述标签：回显 `$HIPNAME.$OS_v1.$F4.bgeo.sc`
+                    # 这类模板串（官方 API 也会把它当引用返回，2026-12-07）
+                    "descriptivelabel"}
 
 # $HIP 下这些一级目录是 Houdini 自己的记账/备份目录，不打包
 _SKIP_HIP_DIRS = {"galleries", "backup"}
@@ -135,23 +152,30 @@ def _hou():
     return hou
 
 
-def enabled_nodes():
-    """遍历所有已启用节点（跳过 bypass 与 locked HDA 内部）。
+def _node_bypassed(node):
+    """``isBypassed`` 只有 SOP 等子类才有，网络容器（ObjNode/OpNode）没有
+    这个方法——必须 getattr 探测，否则容器一抛异常会把整棵子树带死。"""
+    bypass = getattr(node, "isBypassed", None)
+    try:
+        return bool(callable(bypass) and bypass())
+    except Exception:
+        return False
 
-    注意：``isBypassed`` 只有 SOP 等子类才有，网络容器（ObjNode/OpNode）
-    没有这个方法——必须 getattr 探测，否则容器一抛异常会把整棵子树带死。
-    """
+
+def _node_locked(node):
+    """节点是否位于 locked HDA 内部（getattr 探测，同 _node_bypassed）。"""
+    locked = getattr(node, "isInsideLockedHDA", None)
+    try:
+        return bool(callable(locked) and locked())
+    except Exception:
+        return False
+
+
+def enabled_nodes():
+    """遍历所有已启用节点（跳过 bypass 与 locked HDA 内部）。"""
     hou = _hou()
     for node in hou.node("/").allSubChildren():
-        try:
-            bypass = getattr(node, "isBypassed", None)
-            if callable(bypass) and bypass():
-                continue
-            locked = getattr(node, "isInsideLockedHDA", None)
-            if callable(locked) and locked():
-                continue
-        except Exception as exc:
-            log.debug("skip node %s: %s", node.path(), exc)
+        if _node_bypassed(node) or _node_locked(node):
             continue
         yield node
 
@@ -681,26 +705,157 @@ def _gather_ref(node, parm, include_output=False):
     ), None
 
 
+def _gather_filecache_node(node, include_output, handled):
+    """filecache 节点收录（官方 API 来源的入口，2026-12-07）。
+
+    官方 API 对 filecache 节点恒返回 `basedir`（FileReference 类型）与
+    `descriptivelabel`（标签，已按参数名跳过），以任一参数为入口触发本
+    函数：按 basedir → file → sopoutput 顺序试 `_gather_ref` 的既有分流
+    （`_filecache_action`），只收分流出的一条，与旧的全参数遍历等价。
+    `handled` 记录已产出候选的参数路径——同一节点的多个入口参数
+    （basedir + descriptivelabel）只收一次。
+    """
+    for name in ("basedir", "file", "sopoutput"):
+        parm = node.parm(name)
+        if parm is None:
+            continue
+        try:
+            parm_path = parm.path()
+        except Exception:
+            parm_path = name
+        if parm_path in handled:
+            return None, None              # 本节点已从别的入口收过
+        cand, reason = _gather_ref(node, parm, include_output)
+        if cand is not None:
+            handled.add(parm_path)
+            return cand, None
+        if reason:
+            return None, reason
+    return None, None
+
+
 def gather(hip_dir="", include_output=False):
-    """主线程阶段：遍历节点/参数并展开，返回 (candidates, skip_stats)。
+    """主线程阶段：枚举候选并展开，返回 (candidates, skip_stats)。
+
+    候选来源（2026-12-07 起）：官方 API ``hou.fileReferences()``——只收
+    「文件引用」类型参数，不再对全部字符串参数做启发式猜测（参考 OD
+    RefManager 的实现方式，hython 实测对比后用户拍板）。两点补充：
+
+    - **输出参数补充遍历**：官方 API 实测不含 ``vm_picture`` 等输出参数
+      （不是 FileReference 类型），仍按参数名遍历启用节点补充收录，
+      与官方 API 结果按参数路径去重（``handled``）；
+    - **filecache 节点**：官方 API 恒返回其 ``basedir``，以此为入口走
+      ``_gather_filecache_node`` 的既有分流。
+
+    官方 API 不可用（无头测试的假 hou / 异常）时回退旧的「遍历全部
+    字符串参数」逻辑，行为与 2026-12-07 之前的版本一致。
 
     ``hip_dir`` 仅为兼容旧签名保留：HOM 阶段不用它，文件系统归一由
     ``resolve()`` 负责；``collect()`` 串联时会先展开 `$HIP` 再同时传给两
     个阶段（2026-11-19 合并后复审，原实现展开后丢弃导致兼容回归）。
     """
+    hou = _hou()
     candidates = []
     skip_stats = {}
+    handled = set()
+
+    def _emit(cand, reason):
+        if cand is not None:
+            candidates.append(cand)
+        elif reason:
+            skip_stats[reason] = skip_stats.get(reason, 0) + 1
+
+    official = None
+    try:
+        official = hou.fileReferences()
+    except Exception as exc:
+        log.debug("hou.fileReferences 不可用，回退全参数遍历: %s", exc)
+
+    if official is None:
+        # 兜底：旧的「遍历全部字符串参数」逻辑（无头测试 / 官方 API 异常）
+        for node in enabled_nodes():
+            for parm in _iter_string_parms(node):
+                try:
+                    cand, reason = _gather_ref(node, parm, include_output)
+                except Exception as exc:
+                    log.debug("gather %s failed: %s",
+                              getattr(node, "path", lambda: "?")(), exc)
+                    continue
+                _emit(cand, reason)
+        return candidates, skip_stats
+
+    def _entry_sort_key(entry):
+        parm, path = entry
+        try:
+            parm_path = parm.path() if parm is not None else ""
+        except Exception:
+            parm_path = ""
+        return (parm_path, path or "")
+
+    for parm, _path in sorted(official, key=_entry_sort_key):
+        try:
+            if parm is None:
+                # 无参数引用 = HDA 定义文件本体（如 `$HIP/x.hda` 安装源）。
+                # 改写不了也复制不出可移植引用，计数提示、不静默
+                skip_stats["hda_def"] = skip_stats.get("hda_def", 0) + 1
+                continue
+            try:
+                parm_path = parm.path()
+            except Exception:
+                parm_path = ""
+            if parm_path and parm_path in handled:
+                continue                   # 同一参数官方 API 重复返回
+            name = parm.name()
+            if name in _SKIP_PARM_NAMES:
+                continue
+            node = parm.node()
+            if node is None:
+                continue
+            if _node_bypassed(node):
+                # 用户定稿：未启用节点不收（2026-11）；官方 API 会返回
+                # bypass 节点的参数，计入统计不静默
+                skip_stats["bypassed"] = skip_stats.get("bypassed", 0) + 1
+                continue
+            if _node_locked(node):
+                # locked HDA 内部参数不可改写（收了也只能复制不能改路径），
+                # 维持不收录；官方 API 会返回，计入统计不静默
+                skip_stats["locked_hda"] = skip_stats.get("locked_hda", 0) + 1
+                continue
+            if node.type().name().startswith("filecache"):
+                cand, reason = _gather_filecache_node(
+                    node, include_output, handled)
+                _emit(cand, reason)
+                continue
+            cand, reason = _gather_ref(node, parm, include_output)
+            if cand is not None and parm_path:
+                handled.add(parm_path)
+            _emit(cand, reason)
+        except Exception as exc:
+            log.debug("gather official entry failed: %s", exc)
+
+    # 输出参数补充遍历：官方 API 不含 vm_picture 等输出参数（不是
+    # FileReference 类型，mantra ifd 实测不返回），打包渲染输出不能丢
     for node in enabled_nodes():
         for parm in _iter_string_parms(node):
+            name = parm.name()
+            if name not in _OUTPUT_PARMS and name.lower() not in \
+                    _EXTRA_OUTPUT_PARMS:
+                continue
+            try:
+                parm_path = parm.path()
+            except Exception:
+                parm_path = ""
+            if parm_path and parm_path in handled:
+                continue
             try:
                 cand, reason = _gather_ref(node, parm, include_output)
+                if cand is not None and parm_path:
+                    handled.add(parm_path)
             except Exception as exc:
-                log.debug("gather %s/%s failed: %s", node.path(), parm.name(), exc)
+                log.debug("gather output %s/%s failed: %s",
+                          getattr(node, "path", lambda: "?")(), name, exc)
                 continue
-            if cand is not None:
-                candidates.append(cand)
-            elif reason:
-                skip_stats[reason] = skip_stats.get(reason, 0) + 1
+            _emit(cand, reason)
     return candidates, skip_stats
 
 

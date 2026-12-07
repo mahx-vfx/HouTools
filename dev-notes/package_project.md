@@ -14,8 +14,29 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
 
 ## 扫描规则
 
+- **候选来源 = `hou.fileReferences()`**（2026-12-07 用户拍板，参考 OD
+  RefManager 的实现方式；与旧启发式遍历的 hython 实测对比见工作日志）：
+  引用枚举走官方 API——只收「文件引用」类型参数，类型准确、零误报。
+  **普通字符串参数**（自定义 HDA 的 spare 路径参数）官方 API 不返回，
+  **不再收录**。filecache 的 `basedir` 是官方 API 恒返回的入口（连同
+  `descriptivelabel` 标签），据此触发 `_gather_filecache_node` 分流：
+  按 basedir → file → sopoutput 顺序试 `_filecache_action` 的既有分流，
+  与旧全参数遍历等价；`descriptivelabel`（回显 `$HIPNAME.$OS_v1.$F4.bgeo.sc`
+  模板串）按参数名跳过（`_SKIP_PARM_NAMES`）。
+- **输出参数补充遍历**：官方 API 实测不含 mantra 的 `vm_picture` 等输出
+  参数（不是 FileReference 类型），而打包渲染输出是核心职责——仍按参数名
+  （`_OUTPUT_PARMS` + `_EXTRA_OUTPUT_PARMS`）遍历启用节点补充收录，与官方
+  API 结果按参数路径去重（`gather` 内 `handled` 集合，同一参数只收一次）。
+- **官方 API 特有的跳过统计**（窗口 `_SKIP_LABELS` 已配文案，不静默）：
+  `bypassed`（已禁用节点——官方 API 会返回 bypass 节点的参数，旧遍历是
+  静默跳过）；`locked_hda`（锁定 HDA 内部——官方 API 会返回，参数不可
+  改写所以维持不收，但依赖文件丢失这一事实现在可见）；`hda_def`
+  （`Parm=None` 条目 = HDA 定义文件本体 `.hda` 安装源，改写不了也复制不
+  出可移植引用）。官方 API 不可用（无头测试的假 hou / 异常）时回退旧的
+  「全字符串参数遍历」逻辑（`gather` 内 `official is None` 分支）。
 - **只扫启用节点**：`isBypassed()` 为真的跳过（**网络容器没有这个方法，必须
-  getattr 探测**，否则 `/obj`、`/out` 一抛异常整棵子树都收不到）；locked HDA 内部跳过。
+  getattr 探测**——`_node_bypassed`/`_node_locked`，否则 `/obj`、`/out`
+  一抛异常整棵子树都收不到）；locked HDA 内部跳过。
 - **收三类来源**（全部会复制、全部会改写）：
   - 包外绝对路径；
   - `$HIP` 内绝对路径；
@@ -507,6 +528,11 @@ zip 标志时直接打开；「打包+zip」等 `_on_zip_done()` 压缩成功后
 
 - `tests/smoke_test.py`：
   - `paths` 纯函数：帧模板 / `needs_packaging` / POSIX 绝对形态 / `flatten_dir` / 包名净化 / `category_for` / `category_subdir_for` / `default_package_name` / `target_prefix` / `scene_signature` / `selection_summary` / `build_package_log` / `compact_copy_plan`；反引号切分与「只遮罩表达式外」（`split_backtick_exprs` / `frame_token_in_expr` / `expr_file_tail` / `expr_has_separator`）。
+  - 官方 API 扫描来源（假 hou `fileReferences`，2026-12-07）：普通输入引用 +
+    `hda_def`/`bypassed`/`locked_hda` 三类统计；filecache 以 `basedir` 入口
+    触发分流（`descriptivelabel` 不产生重复候选）；`vm_picture` 补充遍历
+    收录与官方 API 重复返回时的按参数去重；无 `fileReferences` 属性回退旧
+    遍历。
   - 布局与目标：`build_layout(by_category=True)`、`target_for` 的 `$HIP`/$JOB 写法、`copy_plan` 去重、`is_within` 越界、重复目标冲突、`_norm_slash` 混合分隔符；表达式帧序列 `_gather_ref` → `resolve` → `build_layout`（整段帧收全、目标保留表达式、两种拒绝写法、普通模板对照）。
   - 窗口：6 列 / 勾选列 Fixed 34px / 数据列 Interactive / 包根下拉只两项 / 输出目录输入框 / 暂停-继续-中断按钮联动 / 自动 zip 标志 / 重置清空 / 缓存目录行 `in_hip` 成功色（2026-12-07 由弱化灰改 `SUCCESS_TEXT`，与主题绑定） / `reveal` 缺失路径抛 OSError。
   - 线程：`_WorkerGate` 暂停阻塞与 cancel 唤醒、worker 生命周期与延迟关闭协议、复制/压缩临时名带 PID + 线程 id、无 `~htpart` / `.part` 残留。

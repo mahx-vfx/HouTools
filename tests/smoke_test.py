@@ -11563,6 +11563,182 @@ def main():
     assert pkg_window._SKIP_LABELS.get("excluded") == "排除后缀"
     print("package excluded suffixes OK")
 
+    # ------------------------------------------------------------------
+    # 官方 API 扫描来源（hou.fileReferences，2026-12-07 参考 OD RefManager）
+    # gather()：官方 API 为主 + 输出参数补充遍历 + 不可用回退旧遍历
+    # ------------------------------------------------------------------
+    class _OffParm:
+        def __init__(self, name, node, raw, path, at_default=False):
+            self._name = name
+            self._node = node
+            self._raw = raw
+            self._path = path
+            self._at_default = at_default
+
+        def name(self):
+            return self._name
+
+        def node(self):
+            return self._node
+
+        def path(self):
+            return self._path
+
+        def keyframes(self):
+            return ()
+
+        def evalAsString(self):
+            return self._raw
+
+        def unexpandedString(self):
+            return self._raw
+
+        def isAtDefault(self):
+            return self._at_default
+
+    class _OffNode:
+        def __init__(self, tname="geo", bypassed=False, locked=False,
+                     path="/obj/n1", parms=None):
+            self._tname = tname
+            self._bypassed = bypassed
+            self._locked = locked
+            self._path = path
+            self._parms = parms or {}
+
+        def type(self):
+            return _types.SimpleNamespace(name=lambda: self._tname)
+
+        def path(self):
+            return self._path
+
+        def isBypassed(self):
+            return self._bypassed
+
+        def isInsideLockedHDA(self):
+            return self._locked
+
+        def parm(self, name):
+            return self._parms.get(name)
+
+        def parms(self):
+            return list(self._parms.values())
+
+    _STR_SENTINEL = object()           # 假 hou.parmTemplateType.String 哨兵
+
+    def _run_official_gather(hou_attrs, nodes=()):
+        """官方路径 gather：假 hou + 假输出遍历节点，返回 (candidates, stats)。"""
+        _saved_enabled = pkg_collect.enabled_nodes
+        pkg_collect.enabled_nodes = lambda: iter(nodes)
+        try:
+            _fake = _types.SimpleNamespace(
+                parmTemplateType=_types.SimpleNamespace(String=_STR_SENTINEL),
+                text=_types.SimpleNamespace(expandString=lambda v: v),
+                **hou_attrs)
+            _saved_hou = _sys.modules.get("hou")
+            _sys.modules["hou"] = _fake
+            try:
+                return pkg_collect.gather("", False)
+            finally:
+                if _saved_hou is None:
+                    _sys.modules.pop("hou", None)
+                else:
+                    _sys.modules["hou"] = _saved_hou
+        finally:
+            pkg_collect.enabled_nodes = _saved_enabled
+
+    _real_input = Path(tempfile.mkdtemp(prefix="pkg_official_")) / "a.jpg"
+    _real_input.write_bytes(b"x")
+    try:
+        # 场景 A：普通输入引用 + 三类统计（HDA 定义文件 / bypass / locked）
+        _n_input = _OffNode(path="/obj/file1")
+        _p_input = _OffParm("file", _n_input, str(_real_input).replace("\\", "/"),
+                            "/obj/file1/file")
+        _n_bypass = _OffNode(bypassed=True, path="/obj/file2")
+        _p_bypass = _OffParm("file", _n_bypass, "D:/else/b.jpg", "/obj/file2/file")
+        _n_locked = _OffNode(locked=True, path="/obj/hda1/inner")
+        _p_locked = _OffParm("file", _n_locked, "D:/else/c.jpg",
+                             "/obj/hda1/inner/file")
+        _n_label = _OffNode(path="/obj/geo2")
+        _p_label = _OffParm("descriptivelabel", _n_label,
+                            "$HIPNAME.$OS_v1.$F4.bgeo.sc",
+                            "/obj/geo2/descriptivelabel")
+        _cands, _stats = _run_official_gather({
+            "fileReferences": lambda: [
+                (None, "$HIP/ht_test.hda"),
+                (_p_input, "/obj/file1/file"),
+                (_p_bypass, "/obj/file2/file"),
+                (_p_locked, "/obj/hda1/inner/file"),
+                (_p_label, "/obj/geo2/descriptivelabel"),
+            ]})
+        assert len(_cands) == 1, (_cands, _stats)
+        assert _cands[0].kind == "input" and _cands[0].parm_name == "file"
+        assert os.path.normcase(_cands[0].abs_path) == \
+            os.path.normcase(str(_real_input)), _cands[0]
+        assert _stats == {"hda_def": 1, "bypassed": 1, "locked_hda": 1}, _stats
+        # 展示文案齐备（结果面板按原因分列）
+        for _key in ("hda_def", "bypassed", "locked_hda"):
+            assert pkg_window._SKIP_LABELS.get(_key), _key
+        print("package official fileReferences scan OK")
+
+        # 场景 B：filecache 节点——官方 API 以 basedir 入口触发分流，
+        # descriptivelabel 标签不产生重复候选
+        _p_sop = _OffParm("sopoutput", None, "",
+                          "/obj/fc1/sopoutput", at_default=True)
+        _p_sop.evalAsString = lambda: "C:/hip/geo/cache.0001.bgeo.sc"
+        _p_basedir = _OffParm("basedir", None, "$HIP/geo", "/obj/fc1/basedir")
+        _p_desc = _OffParm("descriptivelabel", None,
+                           "$HIPNAME.$OS_v1.$F4.bgeo.sc",
+                           "/obj/fc1/descriptivelabel")
+        _fc_node = _OffNode(tname="filecache::2.0", path="/obj/fc1", parms={
+            "basedir": _p_basedir, "sopoutput": _p_sop})
+        # basedir/sopoutput 的 node() 要能拿到 filecache 节点
+        _p_basedir._node = _fc_node
+        _p_sop._node = _fc_node
+        _cands, _stats = _run_official_gather({
+            "fileReferences": lambda: [
+                (_p_basedir, "/obj/fc1/basedir"),
+                (_p_desc, "/obj/fc1/descriptivelabel"),
+            ]})
+        assert len(_cands) == 1, (_cands, _stats)
+        assert _cands[0].kind == "output" and _cands[0].parm_name == "basedir"
+        assert _cands[0].rewrite_dir and _cands[0].token == "$F"
+        assert _cands[0].raw == "$HIP/geo", _cands[0]
+        assert not _stats, _stats
+        print("package official filecache routing OK")
+
+        # 场景 C：官方 API 不含的输出参数（vm_picture）由补充遍历收录；
+        # 官方 API 也返回同一条时按参数路径去重，不重复收录
+        class _TplParm(_OffParm):
+            def parmTemplate(self):
+                return _types.SimpleNamespace(type=lambda: _STR_SENTINEL)
+
+        _p_pic = _TplParm("vm_picture", None, "C:/hip/render/written.$F4.exr",
+                          "/out/rop1/vm_picture")
+        _rop_node = _OffNode(tname="ifd::2.0/rop", path="/out/rop1",
+                             parms={"vm_picture": _p_pic})
+        _p_pic._node = _rop_node
+        _cands, _ = _run_official_gather(
+            {"fileReferences": lambda: []}, nodes=[_rop_node])
+        assert len(_cands) == 1 and _cands[0].kind == "output", (_cands,)
+        assert _cands[0].token == "$F4", _cands[0]
+        _cands, _ = _run_official_gather(
+            {"fileReferences": lambda: [(_p_pic, "/out/rop1/vm_picture")]},
+            nodes=[_rop_node])
+        assert len(_cands) == 1, ("官方 API 与补充遍历重复收录", _cands)
+        print("package output supplement walk OK")
+
+        # 场景 D：官方 API 不可用（假 hou 无 fileReferences）→ 回退旧遍历
+        _p_fb = _TplParm("file", None, str(_real_input).replace("\\", "/"),
+                         "/obj/file3/file")
+        _fb_node = _OffNode(path="/obj/file3", parms={"file": _p_fb})
+        _p_fb._node = _fb_node
+        _cands, _ = _run_official_gather({}, nodes=[_fb_node])
+        assert len(_cands) == 1 and _cands[0].kind == "input", (_cands,)
+        print("package fileReferences fallback OK")
+    finally:
+        shutil.rmtree(_real_input.parent, ignore_errors=True)
+
+
     # 中：布局越界与重复目标必须报冲突，不静默产出错误包
     _outside = "D:/elsewhere/sim.1001.bgeo.sc"
     _fc = pkg_collect.Ref(
