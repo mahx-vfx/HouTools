@@ -293,12 +293,22 @@ def resolve_hip_name(hou_module=None, environ=None):
 
     优先跳过 ``untitled``：env 里的 HIPNAME 常是 MPlay 启动时的旧快照，
     hscript ``echo $HIPNAME`` / ``hou.getenv`` 才是当前工程名。
+    MPlay 里这些来源全是启动初值（实机诊断 2026-12：HIPNAME/HIPFILE
+    都拿不到真名，官方亦无 API），拿不到时直接用 **$HIP 的最后一级
+    文件夹名**替代（用户拍板的最简方案，如
+    ``C:/myspace/Houdini/test tools`` → ``test tools``）；``$HIP`` 落
+    HOME 时不用用户名冒充工程名，维持 untitled。
     """
     names = [(label, _safe_name(value))
              for label, value in hip_name_sources(hou_module, environ)]
     for _label, name in names:
         if name and name.lower() != "untitled":
             return name
+    hip = resolve_hip(hou_module, environ)
+    if hip and not hip_is_home(hip, environ):
+        folder_name = _safe_name(os.path.basename(hip.replace("\\", "/")))
+        if folder_name and folder_name.lower() != "untitled":
+            return folder_name
     for _label, name in names:
         if name:
             return name

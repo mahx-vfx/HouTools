@@ -989,6 +989,25 @@ def _check_mplay_tools():
                                         environ={"HIPNAME": "untitled"}) \
             == "untitled"
 
+        # 工程名拿不到时用 $HIP 的最后一级文件夹名替代（2026-12 用户拍板
+        # 的最简方案）；含空格/非法字符经 _safe_name 收敛
+        _folder_hip = os.path.join(td, "myspace", "test tools")
+        os.makedirs(_folder_hip, exist_ok=True)
+        assert session.resolve_hip_name(
+            hou_module=no_hou,
+            environ={"HIPNAME": "untitled", "HIP": _folder_hip}) \
+            == "test tools"
+        # $HIP 落 HOME → 不能拿用户名冒充工程名，维持 untitled
+        assert session.resolve_hip_name(
+            hou_module=no_hou,
+            environ={"HIPNAME": "untitled", "HIP": home_dir}) == "untitled"
+        # 文件夹名本身叫 untitled → 不当工程名用
+        assert session.resolve_hip_name(
+            hou_module=no_hou,
+            environ={"HIPNAME": "untitled",
+                     "HIP": os.path.join(home_dir, "untitled")}) \
+            == "untitled"
+
         env = {"HOUTOOLS_MPLAY_HIP": hip,
                "HOUTOOLS_MPLAY_HIPNAME": "myScene"}
         assert session.resolve_hip(hou_module=no_hou, environ=env) \

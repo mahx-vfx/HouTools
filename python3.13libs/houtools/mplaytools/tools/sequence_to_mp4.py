@@ -160,8 +160,8 @@ def _hip_missing_reason(hip, hipname):
                 "可先在 Houdini 里保存工程再重启 MPlay 重试，"
                 "或直接在下方修改输出目录。")
     if not hipname or hipname.lower() == "untitled":
-        return ("未能读到工程名（$HIPNAME）：输出目录已按工程路径，"
-                "成片文件名将使用 untitled.vNNN.mp4。")
+        return ("未能读到工程名（$HIPNAME 快照初值、工程目录名也不可用）："
+                "输出目录已按工程路径，成片文件名将使用 untitled.vNNN.mp4。")
     return ""
 
 
