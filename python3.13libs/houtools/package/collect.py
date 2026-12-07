@@ -366,15 +366,33 @@ def _gather_filecache(node, parm, include_output):
         basedir_raw = parm.unexpandedString()
     except Exception:
         basedir_raw = parm.evalAsString()
-    # 参数现值展示用 basedir 的**原始写法**（`$HIP/geo` / `$JOB/...`），
-    # 不是 sopoutput 展开后的绝对路径——用户看表格「参数现值」列时，
-    # 要能认出自己在 Houdini 里填的写法（2026-11-20 实测反馈）。
-    # 注意：raw 只用于展示；扫描/复制一律走 expanded / abs_path / basedir。
+    # 参数现值展示（2026-12-08 用户定稿，取代 2026-11-20 的「纯 basedir 原文」）：
+    # 组合模式显示**完整缓存路径模式** = basedir 原文 + descriptivelabel 求值，
+    # 如 `$HIP/geo/$HIPNAME.$OS_v1.$F4.bgeo.sc`——两个都是节点上的真实参数值
+    # （参考 OD RefManager 的完整路径观感；hython 实测 descriptivelabel 求值
+    # 就是干净的缓存文件名模式）。descriptivelabel 是表达式参数，
+    # unexpandedString 会抛 OperationFailed，走 evalAsString；求值结果若已含
+    # 路径分隔符（个别变体回显整条路径）就单独用，不再拼接。老版本节点没有
+    # 该参数时回落 basedir 原文。直接模式（filemethod≠0）走 file 通用通道，
+    # raw 本来就是完整路径，不经这里。注意：raw 只用于展示；扫描/复制一律
+    # 走 expanded / abs_path / basedir。
+    display_raw = basedir_raw or produced
+    label_parm = node.parm("descriptivelabel")
+    if basedir_raw and label_parm is not None:
+        try:
+            label = (label_parm.evalAsString() or "").strip()
+        except Exception:
+            label = ""
+        if label:
+            if "/" in label or "\\" in label:
+                display_raw = label
+            else:
+                display_raw = basedir_raw.rstrip("/\\") + "/" + label.lstrip("/")
     return Candidate(
         kind="output",
         node_path=node.path(),
         parm_name=parm.name(),
-        raw=basedir_raw or produced,
+        raw=display_raw,
         expanded=produced,
         abs_path=produced,
         token=token,

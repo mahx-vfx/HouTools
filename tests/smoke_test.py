@@ -11681,7 +11681,8 @@ def main():
         print("package official fileReferences scan OK")
 
         # 场景 B：filecache 节点——官方 API 以 basedir 入口触发分流，
-        # descriptivelabel 标签不产生重复候选
+        # descriptivelabel 标签不产生重复候选；「参数现值」显示完整缓存
+        # 路径模式 = basedir 原文 + descriptivelabel 求值（2026-12-08 定稿）
         _p_sop = _OffParm("sopoutput", None, "",
                           "/obj/fc1/sopoutput", at_default=True)
         _p_sop.evalAsString = lambda: "C:/hip/geo/cache.0001.bgeo.sc"
@@ -11689,8 +11690,12 @@ def main():
         _p_desc = _OffParm("descriptivelabel", None,
                            "$HIPNAME.$OS_v1.$F4.bgeo.sc",
                            "/obj/fc1/descriptivelabel")
+        _p_label = _OffParm("descriptivelabel", None,
+                            "$HIPNAME.$OS_v1.$F4.bgeo.sc",
+                            "/obj/fc1/descriptivelabel")
         _fc_node = _OffNode(tname="filecache::2.0", path="/obj/fc1", parms={
-            "basedir": _p_basedir, "sopoutput": _p_sop})
+            "basedir": _p_basedir, "sopoutput": _p_sop,
+            "descriptivelabel": _p_label})
         # basedir/sopoutput 的 node() 要能拿到 filecache 节点
         _p_basedir._node = _fc_node
         _p_sop._node = _fc_node
@@ -11702,9 +11707,24 @@ def main():
         assert len(_cands) == 1, (_cands, _stats)
         assert _cands[0].kind == "output" and _cands[0].parm_name == "basedir"
         assert _cands[0].rewrite_dir and _cands[0].token == "$F"
-        assert _cands[0].raw == "$HIP/geo", _cands[0]
+        assert _cands[0].raw == \
+            "$HIP/geo/$HIPNAME.$OS_v1.$F4.bgeo.sc", _cands[0]
         assert not _stats, _stats
         print("package official filecache routing OK")
+
+        # 场景 B2：老版本 filecache 变体没有 descriptivelabel → 回落 basedir 原文
+        _fc_old = _OffNode(tname="filecache::2.0", path="/obj/fc2", parms={
+            "basedir": _OffParm("basedir", None, "$HIP/geo", "/obj/fc2/basedir"),
+            "sopoutput": _OffParm("sopoutput", None, "",
+                                  "/obj/fc2/sopoutput", at_default=True)})
+        _fc_old.parm("sopoutput").evalAsString = \
+            lambda: "C:/hip/geo2/old.0001.bgeo.sc"
+        _fc_old.parm("basedir")._node = _fc_old
+        _cands, _ = _run_official_gather({
+            "fileReferences": lambda: [(
+                _fc_old.parm("basedir"), "/obj/fc2/basedir")]})
+        assert len(_cands) == 1 and _cands[0].raw == "$HIP/geo", _cands
+        print("package filecache label fallback OK")
 
         # 场景 C：官方 API 不含的输出参数（vm_picture）由补充遍历收录；
         # 官方 API 也返回同一条时按参数路径去重，不重复收录

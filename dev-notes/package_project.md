@@ -262,12 +262,17 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   复制时保持 `geo/<basename>/v1/...` 的相对结构，所以 `sopoutput` 拼接结果
   正好落在新位置。直接模式（filemethod≠0）与 sopoutput 被接管的场景改的是
   整条路径参数（`file`/`sopoutput`），走通用输出通道。
-- **参数现值展示**（2026-11-20 实测反馈）：`Ref.raw` 只用于表格「参数现值」
-  列与打包日志「源」，filecache 必须填 `basedir` 的 `unexpandedString()`
-  （`$HIP/geo` / `$JOB/...`），不能填 `sopoutput` 展开后的绝对路径——
-  使用者要能认出自己在 Houdini 里填的写法。扫描/复制一律走 `expanded` /
-  `abs_path` / `basedir`，与 `raw` 解耦。打包日志对目录参数额外打一行
-  「扫描: <绝对路径>」，保留帧序列 glob 命中的排查信息。
+- **参数现值展示**（2026-12-08 用户定稿，取代 2026-11-20 的「纯 basedir
+  原文」）：`Ref.raw` 只用于表格「参数现值」列与打包日志「源」，扫描/复制
+  一律走 `expanded` / `abs_path` / `basedir`，与 `raw` 解耦。filecache 各
+  通道的 raw：**组合模式** = `basedir` 原文 + `descriptivelabel` 求值拼出
+  完整缓存路径模式（`$HIP/geo/$HIPNAME.$OS_v1.$F4.bgeo.sc`，两个都是节点
+  真实参数值；descriptivelabel 是表达式参数，unexpandedString 抛
+  OperationFailed，走 evalAsString；求值结果已含分隔符就单独用；老版本
+  变体没有该参数回落 basedir 原文）；**直接模式** = `file` 原文（本来就是
+  完整路径）；**sopoutput 接管** = override 通道自有的展示（不动）。
+  打包日志对目录参数额外打一行「扫描: <绝对路径>」，保留帧序列 glob 命中
+  的排查信息。
 - 同一个文件被多个参数引用时只复制一次（`copy_plan` 以源绝对路径为键）。
 
 ## 生成方式（固定单一方式）
