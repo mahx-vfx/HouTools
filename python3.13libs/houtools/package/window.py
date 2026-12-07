@@ -51,7 +51,7 @@ import zipfile
 from PySide6.QtCore import Qt, QEvent, QRect, QThread, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog,
+    QAbstractItemView, QApplication, QComboBox, QFileDialog,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPlainTextEdit,
     QProgressBar, QPushButton, QStyle, QStyleOptionViewItem, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
@@ -827,25 +827,22 @@ class PackageProjectWindow(QWidget):
         top.addWidget(self._pkg_edit)
         top.addStretch()
         top.addSpacing(8)
-        self._scan_note = QLabel("未启用节点将不被扫描")
-        self._scan_note.setProperty("htTextRole", "muted")
-        self._scan_note.setToolTip(
-            "只扫启用节点上用户改过的路径；bypass 的节点与锁定 HDA 内部都不扫")
-        top.addWidget(self._scan_note)
-        # 深度扫描输出参数（2026-12-08 用户定稿：勾选制）——默认只走官方
-        # API + HDA 层（表一白名单）；勾选后额外全场景遍历收集官方 API
-        # 看不见的输出参数（渲染图/ROP Geometry/FBX/COP2/USD 保存等，
-        # 表二参数名）
-        self._deep_scan_cb = QCheckBox("深度扫描输出参数")
-        self._deep_scan_cb.setToolTip(
-            "默认关闭：官方 API + HDA 层已覆盖常规依赖（表一白名单）。\n"
-            "勾选后额外做一次全场景遍历，收集官方 API 看不到的输出参数\n"
-            "（Karma/Mantra 渲染图、ROP Geometry/FBX 的 sopoutput、\n"
-            "COP2 合成、USD 保存、Arnold sOutputFile 等，表二参数名）。")
-        top.addWidget(self._deep_scan_cb)
+        # 扫描模式（2026-12-08 用户定稿：下拉选择，默认常规扫描）——
+        # 常规 = 官方 API + HDA 层（扩展名白名单）；深度扫描输出参数 =
+        # 额外全场景遍历收集官方 API 看不见的输出参数（输出参数名表）
+        self._scan_mode = QComboBox()
+        self._scan_mode.addItem("常规扫描")
+        self._scan_mode.addItem("深度扫描输出参数")
+        self._scan_mode.setToolTip(
+            "常规扫描：官方 API + HDA 层已覆盖常规依赖（扩展名白名单）。\n"
+            "深度扫描输出参数：额外做一次全场景遍历，收集官方 API 看不到\n"
+            "的输出参数（Karma/Mantra 渲染图、ROP Geometry/FBX 的\n"
+            "sopoutput、COP2 合成、USD 保存、Arnold sOutputFile 等）。")
+        top.addWidget(self._scan_mode)
         self._scan_btn = QPushButton("扫描")
-        self._scan_btn.setToolTip("收集用户手动填过的文件引用与已落盘的缓存，"
-                                  "缺失的也会列出来")
+        self._scan_btn.setToolTip(
+            "收集用户手动填过的文件引用与已落盘的缓存，缺失的也会列出来。\n"
+            "未启用节点将不被扫描（bypass 节点与锁定 HDA 内部都不收）")
         self._scan_btn.clicked.connect(self._on_scan)
         top.addWidget(self._scan_btn)
         self._reset_btn = QPushButton("重置")
@@ -854,6 +851,11 @@ class PackageProjectWindow(QWidget):
             "（等同切换工程时的自动清理），之后重新点「扫描」即可")
         self._reset_btn.clicked.connect(self._on_reset)
         top.addWidget(self._reset_btn)
+        self._help_btn = QPushButton("?")
+        self._help_btn.setFixedSize(24, 24)
+        self._help_btn.setToolTip("打开帮助文档（Package Project 章节）")
+        self._help_btn.clicked.connect(self._open_help)
+        top.addWidget(self._help_btn)
         layout.addLayout(top)
 
         # 生成方式固定「另存到包目录（原工程不动）」——2026-11-21 用户拍板
@@ -1119,6 +1121,22 @@ class PackageProjectWindow(QWidget):
         _repolish(self._status_label)
 
     # ------------------------------------------------------------------
+    def _open_help(self):
+        """打开帮助文档（docs/index.html#package-project，默认浏览器）。"""
+        import webbrowser
+        from pathlib import Path
+
+        docs = (Path(__file__).resolve().parents[3] / "docs" /
+                "index.html")
+        if not docs.exists():
+            self._log("[失败] 帮助文档不存在：{}".format(docs))
+            self._set_hint("帮助文档缺失：{}".format(docs), error=True)
+            return
+        url = docs.as_uri() + "#package-project"
+        webbrowser.open(url)
+        self._log("[信息] 帮助文档：{}".format(url))
+
+    # ------------------------------------------------------------------
     def _on_scan(self):
         import hou
 
@@ -1137,7 +1155,7 @@ class PackageProjectWindow(QWidget):
         # 扫描固定只收已落盘输出；collect 的 include_output 参数保留给
         # 无窗口调用/测试。
         include_output = False
-        deep_output = self._deep_scan_cb.isChecked()
+        deep_output = self._scan_mode.currentIndex() == 1
         if deep_output:
             self._log("[信息] 深度扫描输出参数：开启（全场景遍历输出参数名）")
         try:

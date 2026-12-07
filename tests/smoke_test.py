@@ -10435,8 +10435,13 @@ def main():
     app.processEvents()
     assert _pkg_win._table.rowCount() == 0
     assert _pkg_win._apply_btn.isEnabled() is False
-    # 2026-11-21 三次反馈：扫描旁注释 + 重置按钮 + 打包/打包+zip 两个选项
-    assert _pkg_win._scan_note.text() == "未启用节点将不被扫描"
+    # 2026-12-08 用户定稿：扫描模式下拉（默认常规扫描）+ 帮助按钮 +
+    # 「未启用节点将不被扫描」提示移入扫描按钮 tooltip
+    assert _pkg_win._scan_mode.currentIndex() == 0
+    assert _pkg_win._scan_mode.itemText(0) == "常规扫描"
+    assert _pkg_win._scan_mode.itemText(1) == "深度扫描输出参数"
+    assert "未启用节点将不被扫描" in _pkg_win._scan_btn.toolTip()
+    assert _pkg_win._help_btn.text() == "?"
     assert _pkg_win._reset_btn.text() == "重置"
     assert _pkg_win._apply_btn.text() == "打包"
     assert _pkg_win._zip_btn.text() == "打包+zip"
