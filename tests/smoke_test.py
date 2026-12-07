@@ -11673,11 +11673,12 @@ def main():
         assert _cands[0].kind == "input" and _cands[0].parm_name == "file"
         assert os.path.normcase(_cands[0].abs_path) == \
             os.path.normcase(str(_real_input)), _cands[0]
-        assert _stats == {"hda_def": 1, "bypassed": 1, "locked_hda": 1,
+        assert _stats == {"bypassed": 1, "locked_hda": 1,
                           "expr": 1, "unlisted": 1}, _stats
-        # 展示文案齐备（结果面板按原因分列）
-        for _key in ("hda_def", "bypassed", "locked_hda", "expr", "unlisted"):
+        # 展示文案齐备（结果面板按原因分列）；hda_def 桶已由 HDA 层文件行取代
+        for _key in ("bypassed", "locked_hda", "expr", "unlisted"):
             assert pkg_window._SKIP_LABELS.get(_key), _key
+        assert pkg_window._SKIP_LABELS.get("hda_def") is None
         print("package official fileReferences scan OK")
 
         # 场景 B：filecache 节点——官方 API 以 basedir 入口触发分流，
@@ -11810,6 +11811,58 @@ def main():
         _cands, _ = _run_official_gather({}, nodes=[_fb_node])
         assert len(_cands) == 1 and _cands[0].kind == "input", (_cands,)
         print("package fileReferences fallback OK")
+
+        # 场景 E：HDA 层（2026-12-08 用户定稿）——非出厂 HDA 定义文件收录
+        # （parm_name 为空，状态列标「HDA 定义」）+ 实例定向字符串扫描
+        # （普通 String 收、FileReference 类型排除、缓存族实例跳过、
+        #  出厂库与内嵌定义跳过、同库多类型文件行去重）
+        _FR_SENTINEL = object()
+
+        class _HdParm(_TplParm):
+            def __init__(self, *a, file_ref=False, **kw):
+                super().__init__(*a, **kw)
+                self._fr = file_ref
+
+            def parmTemplate(self):
+                st = _FR_SENTINEL if self._fr else _STR_SENTINEL
+                return _types.SimpleNamespace(type=lambda: _STR_SENTINEL,
+                                              stringType=lambda: st)
+
+        def _fake_nt(lib, insts):
+            return _types.SimpleNamespace(
+                definition=lambda: _types.SimpleNamespace(
+                    libraryFilePath=lambda: lib),
+                instances=lambda: insts)
+
+        _n_hda = _OffNode(path="/obj/hda1", parms={
+            "my_path": _HdParm("my_path", None, "C:/hip/tex/a.jpg",
+                               "/obj/hda1/my_path"),
+            "my_file": _HdParm("my_file", None, "C:/hip/tex/b.jpg",
+                               "/obj/hda1/my_file", file_ref=True)})
+        _nt_user = _fake_nt("D:/otls/custom.hda", [_n_hda])
+        _nt_dup = _fake_nt("D:/otls/custom.hda", [_n_hda])
+        _nt_factory = _fake_nt("$HFS/houdini/otls/OPlib.hda", [_n_hda])
+        _nt_emb = _fake_nt("C:/proj/scene.hip", [_n_hda])
+        _cands, _stats = _run_official_gather({
+            "fileReferences": lambda: [],
+            "stringParmType": _types.SimpleNamespace(
+                FileReference=_FR_SENTINEL),
+            "nodeTypeCategories": lambda: {"Sop": _types.SimpleNamespace(
+                nodeTypes=lambda: {"labs::x::1.0": _nt_user,
+                                   "dup::x::1.0": _nt_dup,
+                                   "factory::x::1.0": _nt_factory,
+                                   "emb::x::1.0": _nt_emb})}})
+        assert len(_cands) == 2, (_cands, _stats)
+        _hda_row, _parm_row = _cands[0], _cands[1]
+        assert _hda_row.parm_name == "" and _hda_row.kind == "input", _hda_row
+        assert os.path.normcase(_hda_row.abs_path) == \
+            os.path.normcase("D:/otls/custom.hda"), _hda_row
+        assert _hda_row.node_path == "/obj/hda1"
+        assert _parm_row.parm_name == "my_path" and \
+            os.path.normcase(_parm_row.abs_path) == \
+            os.path.normcase("C:/hip/tex/a.jpg"), _parm_row
+        assert _stats == {}, _stats
+        print("package hda layer OK")
     finally:
         shutil.rmtree(_real_input.parent, ignore_errors=True)
 

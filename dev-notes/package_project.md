@@ -150,6 +150,24 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   **已知缺口**（参考清单未收录，修复清单候选）：`.usdc`、`.bgeo.gz`、
   `.sim`、`.mp4/.mov`、`.ass`、`.json`、`.py/.pyc`、`.xml` 等——补一格
   白名单即可，`~` 结尾备份、Thumbs.db 等也由白名单天然覆盖。
+- **HDA 层 `_gather_hda_layer`**（2026-12-08 用户定稿）：
+  ① **定义文件收录**：非出厂 HDA 类型（`definition().libraryFilePath()`
+  不在 `$HFS` 出厂目录、也不是内嵌在当前 hip 里的定义——内嵌用"库路径
+  以 `.hip` 结尾"识别）在场景中有实例（`nodeType.instances()`，不遍历
+  节点树）→ `.hda` 定义文件作为依赖收录。这类行 `parm_name` 为空——
+  无参数可改写（`_rewrite_parms` 跳过，仅复制进 hda/ 分类），`node_path`
+  取首个实例（双击可跳转），状态列标「HDA 定义」，打包日志/链接报告的
+  标签为「节点路径（HDA 定义）」。同一库文件被多个类型使用时只出一行。
+  ② **实例定向字符串扫描**：官方 API 不返回普通 String 参数，自定义 HDA
+  的 spare 路径参数靠这层补回——只扫非出厂 HDA 实例（`nodeType.
+  instances()`），FileReference 类型的参数排除（官方 API 已覆盖），
+  bypassed/locked 实例跳过（官方层已计数），结果经 `handled` 与官方 API
+  去重。**注意**：`_gather_ref` 的缓存分流只拦截族内三个参数名
+  （basedir/file/sopoutput）——缓存族实例上的 spare 参数必须落到通用
+  处理，不能被分流吞掉（labs::filecache 实测踩过：spare 被吞后改为
+  按参数名拦截）。官方 API 的 `Parm=None` 条目（原 `hda_def` 计数桶）
+  已由本层文件行取代，桶删除。已知取舍：Labs 库是单个大 .hda，用到
+  任意 Labs 节点就会整库列出（由勾选决定是否打包）。
 - **跳过统计按原因分桶**：`collect()` 返回 (refs, skip_stats)，只统计"像文件
   路径但被排除"的参数——noise（目录/记账路径）、not_written（未落盘输出）、
   expr（表达式驱动）、unlisted（未识别后缀）；不再把 label/comment 这类

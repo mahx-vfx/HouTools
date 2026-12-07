@@ -620,13 +620,16 @@ def _gather_ref(node, parm, include_output=False):
     kind = ("output" if name in _OUTPUT_PARMS
             or name.lower() in _EXTRA_OUTPUT_PARMS else "input")
 
-    if _is_cache_family(node):
+    if name in ("basedir", "file", "sopoutput") and _is_cache_family(node):
         # 缓存族（File Cache / Labs File Cache / Vellum IO…）收录分流
         # （_filecache_action，2026-12-07 用户定稿；族判定 2026-12-08）：
         # sopoutput 被接管 → 整条路径收 sopoutput；默认 + 直接模式 → 收
         # file；默认 + 组合模式/老版本 → 收 basedir（真实路径按 sopoutput
         # 求值，改写只动目录，下游 chs("…/sopoutput") 引用跟着走）。
         # file/basename 在组合模式只是拼路径片段，永远不单独收。
+        # 注意：只拦截族内这三个参数名——缓存族实例上的 spare 参数
+        # （2026-12-08 HDA 层新增扫描）必须落到下面的通用处理，不能被
+        # 分流吞掉。
         action = _filecache_action(node, name)
         if action == "dir":
             return _gather_filecache(node, parm, include_output)
@@ -731,6 +734,97 @@ def _gather_filecache_node(node, include_output, handled):
     return None, None
 
 
+def _hda_is_factory(lib, hfs):
+    """库文件是否在出厂目录（$HFS）下。"""
+    lib_n = os.path.normcase((lib or "").replace("\\", "/").rstrip("/"))
+    hfs_n = os.path.normcase((hfs or "").replace("\\", "/").rstrip("/"))
+    return bool(hfs_n) and lib_n.startswith(hfs_n)
+
+
+def _gather_hda_layer(hou, handled, skip_stats, include_output):
+    """HDA 层（2026-12-08 用户定稿），返回候选列表（与官方 API 并列的一层）。
+
+    ① **定义文件收录**：非出厂 HDA 类型（definition 来源不在 $HFS 出厂
+       目录、也不是内嵌在当前 hip 里的定义）在场景中有实例 → 其 .hda
+       定义文件作为依赖收录。这类行 ``parm_name`` 为空——没有参数可改写
+       （落写阶段跳过，仅复制进包内 hda/ 分类），``node_path`` 取首个
+       实例（双击可跳转），状态列由窗口标「HDA 定义」。
+    ② **实例定向字符串扫描**：官方 API 不返回普通 String 参数，自定义
+       HDA 的 spare 路径参数靠这层补回——只扫非出厂 HDA 实例，不做全
+       工程遍历。FileReference 类型的参数官方 API 已覆盖，排除；缓存族
+       实例整体跳过（basedir/file/sopoutput 已由分流处理）；结果经
+       ``handled`` 与官方 API 去重。
+    """
+    candidates = []
+    try:
+        hfs = hou.text.expandString("$HFS")
+    except Exception:
+        hfs = ""
+    seen_libs = set()
+    for cat in hou.nodeTypeCategories().values():
+        for nt in cat.nodeTypes().values():
+            try:
+                defn = nt.definition()
+                if defn is None:
+                    continue
+                lib = defn.libraryFilePath()
+            except Exception:
+                continue
+            if not lib:
+                continue
+            if _hda_is_factory(lib, hfs):
+                continue                      # 出厂库（OPlib 等）不是依赖
+            nlib = os.path.normcase(lib.replace("\\", "/"))
+            if nlib.endswith((".hip", ".hiplc", ".hipnc")):
+                continue                      # 内嵌在 hip 里的定义：随另存
+            try:
+                insts = sorted(nt.instances(), key=lambda n: n.path())
+            except Exception:
+                continue
+            if not insts:
+                continue                      # 场景里没用到 → 不是依赖
+            if nlib not in seen_libs:
+                seen_libs.add(nlib)
+                candidates.append(Candidate(
+                    kind="input", node_path=insts[0].path(), parm_name="",
+                    raw=lib, expanded=lib, abs_path=lib, token="",
+                    absolute_raw=paths.needs_packaging(lib),
+                    rewrite_dir=False, builtin=False))
+            for inst in insts:
+                if _node_bypassed(inst) or _node_locked(inst):
+                    continue                  # 这两类实例官方层已计数
+                # 缓存族实例不跳过：族内参数有既有保护（basedir/file 是
+                # FileReference 类型被排除、cachename 等无白名单后缀被挡、
+                # file 走 _gather_ref 的缓存分流），用户的 spare 参数照扫
+                for parm in _iter_string_parms(inst):
+                    try:
+                        tpl = parm.parmTemplate()
+                        st = getattr(tpl, "stringType", None)
+                        if st is not None and \
+                                st() == hou.stringParmType.FileReference:
+                            continue          # 官方 API 已覆盖文件引用类型
+                    except Exception:
+                        pass
+                    try:
+                        parm_path = parm.path()
+                    except Exception:
+                        parm_path = ""
+                    if parm_path and parm_path in handled:
+                        continue
+                    try:
+                        cand, reason = _gather_ref(inst, parm, include_output)
+                        if cand is not None and parm_path:
+                            handled.add(parm_path)
+                    except Exception as exc:
+                        log.debug("gather hda %s failed: %s", parm_path, exc)
+                        continue
+                    if cand is not None:
+                        candidates.append(cand)
+                    elif reason:
+                        skip_stats[reason] = skip_stats.get(reason, 0) + 1
+    return candidates
+
+
 def gather(hip_dir="", include_output=False):
     """主线程阶段：枚举候选并展开，返回 (candidates, skip_stats)。
 
@@ -792,9 +886,8 @@ def gather(hip_dir="", include_output=False):
     for parm, _path in sorted(official, key=_entry_sort_key):
         try:
             if parm is None:
-                # 无参数引用 = HDA 定义文件本体（如 `$HIP/x.hda` 安装源）。
-                # 改写不了也复制不出可移植引用，计数提示、不静默
-                skip_stats["hda_def"] = skip_stats.get("hda_def", 0) + 1
+                # 无参数引用 = HDA 定义文件安装源。这类依赖由 HDA 层
+                # （_gather_hda_layer）以文件行真正收录，这里直接放行
                 continue
             try:
                 parm_path = parm.path()
@@ -826,6 +919,15 @@ def gather(hip_dir="", include_output=False):
             _emit(cand, reason)
         except Exception as exc:
             log.debug("gather official entry failed: %s", exc)
+
+    # HDA 层（2026-12-08 用户定稿）：非出厂 HDA 定义文件收录 + 实例定向
+    # 字符串扫描。整层失败不影响其余扫描（假 hou / API 异常时静默跳过）。
+    try:
+        for cand in _gather_hda_layer(hou, handled, skip_stats,
+                                      include_output):
+            candidates.append(cand)
+    except Exception as exc:
+        log.debug("gather hda layer failed: %s", exc)
 
     # 输出参数补充遍历：官方 API 不含 vm_picture 等输出参数（不是
     # FileReference 类型，mantra ifd 实测不返回），打包渲染输出不能丢
@@ -1022,8 +1124,9 @@ def build_file_report(refs, title="", meta_lines=None):
 
     lines.append("缺失文件（{} 条）:".format(len(missing)))
     for index, ref in enumerate(missing):
-        lines.append("  [{:>3}] {}:{}  ({})".format(
-            index + 1, ref.node_path, ref.parm_name, ref.kind))
+        label = "{}:{}".format(ref.node_path, ref.parm_name) if ref.parm_name \
+            else "{}（HDA 定义）".format(ref.node_path)
+        lines.append("  [{:>3}] {}  ({})".format(index + 1, label, ref.kind))
         lines.append("         参数值: {}".format(ref.raw))
         lines.append("         预期路径: {}".format(ref.abs_path or ref.raw))
 
@@ -1038,8 +1141,9 @@ def build_file_report(refs, title="", meta_lines=None):
             detail = "序列 {} 帧".format(len(ref.files))
         else:
             detail = "单文件"
-        lines.append("  [{:>3}] {}:{}  ({})".format(
-            index + 1, ref.node_path, ref.parm_name, ref.kind))
+        label = "{}:{}".format(ref.node_path, ref.parm_name) if ref.parm_name \
+            else "{}（HDA 定义）".format(ref.node_path)
+        lines.append("  [{:>3}] {}  ({})".format(index + 1, label, ref.kind))
         lines.append("         参数值: {}".format(ref.raw))
         lines.append("         实际路径: {}（{}）".format(
             ref.files[0] if len(ref.files) == 1 else ref.abs_path, detail))
@@ -1073,8 +1177,9 @@ def build_package_log(refs, plan, targets, stats, package_dir, package_name,
     lines.append("引用清单（共 {} 条）:".format(len(refs)))
     for index, ref in enumerate(refs):
         target = targets[index] if index < len(targets) else ""
-        lines.append("  [{:>3}] {:<8} {}:{}".format(
-            index + 1, ref.kind, ref.node_path, ref.parm_name))
+        label = "{}:{}".format(ref.node_path, ref.parm_name) if ref.parm_name \
+            else "{}（HDA 定义）".format(ref.node_path)
+        lines.append("  [{:>3}] {:<8} {}".format(index + 1, ref.kind, label))
         lines.append("         源: {}".format(ref.raw))
         # filecache 等目录参数：raw 是 `$HIP/geo` 写法，另列实际扫描到的
         # 绝对路径，便于排查帧序列 glob 是否命中（不影响参数现值展示）。

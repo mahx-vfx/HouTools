@@ -86,7 +86,6 @@ _SKIP_LABELS = {
     # 官方 API 来源（hou.fileReferences）新增的计数（2026-12-07）
     "bypassed": "已禁用节点",
     "locked_hda": "锁定 HDA 内部",
-    "hda_def": "HDA 定义文件",
 }
 
 # ---------------------------------------------------------------------------
@@ -1289,13 +1288,17 @@ class PackageProjectWindow(QWidget):
             # 便于识别，避免误以为需要随包搬运。
             if getattr(ref, "builtin", False):
                 state_text = "内置 · " + state_text
+            if not ref.parm_name:
+                # HDA 定义文件行（无参数可改写，仅复制进 hda/ 分类）
+                state_text = "HDA 定义 · " + state_text
             cells = [
                 check,
                 QTableWidgetItem(ref.node_path),
                 QTableWidgetItem(ref.parm_name),
                 QTableWidgetItem(ref.raw),
                 QTableWidgetItem(self._targets[row]
-                                 if row < len(self._targets) else ""),
+                                 if ref.parm_name and
+                                 row < len(self._targets) else ""),
                 QTableWidgetItem(state_text),
             ]
             for cell in cells[1:]:
@@ -1896,6 +1899,8 @@ class PackageProjectWindow(QWidget):
                 if ref.missing or (failed_sources & set(ref.files)):
                     skipped += 1
                     continue
+                if not ref.parm_name:
+                    continue        # HDA 定义文件行：无参数可改写（仅复制）
                 node = hou.node(ref.node_path)
                 parm = node.parm(ref.parm_name) if node is not None else None
                 if parm is None:
