@@ -158,6 +158,10 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   无参数可改写（`_rewrite_parms` 跳过，仅复制进 hda/ 分类），`node_path`
   取首个实例（双击可跳转），状态列标「HDA 定义」，打包日志/链接报告的
   标签为「节点路径（HDA 定义）」。同一库文件被多个类型使用时只出一行。
+  **Labs 等 SideFX 官方包整包排除**（2026-12-08 用户拍板）：库路径位于
+  `sidefx_packages` 目录下的定义不出文件行、实例不做字符串扫描——Labs
+  库是单个大 .hda，跟着任意 Labs 节点整库带上不合理；Labs 节点自身的
+  文件引用参数仍由官方 API 覆盖。
   ② **实例定向字符串扫描**：官方 API 不返回普通 String 参数，自定义 HDA
   的 spare 路径参数靠这层补回——只扫非出厂 HDA 实例（`nodeType.
   instances()`），FileReference 类型的参数排除（官方 API 已覆盖），

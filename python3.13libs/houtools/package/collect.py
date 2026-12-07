@@ -741,6 +741,18 @@ def _hda_is_factory(lib, hfs):
     return bool(hfs_n) and lib_n.startswith(hfs_n)
 
 
+def _hda_is_sidefx_package(lib):
+    """库文件是否来自 SideFX 官方包目录（Labs 等，2026-12-08 用户拍板排除）。
+
+    Labs 安装器把库放在 ``…/sidefx_packages/SideFXLabs<版本>/otls/`` 下，
+    且整个库是单个大 .hda（用到任意 Labs 节点就得整库带上）——按用户
+    要求整包排除：不出文件行、不做实例字符串扫描。判定按路径段精确
+    匹配 ``sidefx_packages``，不误伤用户自建的同名文件。
+    """
+    lib_n = (lib or "").replace("\\", "/").lower()
+    return "sidefx_packages/" in lib_n + "/"
+
+
 def _gather_hda_layer(hou, handled, skip_stats, include_output):
     """HDA 层（2026-12-08 用户定稿），返回候选列表（与官方 API 并列的一层）。
 
@@ -754,6 +766,9 @@ def _gather_hda_layer(hou, handled, skip_stats, include_output):
        工程遍历。FileReference 类型的参数官方 API 已覆盖，排除；缓存族
        实例整体跳过（basedir/file/sopoutput 已由分流处理）；结果经
        ``handled`` 与官方 API 去重。
+    Labs 等 SideFX 官方包（``sidefx_packages`` 目录下的库）整包排除：
+    不出文件行、不做实例扫描（2026-12-08 用户拍板——Labs 库是单个大
+    .hda，跟着任意 Labs 节点整库带上不合理）。
     """
     candidates = []
     try:
@@ -774,6 +789,8 @@ def _gather_hda_layer(hou, handled, skip_stats, include_output):
                 continue
             if _hda_is_factory(lib, hfs):
                 continue                      # 出厂库（OPlib 等）不是依赖
+            if _hda_is_sidefx_package(lib):
+                continue                      # Labs 等官方包：用户拍板排除
             nlib = os.path.normcase(lib.replace("\\", "/"))
             if nlib.endswith((".hip", ".hiplc", ".hipnc")):
                 continue                      # 内嵌在 hip 里的定义：随另存

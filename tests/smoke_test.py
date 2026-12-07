@@ -11843,6 +11843,13 @@ def main():
         _nt_dup = _fake_nt("D:/otls/custom.hda", [_n_hda])
         _nt_factory = _fake_nt("$HFS/houdini/otls/OPlib.hda", [_n_hda])
         _nt_emb = _fake_nt("C:/proj/scene.hip", [_n_hda])
+        # Labs 官方包整包排除（2026-12-08 用户拍板）：不出文件行、不扫实例
+        _n_labs = _OffNode(path="/obj/labs1", parms={
+            "spare": _HdParm("spare", None, "C:/hip/tex/a.jpg",
+                             "/obj/labs1/spare")})
+        _nt_labs = _fake_nt(
+            "D:/Program Files/Side Effects Software/sidefx_packages/"
+            "SideFXLabs22.0/otls/SideFX_Labs.hda", [_n_labs])
         _cands, _stats = _run_official_gather({
             "fileReferences": lambda: [],
             "stringParmType": _types.SimpleNamespace(
@@ -11851,7 +11858,8 @@ def main():
                 nodeTypes=lambda: {"labs::x::1.0": _nt_user,
                                    "dup::x::1.0": _nt_dup,
                                    "factory::x::1.0": _nt_factory,
-                                   "emb::x::1.0": _nt_emb})}})
+                                   "emb::x::1.0": _nt_emb,
+                                   "labs::pkg::1.0": _nt_labs})}})
         assert len(_cands) == 2, (_cands, _stats)
         _hda_row, _parm_row = _cands[0], _cands[1]
         assert _hda_row.parm_name == "" and _hda_row.kind == "input", _hda_row
@@ -11861,6 +11869,7 @@ def main():
         assert _parm_row.parm_name == "my_path" and \
             os.path.normcase(_parm_row.abs_path) == \
             os.path.normcase("C:/hip/tex/a.jpg"), _parm_row
+        assert all("/obj/labs1" not in c.node_path for c in _cands), _cands
         assert _stats == {}, _stats
         print("package hda layer OK")
     finally:
