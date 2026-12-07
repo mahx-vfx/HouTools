@@ -185,12 +185,14 @@ def _is_noise(expanded, hip_dir):
 def _looks_like_file_path(raw):
     """值像不像"人手动填的文件路径"——挡住菜单值、USD 路径、token 文本。
 
-    要求：没有空白/百分号通配；带帧模板/UDIM，或者"有扩展名且带路径分隔符/变量"。
+    要求：没有百分号通配；带帧模板/UDIM，或者"有扩展名且带路径分隔符/变量"。
+    路径段允许空格（2026-12-07 实测反馈：``test tools/images/…`` 这种目录名
+    真实存在，带空格整条被静默跳过）。原来"带空白一律拒绝"防的是菜单值与
+    token 文本——它们没有"扩展名+分隔符"或帧模板，扩展名检查照样挡得住，
+    过滤目的不变。
     """
     value = (raw or "").strip()
     if not value or any(ch in value for ch in "\n\r\t"):
-        return False
-    if " " in value and not (value.startswith('"') and value.endswith('"')):
         return False
     if "%" in value or value.startswith("*"):
         return False
@@ -198,13 +200,14 @@ def _looks_like_file_path(raw):
     if re.match(r"^[A-Za-z][A-Za-z0-9+.-]+:", value) and \
             not re.match(r"^[A-Za-z]:[\\/]", value):
         return False
+    has_sep = ("/" in value) or ("\\" in value) or value.startswith("$")
     if paths.has_frame_token(value) or paths.has_udim_token(value):
         return True
     base = os.path.basename(value.replace("\\", "/"))
     _stem, dot, ext = base.rpartition(".")
     if not dot or not ext or len(ext) > 8 or not ext.isalnum():
         return False
-    return ("/" in value) or ("\\" in value) or value.startswith("$")
+    return has_sep
 
 
 def _norm_slash(path):

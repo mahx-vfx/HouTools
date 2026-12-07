@@ -601,6 +601,12 @@ class PackageProjectWindow(QWidget):
         # 线程退出后再真正 close + 自删（见 is_close_deferred/closeEvent）
         self._pending_close = False
         self._close_poll = None
+        # 首次打开不应有初始焦点（2026-12-07 用户反馈）：焦点分派晚于
+        # showEvent——window_manager._show 是 show → raise_ → activateWindow，
+        # 焦点在窗口被激活时才落到 tab 序第一个可聚焦控件（包根下拉），
+        # 需要多拍重试等它真的落地再清（见 _clear_initial_focus）
+        self._initial_focus_done = False
+        self._initial_focus_retries = 0
         # 场景指纹：new/open 工程后窗口复用，指纹变化时清空上一工程残留
         self._scene_sig = None
         # 勾选列批量操作：鼠标按下时记录选区快照（点框会改变 selection）
@@ -622,6 +628,12 @@ class PackageProjectWindow(QWidget):
         # 表格字号缩放基线（2026-11-20 用户要求：长列表可放大缩小查看）
         self._table_default_pt = self._table.font().pointSize() or 9
         self._scan_busy = _ScanBusyOverlay(self)   # 扫描等待遮罩（最后加，置顶）
+        # 窗口自己占住焦点位：Qt 在窗口激活时若未指定焦点控件，会自动抓
+        # tab 序第一个可聚焦控件（包根下拉）。show 前对顶层窗口调用
+        # setFocus()，激活时焦点就落在窗口本身——任何子控件从第一帧都
+        # 没有焦点（PySide6 offscreen 实测，2026-12-07）。showEvent 的
+        # _clear_initial_focus 重试降级为保险丝
+        self.setFocus()
         self._set_default_package_name()
         self._set_hint("点「扫描」收集当前工程用到的文件。")
         self._set_status("—")
@@ -1221,11 +1233,13 @@ class PackageProjectWindow(QWidget):
                 color = QColor(theme.color("ERROR_TEXT"))
             elif ref.rewrite_dir:
                 # 缓存目录行同样按 in_hip 分层：$HIP/geo 本就可移植，与序列行
-                # 一样弱化 + 标「$HIP 内」（2026-11-20 用户反馈：basedir 是
-                # $HIP/geo 却恒亮，看不出和其它行的区别）。
+                # 一样标「$HIP 内」+ 成功色（2026-11-20 用户反馈：basedir 是
+                # $HIP/geo 却恒亮，看不出和其它行的区别；2026-12-07 改成功色，
+                # 与主题绑定不新建色卡）。
                 state_text = ("$HIP 内 · " if ref.in_hip else "") + \
                     "缓存目录 · {} 帧".format(len(ref.files))
-                color = QColor(theme.color("TEXT_3" if ref.in_hip else "TEXT"))
+                color = QColor(
+                    theme.color("SUCCESS_TEXT" if ref.in_hip else "TEXT"))
             else:
                 if ref.token == paths.UDIM_TOKEN:
                     source_text = "UDIM {} 块".format(len(ref.files))
@@ -1235,7 +1249,8 @@ class PackageProjectWindow(QWidget):
                     source_text = "{} 个文件".format(len(ref.files))
                 state_text = "{} · {}".format(
                     "$HIP 内" if ref.in_hip else "包外", source_text)
-                color = QColor(theme.color("TEXT_3" if ref.in_hip else "TEXT"))
+                color = QColor(
+                    theme.color("SUCCESS_TEXT" if ref.in_hip else "TEXT"))
             # $HH/$HFS 指向 Houdini 安装目录的内置资源（如 $HH/geo/defgeo.bgeo
             # 默认几何体），不是工程素材；按用户要求仍列出，但状态列标「内置」
             # 便于识别，避免误以为需要随包搬运。
@@ -1999,6 +2014,31 @@ class PackageProjectWindow(QWidget):
                 self._close_poll.stop()
         self._sync_scene()
         super().showEvent(event)
+        # 首次打开清初始焦点：多拍重试直到真清到或放弃（见 _clear_initial_focus）
+        if not self._initial_focus_done:
+            QTimer.singleShot(0, self._clear_initial_focus)
+
+    def _clear_initial_focus(self):
+        """保险丝：万一 setFocus 自占焦点位失效（窗口标志/环境差异），
+        兜底把落进本窗口的初始焦点清掉。正常路径焦点在窗口自身，直接收尾。"""
+        if self._initial_focus_done:
+            return
+        app = QApplication.instance()
+        focused = app.focusWidget() if app is not None else None
+        if focused is None or focused is self:
+            # 窗口自身持焦点（setFocus 生效）或无焦点：没有子控件被选中
+            self._initial_focus_done = True
+            return
+        if self.isAncestorOf(focused):
+            focused.clearFocus()
+            self._initial_focus_done = True
+            return
+        # 窗口尚未激活/焦点尚未分派：下一拍再试（有界，几十拍内必然结束）
+        self._initial_focus_retries += 1
+        if self._initial_focus_retries < 100:
+            QTimer.singleShot(0, self._clear_initial_focus)
+        else:
+            self._initial_focus_done = True
 
     def closeEvent(self, event):  # noqa: N802 — Qt 命名约定
         # Reload 的 close_all 触发的关闭不弹确认（模态框会卡住 reload，

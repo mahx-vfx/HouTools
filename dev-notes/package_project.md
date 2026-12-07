@@ -45,6 +45,10 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   （`/mnt/proj/a.jpg`：Windows 上 `os.path.isabs` 返 False、Houdini 视为绝对）
   末段带扩展名，不能误杀（`is_absolute_like`/`needs_packaging` 同步兼容
   POSIX 形态，同 filecache_abs_path._is_abs）。
+  **路径段允许空格**（2026-12-07 实测反馈：相机背景贴图
+  ``C:/…/test tools/images/untitled.v001\cam.`padzero(…)`.jpg`` 因 `test tools`
+  带空格整条被静默跳过）——"带空白一律拒绝"原本防的是菜单值与 token 文本，它们
+  没有"扩展名+分隔符"或帧模板，扩展名检查照样挡得住；菜单值误收风险不变。
 - **`$HFS` / `$HH` 引用保留在列表**（2026-11 约定"满足条件的都要出现"）：
   Houdini 安装目录里的贴图/示例文件也会列出，是否打包进包由勾选决定；
   缺失的 `$HFS` 外部路径同样以"缺失"呈现。
@@ -173,6 +177,20 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   扫描按钮旁的 muted 注释「未启用节点将不被扫描」是同一轮加的提示。
 - 待复制文件数/体积由 `collect.selection_summary()` 按当前勾选实时重算，
   取消勾选某项后立即减少（实测反馈该项曾不更新）。
+- **行颜色**（2026-12-07 改版）：`$HIP 内` 行不再用 TEXT_3 弱化灰，改主题
+  成功色 `SUCCESS_TEXT`（墨青橙 = 浅电光蓝、曜黑橙 = 薄荷绿，随主题走，
+  不新建色卡）——语义从"弱化"改为"低风险/安全"；`包外` 行保持正文色
+  TEXT，缺失行保持 ERROR_TEXT 红，「内置 · 」前缀不变。
+- **首次打开无初始焦点**（2026-12-07，三次迭代）：Qt 在窗口**激活**时若未
+  指定焦点控件，自动抓 tab 序第一个可聚焦控件（顶部的包根下拉）——焦点
+  分派晚于 showEvent，事后清只能"焦点闪现后被清掉"。现行做法两层：
+  ① 构造末尾对顶层窗口 `self.setFocus()`——Qt 语义是"窗口激活时把焦点给
+  调 setFocus 的控件"，窗口自己占住焦点位，任何子控件从第一帧都没有焦点
+  （PySide6 offscreen 双 case 实测：不设 → 焦点落 combo；设 → 落窗口自身）；
+  ② `showEvent` 起 `_clear_initial_focus` 有界重试（100 拍）作保险丝：
+  每拍查 `QApplication.focusWidget()`，焦点在窗口自身/无焦点直接收尾，
+  落在本窗口子控件（自占失效的环境兜底）就 `clearFocus()`，未激活则下一拍
+  再试。不能在 showEvent 里直接清——焦点分派发生在其后，直接清会被覆盖。
 - **布局冲突同样按勾选集合重算**（2026-12-02 审查修复，`_selected_conflicts()`）：
   按钮门控与 `_on_apply` 都只认勾选引用产生的冲突——未勾选的问题行
   （缓存文件越出 basedir、同源多目标等）不再阻断其余引用的打包；
@@ -420,7 +438,7 @@ argv 解析，Python 给整段加引号后它看到的是 `"/select,C:\x y\a.jpg
 - `tests/smoke_test.py`：
   - `paths` 纯函数：帧模板 / `needs_packaging` / POSIX 绝对形态 / `flatten_dir` / 包名净化 / `category_for` / `category_subdir_for` / `default_package_name` / `target_prefix` / `scene_signature` / `selection_summary` / `build_package_log` / `compact_copy_plan`；反引号切分与「只遮罩表达式外」（`split_backtick_exprs` / `frame_token_in_expr` / `expr_file_tail` / `expr_has_separator`）。
   - 布局与目标：`build_layout(by_category=True)`、`target_for` 的 `$HIP`/$JOB 写法、`copy_plan` 去重、`is_within` 越界、重复目标冲突、`_norm_slash` 混合分隔符；表达式帧序列 `_gather_ref` → `resolve` → `build_layout`（整段帧收全、目标保留表达式、两种拒绝写法、普通模板对照）。
-  - 窗口：6 列 / 勾选列 Fixed 34px / 数据列 Interactive / 包根下拉只两项 / 输出目录输入框 / 暂停-继续-中断按钮联动 / 自动 zip 标志 / 重置清空 / 缓存目录行 `in_hip` 弱化 / `reveal` 缺失路径抛 OSError。
+  - 窗口：6 列 / 勾选列 Fixed 34px / 数据列 Interactive / 包根下拉只两项 / 输出目录输入框 / 暂停-继续-中断按钮联动 / 自动 zip 标志 / 重置清空 / 缓存目录行 `in_hip` 成功色（2026-12-07 由弱化灰改 `SUCCESS_TEXT`，与主题绑定） / `reveal` 缺失路径抛 OSError。
   - 线程：`_WorkerGate` 暂停阻塞与 cancel 唤醒、worker 生命周期与延迟关闭协议、复制/压缩临时名带 PID + 线程 id、无 `~htpart` / `.part` 残留。
   - 表头三态复选框：状态随勾选集合同步（含只重建表格的路径）、`QTest` 真实鼠标点击切换（含点别的列不触发）、指示器矩形与行内勾选框同一套几何。
 - `tests/test_theme_tokens.py`：窗口不得写裸 hex。

@@ -10144,6 +10144,21 @@ def main():
     assert pkg_paths.needs_packaging("/mnt/proj/a.jpg")
     assert not pkg_paths.needs_packaging("geo/cache.bgeo.sc")
 
+    # 带空格的真实路径必须收（2026-12-07 实测反馈：相机背景贴图路径含
+    # "test tools" 目录整条被静默跳过）；菜单值/token 文本没有"扩展名+
+    # 分隔符"或帧模板，仍被挡住
+    from houtools.package import collect as _pkg_collect_llfp
+    _llfp = _pkg_collect_llfp._looks_like_file_path
+    assert _llfp("C:/test tools/images/cam.$F4.jpg")
+    assert _llfp("C:/test tools/images/untitled.v001\\cam."
+                 "`padzero(4,clamp($F4,0,51))`.jpg")
+    assert _llfp("D:/my tex/diffuse.jpg")
+    assert not _llfp("some menu label text")
+    assert not _llfp("label with %d tokens")
+    assert not _llfp("/obj/geo1/file1")
+    assert not _llfp("cam.jpg")
+    print("package spaced path filter OK")
+
     # 包名净化：非法字符换 _、防 ".." 穿越与 Windows 尾点陷阱、空回落默认
     assert pkg_paths.sanitize_pkg_name("my pack") == "my pack"
     assert pkg_paths.sanitize_pkg_name("a/b\\c") == "a_b_c"
@@ -10299,8 +10314,9 @@ def main():
     assert _pkg_win._table.item(1, 5).text() == "缓存缺失", \
         _pkg_win._table.item(1, 5).text()
 
-    # 缓存目录行（rewrite_dir）同样按 in_hip 弱化 + 标「$HIP 内」
-    # （2026-11-20 用户反馈：basedir=$HIP/geo 的第 2/3/4 行恒亮）
+    # 缓存目录行（rewrite_dir）同样按 in_hip 标「$HIP 内」+ 成功色
+    # （2026-11-20 用户反馈：basedir=$HIP/geo 的第 2/3/4 行恒亮；
+    # 2026-12-07 弱化灰改主题成功色 SUCCESS_TEXT，与主题绑定不新建色卡）
     from PySide6.QtGui import QColor as _QColor
     from houtools.ui import theme as _theme
     _pkg_win._refs = [pkg_collect.Ref(
@@ -10318,7 +10334,8 @@ def main():
     app.processEvents()
     _cache0 = _pkg_win._table.item(0, 5)
     assert _cache0.text() == "$HIP 内 · 缓存目录 · 1 帧", _cache0.text()
-    assert _cache0.foreground().color() == _QColor(_theme.color("TEXT_3"))
+    assert _cache0.foreground().color() == _QColor(
+        _theme.color("SUCCESS_TEXT"))
     _cache1 = _pkg_win._table.item(1, 5)
     assert _cache1.text() == "缓存目录 · 1 帧", _cache1.text()
     assert _cache1.foreground().color() == _QColor(_theme.color("TEXT"))
