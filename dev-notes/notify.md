@@ -8,8 +8,8 @@ Toast 是全仓状态反馈的统一出口。本文记录结构与坑表，**改
 from houtools.ui import notify
 
 notify.success("已创建 transform")        # 总 2s（保持 1s + 渐透 1s）
-notify.info("...")                        # 总 2s
-notify.warning("...")                     # 总 2s
+notify.info("...")                        # 总 2.8s（保持 1.8s + 渐透 1s）
+notify.warning("...")                     # 总 3.5s（保持 2.5s + 渐透 1s）
 notify.error("...")                       # 总 4s（保持 3s + 渐透 1s）
 notify.show(msg, level="info", duration=5000)   # duration=总时长 ms（含渐透），下限 500（2026-11 复审修复：下限作用在总时长上——旧写法落保持段，duration∈[500,1500) 全被拉成 1500ms；总时长不足完整渐透（<1000ms）时渐透按需压缩，_hold_ms/_fade_ms 一对函数统一切账）
 notify.clear()                            # 立即收掉全部（各自渐透）
@@ -55,7 +55,7 @@ notify.clear()                            # 立即收掉全部（各自渐透）
 | 5 | **串行锁死锁教训**——第一版给渐透加互斥锁（怀疑并发渐透打架），排队重试被自己的 `_queued` 再入守卫拦死：toast 卡屏 45s+、点击无响应（click 也走 `_fadeout` 被拦） | 并发渐透实测**无问题**（MCP 探针：两条同步 0.95/0.92→0.05/0.02 衰减），锁已删。教训：给重试路径加守卫时，守卫必须区分"首次进入"与"重试进入" |
 | 6 | **顶层窗坐标**——`pos()`/`move()` 对窗口型 widget 是**全局屏幕坐标**（即使有 parent） | 堆叠计算统一用 `_main_window().mapToGlobal(QPoint(0, y))` 一个基准；补位位移直接在全局坐标上加减 |
 | 7 | **move 压 z 序**——补位 move 之后 toast 可能掉到兄弟窗口之下 | 每次 move 后 `raise_()`；StaysOnTop+Tool 组合保证不进任务栏、不抢焦点、随主窗最小化 |
-| 8 | **reload 期间活跃 toast**——`_ACTIVE` 登记表被 reload 重绑成新空容器 | `try/except NameError` 守卫沿用旧集合（`window_manager._closing` 同款）；旧 toast 实例跨重载继续跑自己的动画（方法引用同一 module dict 的全局常量）；toast **不进 window_manager**（按等级自灭，通常 2s、error 4s，close_all 不碰） |
+| 8 | **reload 期间活跃 toast**——`_ACTIVE` 登记表被 reload 重绑成新空容器 | `try/except NameError` 守卫沿用旧集合（`window_manager._closing` 同款）；旧 toast 实例跨重载继续跑自己的动画（方法引用同一 module dict 的全局常量）；toast **不进 window_manager**（按等级自灭，info 2.8s / success 2s / warning 3.5s / error 4s，close_all 不碰） |
 | 9 | **线程**——Qt widget 只能主线程建 | `show()` 检测 `QThread.currentThread() is not app.thread()` → `hou.hdefereval.executeDeferred` 派发主线程；无 hou 的后台线程退日志（与无头同款） |
 | 10 | **无头**——`hou.qt.mainWindow()` 无 GUI 直接异常 | 无 QApplication → `_log_only`（等级映射到日志级别）返回 None；有 app 无 hou → `_main_window` 抛异常被 `show()` 兜底接住 → logger.warning + 返回 None，不回退状态栏 |
 | 11 | **dev.status 委托的引用陷阱**——dev 永不重载而 notify 会被重载，模块级 import 会持旧类引用（Anti-Pattern 条款） | `status()` 内**按调用** `import_module` 取最新模块对象；notify 模块本身不可用（导入失败）时退回原生状态栏（旧实现行为，内联在 dev/__init__.py 兜底分支）。**工具侧绕过陷阱**：首版只委托了走 dev.status 的调用点，工具各自的 `_status` 包装/散点直调全在旁路（12 处，重启也不生效）——已收口，见上方「通知通道收口」 |

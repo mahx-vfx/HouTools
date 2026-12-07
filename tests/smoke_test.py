@@ -9992,12 +9992,13 @@ def main():
 
     # 通知模块（ui.notify）：时长定稿 + 等级映射 + 无头降级 + dev.status 委托
     from houtools.ui import notify as ht_notify
-    # 时长定稿固化（2026-11 用户拍板）：error 总 4s，其余 2s；渐透恒定最后 1s
-    assert ht_notify.HOLD_MS == {"info": 1000, "success": 1000,
-                                 "warning": 1000, "error": 3000}
+    # 时长固化：保持 info 1.8s / success 1s / warning 2.5s / error 3s；
+    # 渐透恒定最后 1s（总时长 2.8s / 2s / 3.5s / 4s）
+    assert ht_notify.HOLD_MS == {"info": 1800, "success": 1000,
+                                 "warning": 2500, "error": 3000}
     assert ht_notify.FADE_MS == 1000
-    for _lv, _hold in (("info", 1000), ("success", 1000),
-                       ("warning", 1000), ("error", 3000)):
+    for _lv, _hold in (("info", 1800), ("success", 1000),
+                       ("warning", 2500), ("error", 3000)):
         assert ht_notify._hold_ms(_lv, None) == _hold
     # duration 语义 = 总时长（含渐透）：2000 → 保持 1000；下限 500ms 作用
     # 在总时长上（2026-11 复审修复：旧写法落保持段，duration∈[500,1500)

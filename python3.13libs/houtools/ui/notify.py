@@ -10,7 +10,7 @@
 - 渐透期间槽位保留（原地淡出），动画结束真正消失后整摞才下滑补位——
   补位若在渐透开始时做，上方 toast 会恰好压住正在渐透的 toast，看起来
   像"瞬间消失"（实测：不透明 toast y=1003 盖住 65% 透明的 y=1004）
-- 时长：保持 1s（error 3s）+ 渐透固定 1s；hover 暂停倒计时、点击立即渐透
+- 时长：保持 info 1.8s / success 1s / warning 2.5s / error 3s + 渐透固定 1s；hover 暂停倒计时、点击立即渐透
 - 动画：入场自下 8px 上滑（无淡入，用户拍板）+ 补位下滑 170ms OutCubic，
   走可重定向的 pos 动画（`_target_y` 记账，连发打断不丢余量）
 - 同屏上限 4 条；宽 min 220；文字左对齐（尾随 addStretch 收多余宽度）
@@ -38,7 +38,7 @@ from houtools.ui.icons import svg_icon
 logger = get_logger("ui.notify")
 
 # ---- 等级配置（总时长 = 保持 + 渐透，渐透恒定 1s）
-HOLD_MS = {"info": 1000, "success": 1000, "warning": 1000, "error": 3000}
+HOLD_MS = {"info": 1800, "success": 1000, "warning": 2500, "error": 3000}
 FADE_MS = 1000
 MAX_VISIBLE = 4
 MIN_WIDTH = 220
@@ -82,7 +82,8 @@ except NameError:
 def show(message, level="info", duration=None):
     """弹一条 toast；返回实例（可 .dismiss 前手动 _fadeout），失败返回 None。
 
-    duration 为总时长 ms（含渐透），None 用等级默认（2s，error 4s）。
+    duration 为总时长 ms（含渐透），None 用等级默认（info 2.8s / success 2s /
+    warning 3.5s / error 4s）。
     无头返回 None 只记日志；非主线程派发主线程。
     """
     app = QtWidgets.QApplication.instance()
