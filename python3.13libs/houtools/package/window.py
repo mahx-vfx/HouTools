@@ -788,8 +788,21 @@ class PackageProjectWindow(QWidget):
             layout.addWidget(PageHeader(
                 "Package Project", "工程打包与依赖收集", "home_package.svg"))
 
-        # 包根 + 输出目录 + 包名
+        # 顶部工具行：扫描模式下拉在首列，右侧 = 扫描 / 重置 / 帮助
         top = QHBoxLayout()
+        # 扫描模式（2026-12-08 用户定稿：下拉首列，默认常规扫描）——
+        # 常规 = 官方 API + HDA 层（扩展名白名单）；深度扫描输出参数 =
+        # 额外全场景遍历收集官方 API 看不见的输出参数（输出参数名表）
+        self._scan_mode = QComboBox()
+        self._scan_mode.addItem("常规扫描")
+        self._scan_mode.addItem("深度扫描输出参数")
+        self._scan_mode.setToolTip(
+            "常规扫描：官方 API + HDA 层已覆盖常规依赖（扩展名白名单）。\n"
+            "深度扫描输出参数：额外做一次全场景遍历，收集官方 API 看不到\n"
+            "的输出参数（Karma/Mantra 渲染图、ROP Geometry/FBX 的\n"
+            "sopoutput、COP2 合成、USD 保存、Arnold sOutputFile 等）。")
+        top.addWidget(self._scan_mode)
+        top.addSpacing(12)
         top.addWidget(QLabel("包根目录"))
         self._root_combo = QComboBox()
         self._root_combo.addItem("$HIP", "HIP")
@@ -827,18 +840,6 @@ class PackageProjectWindow(QWidget):
         top.addWidget(self._pkg_edit)
         top.addStretch()
         top.addSpacing(8)
-        # 扫描模式（2026-12-08 用户定稿：下拉选择，默认常规扫描）——
-        # 常规 = 官方 API + HDA 层（扩展名白名单）；深度扫描输出参数 =
-        # 额外全场景遍历收集官方 API 看不见的输出参数（输出参数名表）
-        self._scan_mode = QComboBox()
-        self._scan_mode.addItem("常规扫描")
-        self._scan_mode.addItem("深度扫描输出参数")
-        self._scan_mode.setToolTip(
-            "常规扫描：官方 API + HDA 层已覆盖常规依赖（扩展名白名单）。\n"
-            "深度扫描输出参数：额外做一次全场景遍历，收集官方 API 看不到\n"
-            "的输出参数（Karma/Mantra 渲染图、ROP Geometry/FBX 的\n"
-            "sopoutput、COP2 合成、USD 保存、Arnold sOutputFile 等）。")
-        top.addWidget(self._scan_mode)
         self._scan_btn = QPushButton("扫描")
         self._scan_btn.setToolTip(
             "收集用户手动填过的文件引用与已落盘的缓存，缺失的也会列出来。\n"
@@ -851,10 +852,7 @@ class PackageProjectWindow(QWidget):
             "（等同切换工程时的自动清理），之后重新点「扫描」即可")
         self._reset_btn.clicked.connect(self._on_reset)
         top.addWidget(self._reset_btn)
-        self._help_btn = QPushButton("?")
-        self._help_btn.setFixedSize(24, 24)
-        self._help_btn.setToolTip("打开帮助文档（Package Project 章节）")
-        self._help_btn.clicked.connect(self._open_help)
+        self._help_btn = self._make_help_button()
         top.addWidget(self._help_btn)
         layout.addLayout(top)
 
@@ -1121,18 +1119,40 @@ class PackageProjectWindow(QWidget):
         _repolish(self._status_label)
 
     # ------------------------------------------------------------------
-    def _open_help(self):
-        """打开帮助文档（docs/index.html#package-project，默认浏览器）。"""
-        import webbrowser
+    def _docs_help_url(self):
+        """帮助文档 URL：docs/index.html#package-project。"""
         from pathlib import Path
 
         docs = (Path(__file__).resolve().parents[3] / "docs" /
                 "index.html")
-        if not docs.exists():
-            self._log("[失败] 帮助文档不存在：{}".format(docs))
-            self._set_hint("帮助文档缺失：{}".format(docs), error=True)
+        return docs.as_uri() + "#package-project" if docs.exists() else ""
+
+    def _make_help_button(self):
+        """帮助按钮：优先 Houdini 原生问号按钮（hou.ui.createHelpButton，
+        与 Houdini 对话框同款圆形问号，点击用 Houdini 帮助机制打开 URL）；
+        无 Houdini 环境（无头测试）时回退自绘圆钮 + 系统浏览器。"""
+        url = self._docs_help_url()
+        try:
+            import hou
+            return hou.ui.createHelpButton(url)
+        except Exception:
+            pass
+        btn = QPushButton("?")
+        btn.setFixedSize(26, 26)
+        btn.setCursor(Qt.PointingHandCursor)
+        btn.setToolTip("打开帮助文档（Package Project 章节）")
+        btn.clicked.connect(self._open_help)
+        return btn
+
+    # ------------------------------------------------------------------
+    def _open_help(self):
+        """打开帮助文档（docs/index.html#package-project，默认浏览器）。"""
+        import webbrowser
+
+        url = self._docs_help_url()
+        if not url:
+            self._log("[失败] 帮助文档不存在（docs/index.html）")
             return
-        url = docs.as_uri() + "#package-project"
         webbrowser.open(url)
         self._log("[信息] 帮助文档：{}".format(url))
 

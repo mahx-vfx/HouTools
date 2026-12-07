@@ -1968,5 +1968,24 @@ body.ds{ font-size:15px; }
   sync();
 })();
 </script>
+<script>
+/* 锚点跳转校准：页面顶部大图加载后会把内容推低,浏览器对 file:// 锚点的
+   一次性滚动会停不准；load 后按 hash 反复 scrollIntoView 直到稳定 */
+(function () {
+  function jump() {
+    var id = decodeURIComponent((location.hash || "").slice(1));
+    if (!id) return;
+    var el = document.getElementById(id);
+    if (el) el.scrollIntoView();
+  }
+  window.addEventListener("load", function () {
+    jump();
+    setTimeout(jump, 200);
+    setTimeout(jump, 600);
+    setTimeout(jump, 1500);
+  });
+  window.addEventListener("hashchange", jump);
+})();
+</script>
 </body>
 </html>
