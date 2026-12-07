@@ -7,9 +7,16 @@
 - **节点缓存**：输出参数（`sopoutput` / `vm_picture` / `picture` / `outputimage`）
   默认只收**磁盘上已有文件**的（filecache 的 geo 缓存就靠这条）；
   勾「含空输出路径」才把还没落盘的输出也列出来。
-- **filecache 特例**：真实路径由 `basedir` + `basename` + 版本子目录拼成，
-  `file` 参数里的 `$HIP/geo/$HIPNAME.$OS.$F.bgeo.sc` 不是实际文件。按
-  `sopoutput` 求值拿真实路径、严格 glob 整段帧，改写的参数定为 `basedir`。
+- **filecache 特例**（2026-12-07 用户定稿）：`sopoutput` 是唯一权威输出
+  路径。sopoutput 非官方默认写法（`isAtDefault()` 为假 = 用户接管，改值
+  或改表达式都算）→ 只收 sopoutput 整条路径：静态接管走通用帧模板掩码、
+  照常收录+改写；表达式接管标 `expr_locked`（收录+复制照常，改写走
+  「恢复默认表达式 + filemethod=1 + file」收回通道，帧模板由整段帧反推，
+  见 `_frame_template_from_files`）。默认
+  表达式仍在 → 按 `filemethod` 分流：非零（直接模式 Explicit）收 `file`
+  （通用整条路径通道）；零/缺参数（组合模式 Constructed 或老版本节点）收
+  `basedir`（默认值也收，真实路径按 sopoutput 求值、严格 glob 整段帧，
+  改写只动 basedir 目录、basename/版本子目录随复制保真）。
 - **UDIM**：`texture.<UDIM>.exr` 这类贴图模板按 4 位 Tile 号（1001–1999）
   枚举复制，参数里保留 `<UDIM>` 模板（不同语义，不与 `$F` 混用）。
 - 过滤非素材：节点路径、目录值、`$HIP/galleries`、`$HIP/backup`、整值都是
@@ -66,7 +73,7 @@ class Ref:
 
     kind: str                  # "input" / "output"
     node_path: str
-    parm_name: str             # 要改写的参数（filecache 是 basedir）
+    parm_name: str             # 要改写的参数（filecache 是 basedir/sopoutput/file）
     raw: str                   # 展示用原始值（filecache 用 basedir 的 $HIP/$JOB 写法）
     abs_path: str = ""         # 具体文件；序列则为模板路径（含帧 token）
     token: str = ""            # 序列模板的帧 token（$F4 / <UDIM> / ...）
@@ -78,6 +85,9 @@ class Ref:
     builtin: bool = False      # $HH/$HFS 内置引用（Houdini 安装目录资源）
     # 非空 = 文件名段由反引号表达式算出帧号：改写目标原样保留这一段，只换目录
     expr_tail: str = ""
+    # sopoutput 被用户接管成表达式：收录+复制照常，改写走「恢复默认+
+    # filemethod=1+file」收回通道（窗口 _reclaim_sopoutput）
+    expr_locked: bool = False
 
     @property
     def is_sequence(self):
@@ -115,6 +125,7 @@ class Candidate:
     basedir: str = ""
     builtin: bool = False
     expr_tail: str = ""
+    expr_locked: bool = False
 
 
 def _hou():
@@ -347,6 +358,149 @@ def _gather_filecache(node, parm, include_output):
     ), None
 
 
+def _filecache_action(node, name):
+    """File Cache 节点收录分流（2026-12-07 用户定稿）。
+
+    ``sopoutput`` 是唯一权威输出路径（求值即终值，两种模式都由它给出）：
+
+    - sopoutput **非官方默认写法**（``isAtDefault()`` 为假 = 用户接管，
+      改静态值或改表达式都算）→ 只收 sopoutput 整条路径，不再碰
+      basedir/file（它们已与输出断联，收了只会重复计数）；
+    - 官方默认表达式仍在 → 按 ``filemethod`` 分流：非零（直接模式
+      Explicit）收 ``file``；零/缺参数（组合模式 Constructed 或老版本
+      节点变体，能力探测）收 ``basedir``（现状逻辑）。
+
+    返回 "sopoutput" / "file" / "dir" / None（None = 该参数跳过）。
+    """
+    if name not in ("basedir", "file", "sopoutput"):
+        return None
+    sop = node.parm("sopoutput")
+    if sop is not None:
+        try:
+            if not sop.isAtDefault():
+                return "sopoutput" if name == "sopoutput" else None
+        except Exception:
+            pass                       # 判不了就按默认表达式仍在处理
+    fm = node.parm("filemethod")
+    if fm is not None:
+        try:
+            if fm.evalAsInt() != 0:
+                return "file" if name == "file" else None
+        except Exception:
+            pass
+    return "dir" if name == "basedir" else None
+
+
+def _frame_template_from_files(files):
+    """具体帧文件列表 → (帧模板路径, 帧token)；推不出模板回退 (首文件, "")。
+
+    供表达式接管的 sopoutput 改写通道使用：恢复默认后整条路径写进 `file`，
+    必须保留逐帧语义（$F4/$F），不能冻结扫描时的当前帧号。
+
+    - 所有帧数字段等宽且带前导零（0018/0019）→ ``$F<宽>``（padzero 语义）；
+    - 数字段全部无前导零（数字串 == ``str(int(数字串))``，宽窄不一的未补齐
+      序列也算）→ ``$F``（对已存在的每一帧都精确命中，``str(帧号)`` 原样）；
+    - 单文件 / 数字段结构对不上 / 补齐宽窄混存 → (首文件, "")（保守：不猜
+      模板，冻结扫描帧号）。
+    """
+    if not files:
+        return "", ""
+    first = files[0]
+    if len(files) == 1:
+        return first, ""
+    directory, name = os.path.split(first)
+    match = _FRAME_NAME_RE.match(name)
+    if match is None:
+        return first, ""
+    stem, ext = match.group("stem"), match.group("ext")
+    digits = []
+    rx = re.compile("^" + re.escape(_norm_slash(stem)) + r"([0-9]+)" +
+                    re.escape(_norm_slash(ext)) + "$", re.IGNORECASE)
+    for other in files:
+        m = rx.match(os.path.basename(_norm_slash(other)))
+        if m is None:
+            return first, ""
+        digits.append(m.group(1))
+    if all(d == str(int(d)) for d in digits):
+        # 未补齐序列：$F 对每一帧都原样命中（帧号 5 写 "5"，与源一致）
+        token = "$F"
+    else:
+        width = len(digits[0])
+        if len(set(len(d) for d in digits)) != 1:
+            # 补齐宽窄混存（0018 与 18 同目录）：结构不自洽，保守回退
+            return first, ""
+        token = "$F{}".format(width) if width > 1 else "$F"
+    return os.path.join(directory, stem + token + ext), token
+
+
+def _gather_filecache_override(node, parm):
+    """sopoutput 被用户接管（非官方默认写法）：它自己就是权威输出路径。
+
+    真实路径 = sopoutput 求值结果——表达式内部怎么拼（file/basedir/
+    basename 或任意自定义逻辑）都无所谓，求值即终值。分两种：
+
+    - **静态接管**：raw 用 unexpandedString，走通用帧模板掩码（$F4 原样
+      保留进改写目标），照常收录+改写；
+    - **表达式接管**（keyframes 非空）：标 ``expr_locked``——收录+复制
+      照常，改写走「恢复默认表达式 → filemethod=1 → 整条路径写 file」
+      收回通道（窗口 ``_reclaim_sopoutput``；``parm.set()`` 不覆盖已有
+      表达式，paste_bbox 实测，所以先 revert 再写 file）。真实路径只能
+      按当前帧求值成具体文件，resolve 用 ``_frames_from_path`` glob 整段
+      帧后由 ``_frame_template_from_files`` 反推 $F 模板。
+    """
+    import hou
+
+    expr_locked = False
+    try:
+        expr_locked = bool(parm.keyframes())
+    except Exception:
+        pass
+    try:
+        produced = parm.evalAsString()
+    except Exception:
+        return None, None
+    if not produced:
+        return None, None
+    produced = os.path.normpath(hou.text.expandString(produced))
+    if expr_locked:
+        # 表达式源码就是用户认得的「现值」（比展开后的绝对路径更可定位）
+        try:
+            raw = parm.expression().strip()
+        except Exception:
+            raw = produced
+        return Candidate(
+            kind="output",
+            node_path=node.path(),
+            parm_name=parm.name(),
+            raw=raw,
+            expanded=produced,
+            abs_path=produced,
+            absolute_raw=paths.needs_packaging(produced),
+            expr_locked=True,
+        ), None
+    try:
+        raw = parm.unexpandedString().strip()
+    except Exception:
+        raw = ""
+    if not raw:
+        raw = produced
+    resolved = _expand(parm, raw)
+    if resolved is None:
+        return None, None
+    expanded, token, abs_path = resolved[:3]
+    return Candidate(
+        kind="output",
+        node_path=node.path(),
+        parm_name=parm.name(),
+        raw=raw,
+        expanded=expanded,
+        abs_path=abs_path,
+        token=token,
+        absolute_raw=paths.needs_packaging(raw),
+        builtin=paths.is_builtin_ref(raw),
+    ), None
+
+
 def _expand(parm, raw):
     """展开变量并保护帧模板；返回 (expanded, token, abs_path) 或 None。"""
     hou = _hou()
@@ -435,11 +589,19 @@ def _gather_ref(node, parm, include_output=False):
             or name.lower() in _EXTRA_OUTPUT_PARMS else "input")
 
     if node.type().name().startswith("filecache"):
-        # filecache 的 file/basename 只是拼路径的片段，真实路径在 sopoutput；
-        # 只按 basedir 建一条引用（改写 basedir 最稳，下游 file 节点跟着走）
-        if name == "basedir":
+        # File Cache 收录分流（_filecache_action，2026-12-07 用户定稿）：
+        # sopoutput 被接管 → 整条路径收 sopoutput；默认 + 直接模式 → 收
+        # file；默认 + 组合模式/老版本 → 收 basedir（真实路径按 sopoutput
+        # 求值，改写只动目录，下游 chs("…/sopoutput") 引用跟着走）。
+        # file/basename 在组合模式只是拼路径片段，永远不单独收。
+        action = _filecache_action(node, name)
+        if action == "dir":
             return _gather_filecache(node, parm, include_output)
-        return None, None
+        if action == "sopoutput":
+            return _gather_filecache_override(node, parm)
+        if action != "file":
+            return None, None
+        kind = "output"        # 直接模式：file 就是整条输出路径
 
     try:
         if parm.keyframes():
@@ -556,8 +718,19 @@ def resolve(candidates, hip_dir, include_output=False, should_cancel=None,
             continue
         # 候选是鸭子类型（测试直接喂 SimpleNamespace）：新增字段用 getattr 取
         expr_tail = getattr(cand, "expr_tail", "")
-        if cand.rewrite_dir:
+        expr_locked = getattr(cand, "expr_locked", False)
+        abs_path = cand.abs_path
+        token = cand.token
+        if cand.rewrite_dir or expr_locked:
+            # 目录改写（filecache basedir）与表达式接管的 sopoutput 都按
+            # 具体帧文件名严格 glob 整段帧（abs_path 是当前帧的具体文件）
             files = _frames_from_path(cand.abs_path)
+            if expr_locked and files:
+                # 表达式接管的改写走「恢复默认 + filemethod=1 + file」通道，
+                # 写进 file 的必须是帧模板（$F4/$F）而不是冻结的当前帧号——
+                # 从整段帧反推（推不出模板回退单文件，见
+                # _frame_template_from_files）
+                abs_path, token = _frame_template_from_files(files)
         elif expr_tail:
             # 表达式算帧号：expanded 是当前帧的具体文件，按文件名段结构 glob
             files = _expr_frame_files(cand.expanded, expr_tail)
@@ -575,8 +748,8 @@ def resolve(candidates, hip_dir, include_output=False, should_cancel=None,
             node_path=cand.node_path,
             parm_name=cand.parm_name,
             raw=cand.raw,
-            abs_path=cand.abs_path,
-            token=cand.token,
+            abs_path=abs_path,
+            token=token,
             files=files,
             in_hip=paths.is_within(os.path.dirname(expanded), hip),
             absolute_raw=cand.absolute_raw,
@@ -584,6 +757,7 @@ def resolve(candidates, hip_dir, include_output=False, should_cancel=None,
             basedir=cand.basedir if cand.rewrite_dir else "",
             builtin=cand.builtin,
             expr_tail=expr_tail,
+            expr_locked=expr_locked,
         ))
     return refs, skip_stats
 

@@ -11689,6 +11689,128 @@ def main():
     assert "源: $HIP/geo" in _fc_log and "扫描: D:/hip/geo" in _fc_log, _fc_log
     print("package filecache display raw OK")
 
+    # File Cache 收录分流（2026-12-07 用户定稿）：sopoutput 被接管 → 只收
+    # sopoutput；默认表达式仍在 → 按 filemethod 分流（≠0 收 file，否则
+    # 收 basedir）；缺参数（老版本节点变体）回退 basedir
+    class _FCSplitParm:
+        def __init__(self, at_default=True, fm=0, kf=(), expr="chs('file')",
+                     value="D:/hip/geo/shot.0018.bgeo.sc",
+                     raw="$HIP/geo/shot.$F4.bgeo.sc"):
+            self._at_default, self._fm = at_default, fm
+            self._kf, self._expr = kf, expr
+            self._value, self._raw = value, raw
+
+        def isAtDefault(self):
+            return self._at_default
+
+        def evalAsInt(self):
+            return self._fm
+
+        def evalAsString(self):
+            return self._value
+
+        def unexpandedString(self):
+            return self._raw
+
+        def keyframes(self):
+            return self._kf
+
+        def expression(self):
+            return self._expr
+
+        def name(self):
+            return "sopoutput"
+
+    class _FCSplitNode:
+        def __init__(self, sop=None, fm=None):
+            self._parms = {"sopoutput": sop, "filemethod": fm}
+
+        def parm(self, name):
+            return self._parms.get(name)
+
+        def path(self):
+            return "/obj/geo1/filecache1"
+
+    _split_saved = sys.modules.get("hou")
+    sys.modules["hou"] = _FCPkgHou
+    try:
+        _ovr_node = _FCSplitNode(sop=_FCSplitParm(at_default=False),
+                                 fm=_FCSplitParm(fm=1))
+        assert pkg_collect._filecache_action(
+            _ovr_node, "sopoutput") == "sopoutput"
+        assert pkg_collect._filecache_action(_ovr_node, "basedir") is None
+        assert pkg_collect._filecache_action(_ovr_node, "file") is None
+        _exp_node = _FCSplitNode(sop=_FCSplitParm(at_default=True),
+                                 fm=_FCSplitParm(fm=1))
+        assert pkg_collect._filecache_action(_exp_node, "file") == "file"
+        assert pkg_collect._filecache_action(_exp_node, "basedir") is None
+        _cons_node = _FCSplitNode(sop=_FCSplitParm(at_default=True),
+                                  fm=_FCSplitParm(fm=0))
+        assert pkg_collect._filecache_action(_cons_node, "basedir") == "dir"
+        assert pkg_collect._filecache_action(_cons_node, "file") is None
+        assert pkg_collect._filecache_action(_FCSplitNode(), "basedir") == "dir"
+        assert pkg_collect._filecache_action(_ovr_node, "label") is None
+
+        # sopoutput 静态接管：走通用帧模板掩码，$F4 保留进改写目标
+        _ovr_cand, _ovr_reason = pkg_collect._gather_filecache_override(
+            _ovr_node, _ovr_node.parm("sopoutput"))
+        assert _ovr_reason is None and _ovr_cand is not None
+        assert _ovr_cand.expr_locked is False
+        assert _ovr_cand.token == "$F4", _ovr_cand.token
+        assert _ovr_cand.raw == "$HIP/geo/shot.$F4.bgeo.sc", _ovr_cand.raw
+        assert pkg_collect.paths.MARKER in _ovr_cand.expanded
+
+        # sopoutput 表达式接管：expr_locked，真实路径按当前帧求值成具体文件
+        _expr_parm = _FCSplitParm(at_default=False, kf=("f",),
+                                  value="D:/hip/geo/shot.0018.bgeo.sc")
+        _expr_cand, _expr_reason = pkg_collect._gather_filecache_override(
+            _ovr_node, _expr_parm)
+        assert _expr_reason is None and _expr_cand is not None
+        assert _expr_cand.expr_locked is True
+        assert _expr_cand.token == ""
+        assert _expr_cand.raw == "chs('file')", _expr_cand.raw
+        assert _expr_cand.abs_path.endswith("shot.0018.bgeo.sc")
+    finally:
+        if _split_saved is None:
+            sys.modules.pop("hou", None)
+        else:
+            sys.modules["hou"] = _split_saved
+
+    # 帧模板反推（表达式接管 sopoutput 的改写通道用）：补齐 → $F<w>；
+    # 未补齐（含宽窄不一）→ $F；单文件 / 结构不自洽 → 冻结首文件
+    _ft = pkg_collect._frame_template_from_files
+    _t_pad, _tok = _ft(["D:/h/shot.0018.bgeo.sc", "D:/h/shot.0019.bgeo.sc"])
+    assert _tok == "$F4" and _t_pad.endswith("shot.$F4.bgeo.sc"), \
+        (_t_pad, _tok)
+    _t_loose, _tok = _ft(["D:/h/shot.8.bgeo.sc", "D:/h/shot.18.bgeo.sc"])
+    assert _tok == "$F" and _t_loose.endswith("shot.$F.bgeo.sc"), \
+        (_t_loose, _tok)
+    _t_one, _tok = _ft(["D:/h/shot.0018.bgeo.sc"])
+    assert _tok == "" and _t_one.endswith("shot.0018.bgeo.sc"), (_t_one, _tok)
+    _t_mix, _tok = _ft(["D:/h/shot.0018.bgeo.sc", "D:/h/shot.18.bgeo.sc"])
+    assert _tok == "" and _t_mix.endswith("shot.0018.bgeo.sc"), (_t_mix, _tok)
+
+    # resolve：expr_locked 候选按具体帧文件名严格 glob 整段帧，并反推
+    # 帧模板写回 abs_path/token（改写目标保留逐帧语义，不冻结帧号）
+    with tempfile.TemporaryDirectory(prefix="houtools_pkg_exprlock.") as _el:
+        for _n in (18, 19):
+            with open(os.path.join(_el, "shot.{:04d}.bgeo.sc".format(_n)),
+                      "w") as _fh:
+                _fh.write("#")
+        _el_cand = pkg_collect.Candidate(
+            kind="output", node_path="/obj/geo1/filecache1",
+            parm_name="sopoutput", raw="chs('file')",
+            expanded=os.path.join(_el, "shot.0018.bgeo.sc"),
+            abs_path=os.path.join(_el, "shot.0018.bgeo.sc"),
+            expr_locked=True)
+        _el_refs, _el_skips = pkg_collect.resolve([_el_cand], _el)
+    assert len(_el_refs) == 1 and len(_el_refs[0].files) == 2, _el_refs
+    assert _el_refs[0].expr_locked is True
+    assert _el_refs[0].token == "$F4", _el_refs[0].token
+    assert _el_refs[0].abs_path.endswith("shot.$F4.bgeo.sc"), \
+        _el_refs[0].abs_path
+    print("package filecache override split OK")
+
     # 分类布局：目标进官方目录、无 assets 层、复制与改写目标一致
     _cat_targets, _cat_plan, _cat_notes, _cat_conflicts = \
         pkg_collect.build_layout(

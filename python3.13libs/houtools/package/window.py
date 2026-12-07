@@ -13,9 +13,10 @@
    当前工程目录，可填任意绝对目录改变产物落点）：选 $HIP 时参数仍写
    `$HIP/…`（另存 hip 后会话 $HIP 自动指向包目录），选 $JOB 时额外用
    `hou.putenv` 把会话 $JOB 指向该目录；都不读取任何环境变量配置；
-4. **生成方式**：固定「另存到包目录（原工程不动）」——改写后另存为
-   `<包名>/<hip>_packed.hip`，磁盘上的原工程不动（2026-11-21 用户拍板
-   删除「覆盖当前工程」）；
+4. **生成方式**：固定「另存到包目录（原工程不动）」——改写后**保留原
+   文件名**另存到 `<包名>/<原文件名>`（2026-12-07 用户拍板：包目录本身
+   已经把副本与原工程隔开，文件名不再加 _packed 后缀），磁盘上的原工程
+   不动（2026-11-21 用户拍板删除「覆盖当前工程」）；
 5. **打包 / 打包+zip**：「打包」只复制+改写+另存；「打包+zip」在打包成功
    且 `package_log.txt` 落盘后自动后台压缩成 `<包根>/<包名>.zip`
    （先写唯一临时名 `.part<PID>_<线程id>` 再原子替换——并发压缩同一
@@ -847,7 +848,8 @@ class PackageProjectWindow(QWidget):
         mode_note = QLabel("另存到包目录（原工程不动）")
         mode_note.setProperty("htTextRole", "muted")
         mode_note.setToolTip(
-            "包内生成 <hip>_packed.hip；磁盘上的原 hip 不会被改。"
+            "包内保留原文件名另存（靠包目录与原工程分隔）；磁盘上的原 hip "
+            "不会被改。"
             "打包后参数按所选包根开头：$HIP → $HIP/…（不带包名，另存后 "
             "$HIP 就是包目录）；$JOB → $JOB/<包名>/…。"
             "两个包根都可在上方自定义输出目录，只改产物落点、不改参数写法")
@@ -1244,6 +1246,13 @@ class PackageProjectWindow(QWidget):
                 state_text = "{}缺失".format(
                     "缓存" if ref.kind == "output" else "引用")
                 color = QColor(theme.color("ERROR_TEXT"))
+            elif getattr(ref, "expr_locked", False):
+                # sopoutput 被用户接管成表达式：文件照常复制，落写时恢复
+                # 默认表达式并切 file（filemethod=1）——状态列说明这个动作
+                state_text = ("$HIP 内 · " if ref.in_hip else "") + \
+                    "表达式接管 · {} 个文件".format(len(ref.files))
+                color = QColor(theme.color(
+                    "SUCCESS_TEXT" if ref.in_hip else "WARNING_TEXT"))
             elif ref.rewrite_dir:
                 # 缓存目录行同样按 in_hip 分层：$HIP/geo 本就可移植，与序列行
                 # 一样标「$HIP 内」+ 成功色（2026-11-20 用户反馈：basedir 是
@@ -1287,6 +1296,11 @@ class PackageProjectWindow(QWidget):
             if getattr(ref, "expr_tail", ""):
                 tip = ("文件名里的表达式原样保留，打包只换目录、表达式继续"
                        "逐帧生效。\n" + tip)
+            if getattr(ref, "expr_locked", False):
+                tip = ("sopoutput 被用户表达式接管：打包时恢复 Houdini 默认"
+                       "表达式、切换直接模式（filemethod=1），把包内路径写进"
+                       " file（$F 逐帧语义保留）——自定义表达式会被替换。\n"
+                       + tip)
             for column, cell in enumerate(cells):
                 # tooltip 按单元项挂载，只在悬停打包项时显示（用户反馈：
                 # 表格级 tooltip 会在空白区域也弹，干扰视线）
@@ -1708,10 +1722,14 @@ class PackageProjectWindow(QWidget):
         self._log("[信息] 复制完成 {}/{}".format(copied, total))
         failed_sources = {source for source, _reason in failures}
 
-        rewritten, rewrite_failures, skipped = self._rewrite_parms(
-            refs, targets, failed_sources)
+        rewritten, rewrite_failures, skipped, expr_reclaimed = \
+            self._rewrite_parms(refs, targets, failed_sources)
         for text in rewrite_failures:
             self._log("[失败] 改写 {}".format(text))
+        for node_path in expr_reclaimed:
+            self._log("[信息] {} 的 sopoutput 是表达式接管：已恢复默认表达式"
+                      "并改走 file（filemethod=1），包内路径已写入".format(
+                          node_path))
 
         saved_path, save_error = self._save_scene(
             ctx.get("base", ""), ctx.get("pkg", ""))
@@ -1728,6 +1746,8 @@ class PackageProjectWindow(QWidget):
             summary += "，缺失 {} 个".format(len(missing))
         if skipped:
             summary += "，跳过 {} 个（其文件复制失败）".format(skipped)
+        if expr_reclaimed:
+            summary += "，{} 个接管表达式已收回".format(len(expr_reclaimed))
         if ok:
             # 只有整条链路成功才登记会话；zip 只认这份记录（P1-02）
             self._pack_session = {
@@ -1800,12 +1820,46 @@ class PackageProjectWindow(QWidget):
         except OSError as exc:
             self._log("[失败] 写打包日志失败：{}".format(exc))
 
+    def _reclaim_sopoutput(self, node, sop, target):
+        """表达式接管的 sopoutput 收回标准机制（2026-12-07 用户拍板）。
+
+        ``parm.set()`` 不覆盖已有表达式（paste_bbox 实测），所以顺序是：
+        先 ``revertToDefaults()`` 恢复官方默认表达式（内部按 filemethod
+        分支）→ ``filemethod`` 置 1（直接模式）→ 整条包内路径（含 $F
+        模板）写进 ``file``——参数重新归 Houdini 原生机制管，逐帧语义
+        保留。返回 (ok, 错误文本)。
+
+        置信检查：revert 后 ``isAtDefault()`` 仍为假 = 没恢复成功（自
+        定义表达式还在生效，后面写 file/filemethod 都是无用功），按失败
+        如实上报，不虚报改写成功。
+        """
+        fm = node.parm("filemethod")
+        file_p = node.parm("file")
+        if fm is None or file_p is None:
+            return False, "节点缺少 filemethod/file 参数，无法收回标准机制"
+        try:
+            sop.revertToDefaults()
+        except Exception as exc:
+            return False, "sopoutput 恢复默认表达式失败（{}）".format(exc)
+        try:
+            if not sop.isAtDefault():
+                return False, "sopoutput 恢复默认后仍非默认状态（表达式未还原）"
+        except Exception:
+            pass
+        try:
+            fm.set(1)
+            file_p.set(target)
+        except Exception as exc:
+            return False, "写 filemethod/file 失败（{}）".format(exc)
+        return True, ""
+
     def _rewrite_parms(self, refs, targets, failed_sources):
         import hou
 
         rewritten = 0
         failures = []
         skipped = 0
+        expr_reclaimed = []
         with hou.undos.group("HouTools: 打包工程"):
             for ref, target in zip(refs, targets):
                 if ref.missing or (failed_sources & set(ref.files)):
@@ -1817,18 +1871,42 @@ class PackageProjectWindow(QWidget):
                     failures.append("{}:{}（节点或参数已不存在）".format(
                         ref.node_path, ref.parm_name))
                     continue
+                if getattr(ref, "expr_locked", False) and \
+                        ref.parm_name == "sopoutput":
+                    ok, err = self._reclaim_sopoutput(node, parm, target)
+                    if ok:
+                        rewritten += 1
+                        expr_reclaimed.append(ref.node_path)
+                    else:
+                        failures.append("{}:{}（{}）".format(
+                            ref.node_path, ref.parm_name, err))
+                    continue
+                try:
+                    driven = bool(parm.keyframes())
+                except Exception:
+                    driven = False
+                if driven:
+                    # 非接管通道的参数若在扫描→落写之间变成表达式驱动：
+                    # parm.set() 不覆盖已有表达式，按失败如实记录
+                    failures.append("{}:{}（落写时已是表达式驱动，未改写）"
+                                    .format(ref.node_path, ref.parm_name))
+                    continue
                 try:
                     parm.set(target)
                     rewritten += 1
                 except Exception as exc:          # 逐条记录，批次继续
                     failures.append("{}:{}（{}）".format(
                         ref.node_path, ref.parm_name, exc))
-        return rewritten, failures, skipped
+        return rewritten, failures, skipped, expr_reclaimed
 
     def _save_scene(self, base, pkg):
         """另存到包目录（唯一生成方式）；返回 (保存后的路径, 错误文本)。
 
-        另存会把会话切到 `<包>/<hip>_packed.hip`（hipFile.path 变化），
+        保留**原工程文件名**（2026-12-07 用户拍板：包目录本身已把副本与
+        原工程隔开，文件名不再加 _packed 后缀；扩展名也按原文保留，
+        .hiplc/.hipnc 不被改写成 .hip）。
+
+        另存会把会话切到 `<包>/<原文件名>`（hipFile.path 变化），
         必须同步 `_scene_sig`：否则 `_scene_poll` 会把这次打包内部产生的
         save-as 误判成「用户切换工程」，清空列表 + 作废 `_pack_session`，
         导致紧接着的「打包+zip」自动压缩不可用。
@@ -1837,8 +1915,12 @@ class PackageProjectWindow(QWidget):
 
         try:
             hip_path = hou.hipFile.path()
-            stem = os.path.splitext(os.path.basename(hip_path))[0] or "untitled"
-            target = os.path.join(base, pkg, stem + "_packed.hip")
+            # 保留原文件名与扩展名（2026-12-07 用户拍板）：包目录本身已经
+            # 把打包副本与原工程隔开，文件名不再加 _packed 后缀；.hiplc/
+            # .hipnc 等扩展名不被改写成 .hip
+            name = os.path.basename(
+                (hip_path or "").replace("\\", "/")) or "untitled.hip"
+            target = os.path.join(base, pkg, name)
             os.makedirs(os.path.dirname(target), exist_ok=True)
             hou.hipFile.save(file_name=target, save_to_recent_files=False)
             self._scene_sig = self._current_scene_sig()

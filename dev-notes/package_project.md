@@ -24,10 +24,19 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   （如 `karma/hoseksolarmap.rat`），跳过。filecache 的 `basedir` 例外——默认值
   也收，因为那代表用户实际写出的缓存目录。
 - **输入引用：手动填了就收**（文件不存在也收，标"缺失"、打包时跳过不改写）。
-- **filecache 缓存**：`file` 参数（`$HIP/geo/$HIPNAME.$OS.$F.bgeo.sc`）不是真实
-  文件，真实路径由 `basedir`+`basename`+版本子目录拼出。用 `sopoutput` 求值拿
-  首帧 → `_frames_from_path()` glob 整段帧 → 把**改写目标定为 `basedir`**。
-  下游 `chs("…/sopoutput")` 引用会跟着新 basedir 自动走。
+- **filecache 分流收录**（2026-12-07 用户定稿，`_filecache_action`）：
+  `sopoutput` 是唯一权威输出路径（求值即终值）。① sopoutput 非官方默认
+  （`isAtDefault()` 假 = 用户接管，改值或改表达式都算）→ 只收 sopoutput
+  整条路径：静态接管走通用帧模板掩码、照常改写；表达式接管标
+  `expr_locked`（收录+复制照常，改写走窗口 `_reclaim_sopoutput` 收回
+  通道：恢复默认表达式 → filemethod=1 → 帧模板写进 file，见
+  `_gather_filecache_override`）。② 默认表达式仍在 → 按 `filemethod`
+  分流：≠0（直接模式 Explicit）收 `file` 整条路径（走通用输出通道，
+  `isAtDefault` 默认值跳过仍生效）；=0/缺参数（组合模式 Constructed 或
+  老版本变体，能力探测）收 `basedir`：真实路径按 `sopoutput` 求值拿
+  首帧 → `_frames_from_path()` glob 整段帧 → 改写目标定为 `basedir`
+  （目录改写，basename/版本子目录随复制保真）。下游
+  `chs("…/sopoutput")` 引用会跟着新 basedir 自动走。
 - **UDIM 贴图**（2026-11-19 修复）：`texture.<UDIM>.exr` 与 `$F` 分开处理——
   按 4 位 Tile 号（1001–1999）严格枚举同目录文件、复制全部 Tile，参数里
   保留 `<UDIM>` 模板（改写只换目录）。
@@ -85,7 +94,15 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   （paste_bbox 实测），对表达式参数写静态值只会虚报"改写成功"而表达式继续
   生效。filecache 的 `basedir` 同样检查（`sopoutput` 求值不受影响——那是读
   不是写）。filecache 的 `file`/`basename` 常是表达式驱动属正常形态，不做
-  此检查（本来就不改写它们）。
+  此检查（本来就不改写它们）。**唯一例外**（2026-12-07）：被用户表达式
+  接管（非官方默认）的 sopoutput 仍收录（标 `expr_locked`，表格状态列
+  「表达式接管 · N 个文件」），改写走**收回标准机制**
+  （`_reclaim_sopoutput`）：`revertToDefaults()` 恢复官方默认表达式 →
+  `filemethod` 置 1（直接模式）→ 整条包内路径写进 `file`（帧模板由整段
+  缓存经 `_frame_template_from_files` 反推：等宽带前导零 → `$F<宽>`、
+  无前导零含宽窄不一 → `$F`、结构不自洽 → 冻结首帧）。revert 后
+  `isAtDefault()` 仍为假 = 没恢复成功，按改写失败如实上报，不虚报成功。
+  执行日志逐条注明收回动作。
 - **扫描排除列表**（2026-12-07 用户拍板）：`.exe/.json` 等后缀不进扫描
   列表。常量在 `paths.EXCLUDED_SUFFIXES`（元组，追加改一行）+ 完整名
   `EXCLUDED_FILENAMES`（Thumbs.db/desktop.ini/.DS_Store），判定走纯函数
@@ -208,10 +225,12 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   `_refresh_targets` 仍按全量引用算布局，只喂表格「打包后参数值」列
   （展示与门控分离）。详见「等待动画与场景切换」与「线程模型」节。
 - `flatten_dir()` 只对包外素材使用（按源目录分文件夹，不丢可读性）。
-- filecache 改的是**目录参数** `basedir`：`$HIP/geo` → `$HIP/geo/<类型>/…`
+- filecache **组合模式（filemethod=0）**改的是**目录参数** `basedir`：
+  `$HIP/geo` → `$HIP/geo/<类型>/…`
   （包根 `$HIP`，不带包名）或 `$JOB/<包名>/geo/<类型>/…`（包根 `$JOB`），
   复制时保持 `geo/<basename>/v1/...` 的相对结构，所以 `sopoutput` 拼接结果
-  正好落在新位置。
+  正好落在新位置。直接模式（filemethod≠0）与 sopoutput 被接管的场景改的是
+  整条路径参数（`file`/`sopoutput`），走通用输出通道。
 - **参数现值展示**（2026-11-20 实测反馈）：`Ref.raw` 只用于表格「参数现值」
   列与打包日志「源」，filecache 必须填 `basedir` 的 `unexpandedString()`
   （`$HIP/geo` / `$JOB/...`），不能填 `sopoutput` 展开后的绝对路径——
@@ -223,7 +242,9 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
 ## 生成方式（固定单一方式）
 
 约定删除「覆盖当前工程」。现在只有 **另存到包目录（原工程不动）**：
-改写后另存 `<包名>/<hip>_packed.hip`，**会话切到该文件**，磁盘上的原 hip
+改写后另存 `<包名>/<原文件名>`（**保留原文件名与扩展名**——2026-12-07
+用户拍板：包目录本身已把副本与原工程隔开，文件名不再加 `_packed` 后缀，
+`.hiplc`/`.hipnc` 不被改写成 `.hip`），**会话切到该文件**，磁盘上的原 hip
 不变。UI 上不再给可选项，只留一行静态说明；`_save_scene()` 固定走另存，
 `_set_busy()` 不再锁 radio，确认弹窗不再显示「生成方式」行。
 
@@ -242,7 +263,8 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
 - **包根下拉只有两项**：`$HIP`（默认，当前工程目录）、`$JOB`。
   旧「自定义路径」选项并入共用的「输出目录」输入框。
 - **生成方式固定「另存到包目录（原工程不动）」**：改写后另存为
-  `<包名>/<hip>_packed.hip`，原 hip 不动。不再有可选项，UI 上只留一行
+  `<包名>/<原文件名>`（保留原文件名与扩展名，2026-12-07 更新），原 hip
+  不动。不再有可选项，UI 上只留一行
   静态说明；`_save_scene()`、`_set_busy()`、确认弹窗、打包日志都按此固定。
 - **「输出目录」输入框对两个包根都启用**（2026-11-21 二次反馈）：
   - **留空 = 默认输出到当前工程目录**（`hou.text.expandString("$HIP")`）；
@@ -429,7 +451,7 @@ argv 解析，Python 给整段加引号后它看到的是 `"/select,C:\x y\a.jpg
 `_pack_session` 有效时自动 `_on_zip()`，失败 / 取消 / 普通打包都清标志。
 
 `<包根>/<包名>.zip`，内容 = 包目录整体（按类型分类的 `geo/ tex/ render/ …`
-+ 另存的 `<hip>_packed.hip`）。若当前 hip 不在包目录内（用户打包后又手动
++ 另存的 `<原文件名>`，2026-12-07 起保留原工程文件名）。若当前 hip 不在包目录内（用户打包后又手动
 另存到别处），`_ZipWorker` 额外按文件名附上一份。
 **先写唯一临时名再原子替换**：zip 在 `_ZipWorker` 后台线程写
 `<zip>.part<PID>_<线程id>`，成功后 `os.replace` 到正式名——中断（取消/失败）
