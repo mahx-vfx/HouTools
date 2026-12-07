@@ -99,7 +99,7 @@
 - 模式串没有官方格式承诺，解析器同时认 `$F4` / `$F` / `####` /
   `@@@@` / `%04d` / `*` / `?` / 具体帧号 / 无编号单帧；`N:` 前缀与头部行自动跳过，
   最终以**扫盘得到的真实帧文件**为唯一事实来源，padding 仅作展示。
-- **`$HIP` / `$HIPNAME` 必须读 MPlay 自己的 hscript 变量表** `hou.hscript("echo $HIP")`：`os.environ['HIP']` 只是 MPlay 启动时继承的旧快照（未保存工程常指向 HOME），`hou.text` 在 MPlay 可能不存在。`hip_sources()` 来源顺序 = `HOUTOOLS_MPLAY_HIP` 显式覆盖 → hscript `$HIP` → `hou.getenv` → HOM `expandString` → 已保存 `$HIPFILE` 的目录（跳过 untitled）→ OS env `HIP`；优先非 HOME 的真实工程目录，全是 HOME 也返回可写目录（不硬报错）。`hip_name_sources()` 同法读 `$HIPNAME`，剥掉 `.hip/.hiplc/.hipnc` 并过滤非法字符，优先跳过 `untitled`。`HOUTOOLS_MPLAY_DEBUG_PATH=1` 打印各来源实际值，用于定位变量表。两者缺一即报可操作错误，**不猜输出位置**。
+- **`$HIP` / `$HIPNAME` 必须读 MPlay 自己的 hscript 变量表** `hou.hscript("echo $HIP")`：`os.environ['HIP']` 只是 MPlay 启动时继承的旧快照（未保存工程常指向 HOME），`hou.text` 在 MPlay 可能不存在。`hip_sources()` 来源顺序 = `HOUTOOLS_MPLAY_HIP` 显式覆盖 → hscript `$HIP` → `hou.getenv` → HOM `expandString` → 已保存 `$HIPFILE` 的目录（跳过 untitled）→ OS env `HIP`；优先非 HOME 的真实工程目录，全是 HOME 也返回可写目录（不硬报错）。`hip_name_sources()` 同法读 `$HIPNAME`，剥掉 `.hip/.hiplc/.hipnc` 并过滤非法字符，优先跳过 `untitled`。**2026-12 实机**：Houdini 会把 `$HIP` 同步进进程环境（MPlay 启动快照是对的），`$HIPNAME` 却只在 Houdini 启动时写一次——「先开工程再拍屏」读到的仍是 untitled。曾实现过「扫 `$HIP` 目录顶层唯一工程文件找回名字」的兜底，用户拍板**撤销**（复杂且大概率猜错方向），维持如实提示。`HOUTOOLS_MPLAY_DEBUG_PATH=1` 打印各来源实际值，用于定位变量表。两者缺一即报可操作错误，**不猜输出位置**。
 - **内存序列落盘（`dump_current_sequence`）**：`seqls -f` 对拍屏/ip 渲染只返回名字（`Flipbook Images`），必须走 `imgsave -g auto -p C -f start end ...\$F.jpg` 临时落盘并在 `finally` 清理。`-p C` 只写颜色平面、`-g auto` 做显示空间转换（裸 `imgsave` 会白底 + 粗黑网格，与 MPlay 所见不符）；格式优先 8-bit jpg，png 回退；参数不被接受自动降级到裸 `-a/-f`，最多 4 种组合，任一组合写出帧即采用；`-f` 只写 MPlay 时间线范围，失败回退 `-a` 后仍按请求范围裁剪。临时路径含空格时 pattern 用引号包成单参数（hscript 按空白分词）。
 - **负帧号解析（2026-12 实机修复）**：`imgsave` 会按真实帧号写出
   `frame.-20.png`；`parse_sequence_line` 的帧号正则必须接受 `-?\d+`。
@@ -143,6 +143,9 @@
 - 输出路径 `$HIP/Flipbook/YYYY-MM-DD/$HIPNAME.vNNN.mp4`：只扫目标
   日期目录里同名 `.vNNN.mp4`，取最大 +1，`v001→v002`、`v009→v010`
   自然进位，绝不覆盖已有成片；目录由 `run_export` 创建。
+  **2026-12**：`versioned_output_path` 新增 `folder` 参数显式指定输出
+  目录（设置面板「输出目录」行可改），给了 folder 就不再按 hip 拼
+  `Flipbook/<日期>`。
 - 完成后打开成片**所在目录**：`os.startfile(dirname)`（ShellExecute，结果确定）；**不用 `explorer /select,<file>`**——它不按 argv 解析、在 MPlay 拉起的子进程里常打开默认位置且不报错。失败退 `subprocess.Popen(["explorer", dirname])`；macOS `open -R`、Linux `xdg-open` 目录。
 - **v1 同步执行**：MPlay 的 `hou.ui` / `hdefereval` 没有官方线程承诺，
   后台线程回调 Qt 对话框有崩溃风险；所有 hou 调用留在菜单点击主线程，
@@ -180,7 +183,8 @@
 ## 实机验收与环境事实
 
 - H21 21.0.512 实机：`python3.11libs` 入口壳把 `__path__` 扩展到 `python3.13libs` 后整套代码正常；菜单 scriptCode 用 `hou.findFiles("MainMenuMPlay.xml")` 自举挂 `sys.path` 生效（H21 的 packages 副本没有加 `PYTHONPATH` 仍可运行）；`imgsave -a ...\$\F.png` 转义写法有效；hffmpeg 编码器探测选中 `libopenh264`，concat + `-r` 成功产出 mp4。
-- 工程未保存时 Houdini 把 `$HIP` 指到 HOME，成片落到 `HOME/Flipbook/YYYY-MM-DD/untitled.vNNN.mp4`；这是 Houdini 自身语义，不是路径 bug。工具在 `hipname == untitled` 或 `$HIP == HOME` 时给可见提示。
+- 工程未保存时 Houdini 把 `$HIP` 指到 HOME，成片落到 `HOME/Flipbook/YYYY-MM-DD/untitled.vNNN.mp4`；这是 Houdini 自身语义，不是路径 bug。**MPlay 是独立进程，`$HIP` 是启动那一刻的环境快照**：MPlay 先启动、工程后保存（或独立启动的 MPlay）时，即便工程后来已保存，MPlay 里也读不到工程路径。
+- **设置面板输出目录行（2026-12 用户反馈「成片落进用户目录」）**：面板显示实际输出目录（QLineEdit `htOutputDirEdit`，默认 `$HIP/Flipbook/<日期>`，可直接改）；信息不全时确认导出**前**给可见警示（WARNING_TEXT token 着色）。**警示分两种**（同日实机截图二迭代：HIP 正确却误报「未读到工程路径」——MPlay 里 `$HIPNAME` 常只有启动快照、读到的仍是 untitled，与 `$HIP` 无关）：`$HIP` 取不到/落 HOME → 「未能读到工程路径」；`$HIP` 正确但名字 untitled → 「未能读到工程名」，只说明文件名将用 `untitled.vNNN.mp4`。此前约定「给可见提示」在弹窗重构中丢失，本次补回并升级为「显示目录 + 警示 + 可改」。settings dict 新增 `hip/hipname/output_dir` 三键，`_run_export` 优先用它们（旧调用只给 frame_range/resolution 时走原解析链，兼容）。
 - 自动范围探测（自定义 range 字段 / `rangeSlider.subRange` / 可见时间线四帧号框 / `$RFSTART/$RFEND` / `frange` / `hou.playbar`）在真实 MPlay 均无法可靠取得用户内层范围，已弃用；诊断函数保留供排查。当前入口是手动范围弹窗（见下节）。
 
 ## 手动范围弹窗与后台进度
@@ -334,6 +338,9 @@ RuntimeError: Internal C++ object (PySide6.QtWidgets.QLabel) already deleted
 - `tests/smoke_test.py`：菜单 XML 结构/ASCII 标签/标签为 `HouTools`/
   sys.path 自举、`parse_sequence_line` 六种模式 + 缺帧 + 单帧、
   HIP/HIPNAME 解析链、版本升级、concat 转义、编码器挑选、命令拼装，
+  **输出目录行与 HOME 警示**（弹窗显示实际目录、落 HOME/untitled 时
+  确认前警示、改目录透传 `folder`、清空回落默认、settings 带 hip 时
+  不重复解析）、
   **内存序列兜底**（假 hou 收到 `imgsave -a` 后写真帧，断言落盘 3 帧
   且 `cleanup()` 后临时目录消失）、  **失败回滚**（半成品 mp4 / 空日期
   目录不残留、既有文件存活）、**中文设置、缩放与取消**（离屏面板文案/

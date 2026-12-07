@@ -1526,8 +1526,8 @@ body.ds{ font-size:15px; }
   <ul>
     <li><strong>帧范围</strong>:默认取 MPlay 当前播放范围(<code>frange</code>,回退 <code>$FSTART/$FEND</code>),可在设置面板改起止(支持负帧,如 -20~50);磁盘序列按帧号过滤,内存序列把范围交给 <code>imgsave -f</code>。</li>
     <li><strong>分辨率</strong>:默认显示当前序列的实际分辨率;宽/高可改,某一边填 0 表示该方向不强制、按原始比例自适应(两边都填 0 = 原始尺寸)。</li>
-    <li><strong>编码与输出</strong>:输出 H.264,编码器从 <code>libx264 / libopenh264 / h264_nvenc / h264_amf</code> 里按可用性自动选择(随包 <code>hffmpeg</code> 通常落 <code>libopenh264</code>);成片写到 <code>$HIP/Flipbook/&lt;日期&gt;/$HIPNAME.vNNN.mp4</code>,版本号自动递增,不覆盖已有文件;成功后自动打开输出目录并在 MPlay 控制台打印路径。</li>
-    <li><strong>边界</strong>:MPlay 同时载入多条序列时只转第一条(给警告);帧号不连续时按磁盘实际帧顺序拼接(给警告);<code>$HIP</code> / <code>$HIPNAME</code> 拿不到时直接报可操作错误,不猜输出位置。</li>
+    <li><strong>编码与输出</strong>:输出 H.264,编码器从 <code>libx264 / libopenh264 / h264_nvenc / h264_amf</code> 里按可用性自动选择(随包 <code>hffmpeg</code> 通常落 <code>libopenh264</code>);成片写到 <code>$HIP/Flipbook/&lt;日期&gt;/$HIPNAME.vNNN.mp4</code>,版本号自动递增,不覆盖已有文件;成功后自动打开输出目录并在 MPlay 控制台打印路径。设置面板显示<strong>输出目录</strong>且可直接修改——确认导出前就能看清成片落点。</li>
+    <li><strong>边界</strong>:MPlay 同时载入多条序列时只转第一条(给警告);帧号不连续时按磁盘实际帧顺序拼接(给警告)。MPlay 是独立进程,<code>$HIP</code> 只是启动那一刻的环境快照——MPlay 先启动、工程后保存(或独立启动的 MPlay)时读不到工程路径,面板会显示醒目警示,默认落到用户目录,可当场改输出目录,或先保存工程再重启 MPlay 重试。另:<code>$HIPNAME</code> 在 MPlay 里常只有启动快照(Houdini 不同步它进进程环境,先开工程再拍屏也一样),此时面板只提示文件名将使用 <code>untitled.vNNN.mp4</code>,输出目录不受影响。</li>
     <li>转换在后台执行,进度条可取消;取消或失败会清理本次半成品,不动已有成片。工具只依赖 MPlay 自带的 <code>hou</code>、hscript 与 ffmpeg,不依赖场景节点树或 <code>hou.ui</code>。</li>
   </ul>
   <div class="note">MPlay 与主程序是独立进程:本工具不出现在 Houdini 顶部菜单。<code>-F</code> 全图模式或 Profile 关闭 Menubar 时,自定义菜单不可见;改菜单结构需重启 MPlay,改工具代码无需重启——分发器每次点击自动重载。</div></div>

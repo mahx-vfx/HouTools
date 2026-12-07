@@ -2,12 +2,13 @@
 
 import os
 import threading
+from datetime import date
 
 import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from houtools.mplaytools import export, feedback, session
-from houtools.ui import dialogs, fonts, icons, qss
+from houtools.ui import dialogs, fonts, icons, qss, theme
 
 try:
     _LIVE_WORKERS
@@ -135,6 +136,35 @@ def _default_resolution():
         cleanup()
 
 
+def _default_output_dir(hip):
+    """默认输出目录 ``$HIP/Flipbook/<日期>``（与 versioned_output_path 同口径）。"""
+    return os.path.join(hip, export.OUTPUT_FOLDER_NAME,
+                        date.today().strftime("%Y-%m-%d"))
+
+
+def _hip_missing_reason(hip, hipname):
+    """输出信息不完整时的警示文案；齐备时返回空串。
+
+    两种情况分开说（2026-12 实机截图反馈：HIP 正确却误报「未读到
+    工程路径」——MPlay 里 `$HIPNAME` 常常只有启动时的旧快照，读到的
+    是 untitled，与 `$HIP` 无关）：
+
+    * ``$HIP`` 取不到 / 落 HOME → 「未能读到工程路径」，输出目录会
+      落用户目录，必须警示并允许改目录；
+    * ``$HIP`` 正确但名字 untitled → 「未能读到工程名」，目录没问题，
+      只是成片文件名叫 ``untitled.vNNN.mp4``，提示即可。
+    """
+    if not hip or session.hip_is_home(hip):
+        return ("未能读到工程路径：MPlay 的 $HIP 指向用户目录"
+                "（常见于 MPlay 先启动、工程后保存，或独立启动的 MPlay）。"
+                "可先在 Houdini 里保存工程再重启 MPlay 重试，"
+                "或直接在下方修改输出目录。")
+    if not hipname or hipname.lower() == "untitled":
+        return ("未能读到工程名（$HIPNAME）：输出目录已按工程路径，"
+                "成片文件名将使用 untitled.vNNN.mp4。")
+    return ""
+
+
 class _SettingsDialog(QtWidgets.QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -170,9 +200,16 @@ class _SettingsDialog(QtWidgets.QDialog):
 
 
 def _ask_range(parent=None):
-    """返回设置字典；取消返回 None。"""
+    """返回设置字典；取消返回 None。
+
+    2026-12 新增「输出目录」行：面板显示实际输出目录（可改），
+    $HIP 落不到工程时给可见警示——确认前就能发现路径不对。
+    """
     defaults = session.global_frame_range() or (1, 240)
     resolution = _default_resolution()
+    hip = session.resolve_hip()
+    hipname = session.resolve_hip_name()
+    default_dir = _default_output_dir(hip)
     dialog = _SettingsDialog(parent)
     dialog.setWindowTitle("序列图转 MP4")
     dialog.setObjectName("htWindow")
@@ -195,6 +232,19 @@ def _ask_range(parent=None):
     codec_layout.addWidget(_info_button())
     codec_layout.addWidget(QtWidgets.QLabel("编码器"))
     form.addRow(codec_label, QtWidgets.QLabel("H.264"))
+    dir_edit = QtWidgets.QLineEdit(default_dir)
+    dir_edit.setObjectName("htOutputDirEdit")
+    dir_edit.setToolTip(
+        "成片将保存为 <此目录>/<工程名>.vNNN.mp4，版本号自动递增。\n"
+        "读到工程路径时默认为 $HIP/Flipbook/<日期>；此处可直接修改。")
+    form.addRow("输出目录", dir_edit)
+    missing = _hip_missing_reason(hip, hipname)
+    if missing:
+        warning = QtWidgets.QLabel(missing)
+        warning.setWordWrap(True)
+        # 警示色只从 token 取（UI 唯一 token 源），不写裸 hex
+        warning.setStyleSheet("color: %s;" % theme.color("WARNING_TEXT"))
+        form.addRow(warning)
     outer.addWidget(group)
     buttons = QtWidgets.QDialogButtonBox(
         QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel,
@@ -226,6 +276,10 @@ def _ask_range(parent=None):
     value = {
         "frame_range": tuple(sorted((start.value(), end.value()))),
         "resolution": chosen_resolution,
+        "hip": hip,
+        "hipname": hipname,
+        "output_dir": (os.path.normpath(dir_edit.text().strip())
+                       if dir_edit.text().strip() else default_dir),
     }
     dialog.deleteLater()
     return value
@@ -437,15 +491,18 @@ def _run_export(settings):
 
     frame_range = settings["frame_range"]
     resolution = settings.get("resolution")
-    hip = session.resolve_hip()
-    hipname = session.resolve_hip_name()
+    # 弹窗已解析过 HIP/HIPNAME 并允许用户改输出目录（2026-12）；旧测试
+    # 与外部调用只给 frame_range/resolution 时走原解析链。
+    hip = settings.get("hip") or session.resolve_hip()
+    hipname = settings.get("hipname") or session.resolve_hip_name()
     fps = session.session_fps()
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
         raise export.MPlayExportError(
             "未找到 FFmpeg：请把 ffmpeg.exe 放到 HouTools 配置目录，"
             "或确保 hffmpeg 在 PATH / $HFS/bin。")
-    output = export.versioned_output_path(hip, hipname)
+    output = export.versioned_output_path(
+        hip, hipname, folder=settings.get("output_dir") or None)
 
     cancel_event = threading.Event()
     progress_dialog = _build_progress_dialog(_main_window(),

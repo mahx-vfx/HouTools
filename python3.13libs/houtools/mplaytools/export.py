@@ -50,17 +50,21 @@ class MPlayExportCancelled(MPlayExportError):
     """用户取消转换；调用方不应作为错误提示。"""
 
 
-def versioned_output_path(hip, hipname, day=None, listdir=None):
+def versioned_output_path(hip, hipname, day=None, listdir=None, folder=None):
     """返回 ``$HIP/Flipbook/YYYY-MM-DD/$HIPNAME.vNNN.mp4`` 的下一个版本。
 
     只扫描目标日期目录里同名的 ``.vNNN.mp4``，取最大版本号 +1；
     ``v009 → v010``、``v999 → v1000`` 自然进位，不会覆盖已有成片。
     目录尚不存在时从 v001 开始（目录由 run_export 创建）。
+    ``folder`` 显式给出输出目录时直接使用（设置面板允许用户改输出目录，
+    2026-12），不再按 ``hip`` 拼 ``Flipbook/<日期>``。
     """
     if not hip or not hipname:
         raise MPlayExportError("输出路径需要 $HIP 与 $HIPNAME")
     day = day or date.today()
-    folder = os.path.join(hip, OUTPUT_FOLDER_NAME, day.strftime("%Y-%m-%d"))
+    if folder is None:
+        folder = os.path.join(hip, OUTPUT_FOLDER_NAME,
+                              day.strftime("%Y-%m-%d"))
     pattern = re.compile(
         r"^" + re.escape(hipname) + r"\.v(\d+)" + re.escape(OUTPUT_EXTENSION) + r"$",
         re.IGNORECASE)

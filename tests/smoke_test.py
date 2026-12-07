@@ -880,6 +880,44 @@ def _check_mplay_tools():
         reveal.assert_called_once_with(headless_out)
         assert logged.getvalue() == headless_out + "\n"
 
+        # ── 输出目录覆盖（2026-12 用户反馈「成片落进用户目录」）：
+        #    设置面板改了目录时，必须用用户指定的目录而不是 $HIP
+        _override_dir = os.path.join(td, "custom_out")
+        _override_out = os.path.join(_override_dir, "manual.v001.mp4")
+        _fake_home = os.path.expanduser("~")
+        _versioned_kwargs = {}
+        def _versioned_spy(hip, hipname, **kwargs):
+            _versioned_kwargs.update(kwargs, hip=hip, hipname=hipname)
+            return _override_out
+        _settings_override = {"frame_range": (1, 10), "resolution": None,
+                              "hip": _fake_home, "hipname": "untitled",
+                              "output_dir": _override_dir}
+        with mock.patch.object(_mplay_tool, "_ask_range",
+                               return_value=_settings_override), \
+                mock.patch.object(_mplay_tool, "_main_window",
+                                  return_value=None), \
+                mock.patch.object(_mplay_tool, "_build_progress_dialog",
+                                  return_value=None), \
+                mock.patch.object(_mplay_tool, "_ExportWorker", _FakeWorker), \
+                mock.patch.object(session, "resolve_hip",
+                                  return_value=_fake_home) as _hip_probe, \
+                mock.patch.object(session, "resolve_hip_name",
+                                  return_value="untitled"), \
+                mock.patch.object(session, "session_fps", return_value=24.0), \
+                mock.patch("houtools.videoseq.ffmpeg.find_ffmpeg",
+                           return_value="ffmpeg"), \
+                mock.patch.object(export, "versioned_output_path",
+                                  side_effect=_versioned_spy), \
+                mock.patch.object(session, "current_sequence",
+                                  return_value=(spec, [], None)), \
+                mock.patch.object(export, "reveal_file"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            _mplay_tool.run()
+        assert _versioned_kwargs["folder"] == _override_dir
+        assert _versioned_kwargs["hip"] == _fake_home
+        # settings 已带 hip 时不得重复解析（hscript 调用只该发生在弹窗期）
+        _hip_probe.assert_not_called()
+
         # ── 准备阶段失败不留孤儿进度框：_teardown_progress 立即销毁
         #    （毒化对象 show 即段错误，deleteLater 在直接 processEvents
         #    里不完成，实测必须 shiboken6.delete）
@@ -971,6 +1009,14 @@ def _check_mplay_tools():
             fh.write(b"x")
         assert export.versioned_output_path(hip, "myScene", day).endswith(
             "myScene.v010.mp4")
+
+        # folder 显式覆盖：设置面板允许用户改输出目录（2026-12），
+        # 给了 folder 就直接用，不再拼 Flipbook/<日期>
+        _chosen = os.path.join(td, "chosen_out")
+        os.makedirs(_chosen, exist_ok=True)
+        assert export.versioned_output_path(
+            hip, "myScene", day, folder=_chosen) == os.path.join(
+            _chosen, "myScene.v001.mp4")
 
         text = export.concat_text(spec.files, 24.0)
         assert text.count("file '") == 3
@@ -2720,6 +2766,104 @@ def main():
         _concrete_texts
     assert "原始" not in _concrete_texts, \
         "分辨率可探测时不得显示「原始」：" + repr(_concrete_texts)
+
+    # ── 输出目录行 + HOME 警示（2026-12 用户反馈「成片落进用户目录」）：
+    #    面板必须显示实际输出目录；$HIP 落 HOME / untitled / 取不到时
+    #    在确认导出前给可见警示，且目录可改。
+    from datetime import date as _date
+    _fake_home = os.path.expanduser("~")
+    _capture_rows = []
+    def _accept_capture(dialog):
+        # QSpinBox 内部含私有 QLineEdit，findChildren 会误收；按 objectName 精确取
+        _edit = dialog.findChild(QLineEdit, "htOutputDirEdit")
+        _capture_rows.append({
+            "labels": [w.text() for w in dialog.findChildren(QLabel)],
+            "edit": _edit.text() if _edit is not None else None,
+        })
+        return QDialog.Accepted
+    with patch.object(_spin_tool._SettingsDialog, "exec_", _accept_capture), \
+            patch.object(_spin_tool.session, "global_frame_range",
+                         return_value=(1, 50)), \
+            patch.object(_spin_tool, "_default_resolution",
+                         return_value=(1280, 720)), \
+            patch.object(_spin_tool.session, "resolve_hip",
+                         return_value=_fake_home), \
+            patch.object(_spin_tool.session, "resolve_hip_name",
+                         return_value="untitled"):
+        _home_settings = _spin_tool._ask_range()
+    assert "输出目录" in _capture_rows[0]["labels"], _capture_rows[0]
+    _expected_dir = os.path.join(_fake_home, "Flipbook",
+                                 _date.today().strftime("%Y-%m-%d"))
+    assert _capture_rows[0]["edit"] == _expected_dir, _capture_rows[0]
+    assert any("未能读到工程路径" in t for t in _capture_rows[0]["labels"]), \
+        "落 HOME 时必须给可见警示：" + repr(_capture_rows[0]["labels"])
+    assert _home_settings["output_dir"] == os.path.normpath(_expected_dir)
+    assert _home_settings["hip"] == _fake_home
+    assert _home_settings["hipname"] == "untitled"
+
+    # 改了目录 → settings 带用户目录；工程路径正常 → 不出警示
+    _normal_hip = os.path.join(os.path.dirname(td) or td, "proj_normal")
+    os.makedirs(_normal_hip, exist_ok=True)
+    _capture_rows.clear()
+    def _accept_chosen(dialog):
+        _edit = dialog.findChild(QLineEdit, "htOutputDirEdit")
+        _edit.setText(os.path.join(os.path.expanduser("~"), "renders"))
+        return _accept_capture(dialog)
+    with patch.object(_spin_tool._SettingsDialog, "exec_", _accept_chosen), \
+            patch.object(_spin_tool.session, "global_frame_range",
+                         return_value=(1, 50)), \
+            patch.object(_spin_tool, "_default_resolution",
+                         return_value=(1280, 720)), \
+            patch.object(_spin_tool.session, "resolve_hip",
+                         return_value=_normal_hip), \
+            patch.object(_spin_tool.session, "resolve_hip_name",
+                         return_value="shotA"):
+        _chosen_settings = _spin_tool._ask_range()
+    assert _chosen_settings["output_dir"] == os.path.normpath(
+        os.path.join(os.path.expanduser("~"), "renders"))
+    assert not any("未能读到工程路径" in t
+                   for t in _capture_rows[0]["labels"]), \
+        "工程路径正常时不得误报警示：" + repr(_capture_rows[0]["labels"])
+
+    # HIP 正确但 HIPNAME 只有 untitled 快照（2026-12 实机截图：目录对了
+    # 却误报「未读到工程路径」）→ 只报工程名，且明确目录已按工程路径
+    _capture_rows.clear()
+    with patch.object(_spin_tool._SettingsDialog, "exec_", _accept_capture), \
+            patch.object(_spin_tool.session, "global_frame_range",
+                         return_value=(1, 50)), \
+            patch.object(_spin_tool, "_default_resolution",
+                         return_value=(1280, 720)), \
+            patch.object(_spin_tool.session, "resolve_hip",
+                         return_value=_normal_hip), \
+            patch.object(_spin_tool.session, "resolve_hip_name",
+                         return_value="untitled"):
+        _nameless_settings = _spin_tool._ask_range()
+    assert any("未能读到工程名" in t for t in _capture_rows[0]["labels"]), \
+        repr(_capture_rows[0]["labels"])
+    assert not any("未能读到工程路径" in t
+                   for t in _capture_rows[0]["labels"]), \
+        "HIP 正确时不得报「未能读到工程路径」：" + repr(_capture_rows[0]["labels"])
+    assert "untitled.vNNN.mp4" in _capture_rows[0]["labels"][0] or \
+        any("untitled.vNNN.mp4" in t for t in _capture_rows[0]["labels"])
+    assert _nameless_settings["hip"] == _normal_hip
+    # 清空输入框 → 回落默认目录，不产生空路径
+    _capture_rows.clear()
+    def _accept_blank(dialog):
+        dialog.findChild(QLineEdit, "htOutputDirEdit").setText("   ")
+        return _accept_capture(dialog)
+    with patch.object(_spin_tool._SettingsDialog, "exec_", _accept_blank), \
+            patch.object(_spin_tool.session, "global_frame_range",
+                         return_value=(1, 50)), \
+            patch.object(_spin_tool, "_default_resolution",
+                         return_value=(1280, 720)), \
+            patch.object(_spin_tool.session, "resolve_hip",
+                         return_value=_normal_hip), \
+            patch.object(_spin_tool.session, "resolve_hip_name",
+                         return_value="shotA"):
+        _blank_settings = _spin_tool._ask_range()
+    assert _blank_settings["output_dir"] == os.path.normpath(
+        os.path.join(_normal_hip, "Flipbook",
+                     _date.today().strftime("%Y-%m-%d")))
 
     # ── _default_resolution 内存序列回退：拍屏/ip 是内存序列（seqls -f
     #    只返回名字），单帧 imgsave 临时落盘探测真实分辨率，用完即清理
