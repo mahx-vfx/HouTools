@@ -69,7 +69,7 @@ notify.clear()                            # 立即收掉全部（各自渐透）
 
 - 新增通知一律走 `dev.status` 或 `notify.*`，禁止直调 `hou.ui.setStatusMessage`；合法出口只剩 `dev/__init__.py` 的 notify 不可用兜底。
 - 工具侧统一 `from houtools.dev import status` 委托（dev 永不重载，from-import 安全）；消息文本保持不变，纯换通道。
-- Recipe Library 与 HDR Library 均已移除自身彩色通知条与脉冲组件；HDR 底部仅保留普通状态行承载库状态信息，动作结果与错误统一走左下角 Toast。拖拽开始、取消与无效落点不发通知（其显隐会改变底部布局导致面板抖动）；同一事件只产生一条 Toast。
+- Recipe Library 与 HDR Library 均已移除自身彩色通知条与脉冲组件；两个面板底部均保留普通状态行承载分类计数/库状态等非通知信息，动作结果与错误统一走左下角 Toast。拖拽开始、取消与无效落点不发通知（其显隐会改变底部布局导致面板抖动）；同一事件只产生一条 Toast。
 
 ## 验证（MCP 实测，H21 21.0.512）
 

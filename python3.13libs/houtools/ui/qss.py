@@ -379,7 +379,7 @@ QToolTip {{
     padding: 4px 8px;
 }}
 
-QLabel#hdrStatusLine {{
+QLabel#hdrStatusLine, QLabel#statusLabel {{
     color: {TEXT_3};
     padding: 4px 8px;
     font-size: 11px;

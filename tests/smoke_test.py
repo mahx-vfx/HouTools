@@ -6865,7 +6865,8 @@ def main():
                 fake_status.assert_called_once()
                 assert "选中" in fake_status.call_args.args[0]
                 assert fake_status.call_args.kwargs["severity"] == "warning"
-                # tool 无网络编辑器 → 引导文案
+                # tool 无网络编辑器 → 引导文案只发 Toast，状态行不重复
+                status_line_before = win.status.text()
                 with patch.object(rl_browser, "status") as fake_status, \
                      patch.object(rl_browser.store, "current_network_editor",
                                   return_value=None):
@@ -6873,10 +6874,12 @@ def main():
                 fake_status.assert_called_once()
                 assert "网络编辑器" in fake_status.call_args.args[0]
                 assert fake_status.call_args.kwargs["severity"] == "warning"
-                # 面板内通知控件已移除；拖拽过程不改变布局，也不发 Toast
-                assert not hasattr(win, "status") and not hasattr(win, "_status_flash")
+                assert win.status.text() == status_line_before
+                # 面板内只有非通知状态行，无闪烁；拖拽过程不改变布局，也不发 Toast
+                assert not hasattr(win, "_status_flash")
                 assert not hasattr(win, "drag_hint")
-                assert win.findChild(QtWidgets.QLabel, "statusLabel") is None
+                assert win.findChild(QtWidgets.QLabel, "statusLabel") is not None
+                assert "个recipe" in win.status.text()
                 assert win.findChild(QtWidgets.QLabel, "dragHint") is None
                 splitter_geometry = win.splitter.geometry()
                 with patch.object(rl_browser, "status") as fake_status:
@@ -6904,8 +6907,8 @@ def main():
                 fake_status.assert_called_once()
                 assert "库目录" in fake_status.call_args.args[0]
                 assert fake_status.call_args.kwargs["severity"] == "warning"
-                assert not hasattr(win2, "status")
-                assert win2.findChild(QtWidgets.QLabel, "statusLabel") is None
+                assert win2.findChild(QtWidgets.QLabel, "statusLabel") is not None
+                assert "库目录" not in win2.status.text()  # 引导只走 Toast
                 win2.deleteLater()
         rl_store_ps.path.unlink(missing_ok=True)
     print("RecipeLibrary metadata + window OK")
@@ -7136,8 +7139,9 @@ def main():
                  patch.object(rl_browser, "_UI_SETTINGS", cb_ui_store):
                 wcb = rl_browser._RecipeLibraryWindow()
                 wcb.reload()
-                assert not hasattr(wcb, "status") and not hasattr(wcb, "_status_flash")
-                assert wcb.findChild(QtWidgets.QLabel, "statusLabel") is None
+                assert not hasattr(wcb, "_status_flash")
+                assert wcb.findChild(QtWidgets.QLabel, "statusLabel") is not None
+                assert wcb.status.text()
                 assert wcb.list.count() == 2, wcb.list.count()
                 # 搜索框右键不弹 Qt 标准菜单（NoContextMenu，2026-10 用户指定）
                 assert wcb.search.contextMenuPolicy() \

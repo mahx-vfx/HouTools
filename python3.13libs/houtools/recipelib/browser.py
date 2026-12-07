@@ -2,7 +2,8 @@
 
 布局：顶部工具栏（刷新/设置/搜索/大小）+ 左侧树形栏（全部/收藏/节点参数/
 子菜单▸/标签▸/层级▸，段头整行点击折叠展开）+ 中部缩略图网格 + 右侧预览面板
-（动图预览/元信息/标签编辑）。设置面板（ShareX 式左分类右内容）
+（动图预览/元信息/标签编辑）+ 底部状态行（分类计数/操作提示，仅状态信息）。
+设置面板（ShareX 式左分类右内容）
 承载库目录管理与数据导入/导出（transfer.py，.zip 交换包），后续设置项往里加页。
 
 交互（四类 recipe 语义不同，见 store.apply_*）：
@@ -1625,6 +1626,12 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setSizes([190, 740, 300])
 
+        # 底部状态行：只显示分类计数/操作提示等非通知状态信息；
+        # 动作结果与错误统一走 dev.status → 左下角 Toast，避免双通道
+        self.status = QtWidgets.QLabel("双击卡片应用；或按住卡片拖入网络编辑器。")
+        self.status.setObjectName("statusLabel")
+        self.status.setTextFormat(QtCore.Qt.PlainText)
+
         lay = QtWidgets.QVBoxLayout(self)
         if self._embedded:
             # 页面形态加页头与主页视觉融合；窗口模式不加（系统标题栏
@@ -1634,6 +1641,7 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
                 "Recipe Library", "节点配方与代码资产", "home_recipe.svg"))
         lay.addLayout(top)
         lay.addWidget(self.splitter, 1)
+        lay.addWidget(self.status)
 
         self.refresh_btn.clicked.connect(self.reload)
         self.settings_btn.clicked.connect(self._open_settings)
@@ -1746,7 +1754,15 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
                         ", ".join(clashes))
         self._info_by_name.update(code_by_name)
         self._rebuild_sidebar()
-        self._apply_filter()
+        # 状态行计数与侧栏/网格同口径：按显示开关过滤后的总数；空库不写
+        # 引导文案，避免与下方 Toast 重复
+        note = ""
+        if self._recipes or self._code_infos:
+            visible = sum(1 for r in self._recipes if self._type_visible(r))
+            visible += sum(1 for c in self._code_infos
+                           if self._type_visible(c))
+            note = "，共 {} 个".format(visible)
+        self._apply_filter(note=note)
         if error_text:
             status(error_text, severity="error")
         elif clashes:
@@ -2261,8 +2277,8 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
         if empty:
             self._empty_state.setGeometry(self.list.viewport().rect())
 
-    def _apply_filter(self):
-        """重建网格条目（hdrlight 同款结论：IconMode+gridSize 下
+    def _apply_filter(self, note=""):
+        """重建网格条目并刷新状态行（hdrlight 同款结论：IconMode+gridSize 下
         setHidden 的条目仍占槽位，必须重建式过滤）。重建会丢选中态——
         按内部名恢复，否则元数据操作（改标签/收藏等）之后
         _selected_info() 变 None，面板按钮会"失灵"。
@@ -2307,6 +2323,12 @@ class _RecipeLibraryWindow(QtWidgets.QWidget):
                     self.list.blockSignals(False)
                     break
         self._update_empty_state()
+        total = (sum(1 for r in self._recipes if self._type_visible(r))
+                 + sum(1 for c in self._code_infos if self._type_visible(c)))
+        self.status.setText("{}：{}/{} 个{}。{}{}".format(
+            self._category_label(), len(entries), total,
+            "代码块" if self._category_key == KEY_CODE else "recipe", note,
+            "双击应用；或按住拖入网络编辑器。"))
         current = self.list.currentItem()
         if current is None:
             self._clear_preview()
