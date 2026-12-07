@@ -162,6 +162,14 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   `sidefx_packages` 目录下的定义不出文件行、实例不做字符串扫描——Labs
   库是单个大 .hda，跟着任意 Labs 节点整库带上不合理；Labs 节点自身的
   文件引用参数仍由官方 API 覆盖。
+  **HDA 定义内嵌**（2026-12-08 用户定稿）：文件复制只解决了"带走"，hip
+  里没有加载路径可改写——跨机器打开定义加载不到、资产仍是丢失态。打包
+  落写阶段对勾选的 HDA 行执行 `definition.copyToHDAFile("Embedded")` +
+  `definitionsInFile("Embedded")` 逐个 `setIsPreferred(True)`（SideFX 官方
+  论坛确认的做法），定义随打包 hip 自带；hython 跨会话实测：删除原
+  .hda 后新会话打开打包 hip，节点/类型/定义全部正常（来源 Embedded）。
+  内嵌与复制相互独立——复制失败仍内嵌（保住工程可打开性优先）；失败
+  逐条记入结果面板并计入失败状态。
   ② **实例定向字符串扫描**：官方 API 不返回普通 String 参数，自定义 HDA
   的 spare 路径参数靠这层补回——只扫非出厂 HDA 实例（`nodeType.
   instances()`），FileReference 类型的参数排除（官方 API 已覆盖），

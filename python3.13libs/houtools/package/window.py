@@ -1745,6 +1745,20 @@ class PackageProjectWindow(QWidget):
                       "并改走 file（filemethod=1），包内路径已写入".format(
                           node_path))
 
+        # HDA 定义内嵌（2026-12-08 用户定稿）：HDA 文件复制进包只是带走
+        # 了文件，hip 里没有"从哪加载"的参数可改写——跨机器打开时定义
+        # 加载不到，资产仍是丢失态。把定义内嵌进打包 hip（Embedded），
+        # 打开打包工程不再依赖原 .hda 文件；包内 hda/ 目录的文件保留，
+        # 作为继续编辑的源文件。
+        embedded, embed_failures = self._embed_hda_definitions(refs)
+        for text in embed_failures:
+            self._log("[失败] 嵌入 HDA 定义 {}".format(text))
+        if embedded:
+            self._log("[信息] 已内嵌 HDA 定义 {} 个：打开打包工程不再依赖"
+                      "原 .hda 文件".format(len(embedded)))
+        elif any(not ref.parm_name for ref in refs):
+            self._log("[失败] 嵌入 HDA 定义 0 个（有 HDA 行但全部失败）")
+
         saved_path, save_error = self._save_scene(
             ctx.get("base", ""), ctx.get("pkg", ""))
         if save_error:
@@ -1934,6 +1948,40 @@ class PackageProjectWindow(QWidget):
                     failures.append("{}:{}（{}）".format(
                         ref.node_path, ref.parm_name, exc))
         return rewritten, failures, skipped, expr_reclaimed
+
+    def _embed_hda_definitions(self, refs):
+        """把勾选的 HDA 定义内嵌进打包 hip（仅 parm_name 为空的 HDA 文件行）。
+
+        ``definition.copyToHDAFile("Embedded")`` 把定义写进当前会话的 hip，
+        随后的另存让定义随打包 hip 自带，跨机器打开不再依赖原 .hda 文件；
+        ``definitionsInFile("Embedded")`` + ``setIsPreferred(True)`` 让实例
+        优先解析到内嵌定义（SideFX 官方论坛确认的做法）。与复制相互独立：
+        即使 .hda 复制失败，内嵌仍能保住工程的可打开性。
+        """
+        import hou
+
+        embedded, failures = [], []
+        for ref in refs:
+            if ref.parm_name:
+                continue            # 只有 HDA 定义文件行没有参数
+            node = hou.node(ref.node_path)
+            defn = node.type().definition() if node is not None else None
+            if defn is None:
+                failures.append("{}（节点或定义已不存在）".format(
+                    ref.node_path))
+                continue
+            try:
+                defn.copyToHDAFile("Embedded")
+            except Exception as exc:
+                failures.append("{}（{}）".format(ref.raw, exc))
+                continue
+            try:
+                for definition in hou.hda.definitionsInFile("Embedded"):
+                    definition.setIsPreferred(True)
+            except Exception:
+                pass                # 首选定义设置失败不阻断：内嵌已完成
+            embedded.append(ref.raw)
+        return embedded, failures
 
     def _save_scene(self, base, pkg):
         """另存到包目录（唯一生成方式）；返回 (保存后的路径, 错误文本)。
