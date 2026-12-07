@@ -51,9 +51,9 @@ import zipfile
 from PySide6.QtCore import Qt, QEvent, QRect, QThread, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QComboBox, QFileDialog, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QMenu, QPlainTextEdit, QProgressBar,
-    QPushButton, QStyle, QStyleOptionViewItem, QTableWidget,
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPlainTextEdit,
+    QProgressBar, QPushButton, QStyle, QStyleOptionViewItem, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -832,6 +832,17 @@ class PackageProjectWindow(QWidget):
         self._scan_note.setToolTip(
             "只扫启用节点上用户改过的路径；bypass 的节点与锁定 HDA 内部都不扫")
         top.addWidget(self._scan_note)
+        # 深度扫描输出参数（2026-12-08 用户定稿：勾选制）——默认只走官方
+        # API + HDA 层（表一白名单）；勾选后额外全场景遍历收集官方 API
+        # 看不见的输出参数（渲染图/ROP Geometry/FBX/COP2/USD 保存等，
+        # 表二参数名）
+        self._deep_scan_cb = QCheckBox("深度扫描输出参数")
+        self._deep_scan_cb.setToolTip(
+            "默认关闭：官方 API + HDA 层已覆盖常规依赖（表一白名单）。\n"
+            "勾选后额外做一次全场景遍历，收集官方 API 看不到的输出参数\n"
+            "（Karma/Mantra 渲染图、ROP Geometry/FBX 的 sopoutput、\n"
+            "COP2 合成、USD 保存、Arnold sOutputFile 等，表二参数名）。")
+        top.addWidget(self._deep_scan_cb)
         self._scan_btn = QPushButton("扫描")
         self._scan_btn.setToolTip("收集用户手动填过的文件引用与已落盘的缓存，"
                                   "缺失的也会列出来")
@@ -1126,8 +1137,12 @@ class PackageProjectWindow(QWidget):
         # 扫描固定只收已落盘输出；collect 的 include_output 参数保留给
         # 无窗口调用/测试。
         include_output = False
+        deep_output = self._deep_scan_cb.isChecked()
+        if deep_output:
+            self._log("[信息] 深度扫描输出参数：开启（全场景遍历输出参数名）")
         try:
-            candidates, skip_stats = collect.gather(self._hip_dir, include_output)
+            candidates, skip_stats = collect.gather(
+                self._hip_dir, include_output, deep_output)
         except Exception as exc:                  # HOM 读取失败直接报
             self._set_status("失败", ok=False)
             self._log("[失败] 扫描（读取场景）：{}".format(exc))

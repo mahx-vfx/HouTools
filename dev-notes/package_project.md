@@ -136,10 +136,13 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   （宽度少算负号），正负混排还因 stem 不同而直接冻结首帧。revert 后
   `isAtDefault()` 仍为假 = 没恢复成功，按改写失败如实上报，不虚报成功。
   执行日志逐条注明收回动作。
-- **扩展名白名单**（2026-12-08 用户拍板，判定完全采用业界成熟提交工具的
-  2026-12-07 的排除列表与更早的启发式）：`_gather_ref` 对原始值做
+- **扩展名白名单**（2026-12-08 用户定稿：判定改为白名单制，推翻排除列表
+  与更早的启发式）：`_gather_ref` 对原始值做
   `paths.is_whitelisted()`（整条路径小写 endswith `WHITELIST_SUFFIXES`，
-  参考清单 52 项：geo/image/hda/extra 四组去重）→ 不在名单
+  **72 项** = 参考清单 52 项 + 用户确认补漏 20 项：`.usdc/.bgeo.gz/
+  .geo.sc/.sim/.pc/.dpx/.bmp/.dds/.ptex/.picnc/.mp4/.mov/.avi` +
+  脚本配置类 `.py/.pyc/.json/.xml/.yaml/.ini/.cfg`【恢复 12-07「不排
+  除」拍板】）→ 不在名单
   `(None, "unlisted")` 计入「未识别后缀」统计。已删除：
   `paths.EXCLUDED_SUFFIXES`/`EXCLUDED_FILENAMES`/`is_excluded_file`、
   `collect._looks_like_file_path`、`collect._SKIP_PARM_NAMES`（参数名名单
@@ -147,9 +150,14 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   非缓存节点上的它是表达式参数走 `expr` 桶；`rendergallerysource` 的
   `.db` 后缀不在白名单自然被挡）。节点路径/目录/协议值没有白名单后缀，
   天然被挡，`_looks_like_node_path` 只保留给 `resolve` 层 `_is_noise` 用。
-  **已知缺口**（参考清单未收录，修复清单候选）：`.usdc`、`.bgeo.gz`、
-  `.sim`、`.mp4/.mov`、`.ass`、`.json`、`.py/.pyc`、`.xml` 等——补一格
-  白名单即可，`~` 结尾备份、Thumbs.db 等也由白名单天然覆盖。
+  两张表（白名单 + 输出参数名）已写进 About 手册，需维护。
+- **深度扫描输出参数（勾选制）**（2026-12-08 用户定稿）：输出参数补充
+  遍历默认**关闭**——官方 API + HDA 层已覆盖常规依赖；面板勾「深度扫描
+  输出参数」后 `gather(..., deep_output=True)` 才按参数名
+  （`sopoutput`/`vm_picture`/`picture`/`outputimage`/`copoutput`/
+  `lopoutput`/`outputfile`/`soutputfile` 及 `_EXTRA_OUTPUT_PARMS`）遍历
+  启用节点补漏（官方 API 对 `/out` Driver 节点失明——实测连文件引用
+  类型的 `sopoutput` 也不返回，全类型注册表 37 个类型带 `sopoutput`）。
 - **HDA 层 `_gather_hda_layer`**（2026-12-08 用户定稿）：
   ① **定义文件收录**：非出厂 HDA 类型（`definition().libraryFilePath()`
   不在 `$HFS` 出厂目录、也不是内嵌在当前 hip 里的定义——内嵌用"库路径

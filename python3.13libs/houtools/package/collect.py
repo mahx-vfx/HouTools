@@ -1,42 +1,35 @@
 """扫描当前 hip 的文件引用：手动引用的输入路径 + 节点缓存（filecache 等）。
 
-规则（2026-11 用户定稿；2026-12-07 扫描来源改为官方 API）：
+规则（2026-12-08 用户定稿，当前状态）：
 
-- **候选来源 = `hou.fileReferences()`**（官方 API，参考业界成熟提交工具 的实现；
-  hython 实测对比后用户拍板）：只收「文件引用」类型参数上的引用，不再对
-  全部字符串参数做启发式猜测——类型准确、零误报。普通字符串参数
-  （自定义 HDA 的 spare 路径参数等）官方 API 不返回，**不再收录**。
-- **输出参数补充遍历**：官方 API 实测不含 mantra 的 `vm_picture` 等输出参数
-  （它们不是 FileReference 类型），而打包渲染输出是本工具的核心职责——
-  仍按参数名（`sopoutput` / `vm_picture` / `picture` / `outputimage` 及
-  `_EXTRA_OUTPUT_PARMS`）遍历启用节点补充收录，与官方 API 结果按参数去重。
-- **filecache 节点**：官方 API 会返回其 `basedir`（FileReference 类型，
-  恒出现），以此为入口触发既有分流 `_filecache_action`（sopoutput 接管 /
-  filemethod 直接模式收 `file` / 组合模式收 `basedir`），按
-  basedir → file → sopoutput 顺序试，只收分流出的一条。另有一个
-  `descriptivelabel` 标签参数会回显文件路径（模板串，不是真实路径），
-  按参数名跳过。
+- **候选来源 = `hou.fileReferences()`**（官方 API，与业界成熟提交工具同源；
+  hython 实测对比后用户拍板）：只收「文件引用」类型参数上的引用，不对
+  全部字符串参数做启发式猜测——类型准确、零误报。
+- **HDA 层 `_gather_hda_layer`**：非出厂 HDA（定义来源不在 `$HFS` 出厂
+  目录、非 `sidefx_packages` 官方包、非内嵌）→ ① `.hda` 定义文件作为
+  依赖收录（`parm_name` 为空，仅复制+内嵌）；② 实例上的普通 String 参数
+  （spare 路径参数）定向扫描补回官方 API 盲区（FileReference 类型排除、
+  bypassed/locked 跳过）。
+- **缓存族分流**：缓存族节点（参数族判定，见 `_is_cache_family`）的
+  `basedir`/`file`/`sopoutput` 走 `_filecache_action` 分流，只收一条；
+  `loadfromdisk == 1`（读盘模式）才收录，写模式节点计入
+  「未开启读取缓存」。
+- **深度扫描输出参数（`deep_output`，勾选制）**：官方 API 对 `/out`
+  Driver 节点的输出参数失明（实测连文件引用类型的 `sopoutput` 也不
+  返回）——默认不遍历；勾「深度扫描输出参数」后按参数名
+  （`sopoutput` / `vm_picture` / `picture` / `outputimage` 及
+  `_EXTRA_OUTPUT_PARMS`）遍历启用节点补漏，与官方 API 结果按参数去重。
+- **扩展名白名单**（2026-12-08 用户定稿，推翻启发式 + 排除黑名单）：
+  值的小写形式 endswith `paths.WHITELIST_SUFFIXES`（72 项，含
+  .usdc/.sim/.mp4/.py/.json 等补漏）才收；不在名单的后缀计入「未识别
+  后缀」跳过统计，不静默。节点路径/目录/协议值没有白名单后缀，天然被挡。
 - **输入引用**：只要手动填了值就收，文件不存在也列出来（标"缺失"，
   打包时跳过不复制不改写）。
-- **节点缓存**：输出参数（`sopoutput` / `vm_picture` / `picture` / `outputimage`）
-  默认只收**磁盘上已有文件**的（filecache 的 geo 缓存就靠这条）；
-  勾「含空输出路径」才把还没落盘的输出也列出来。
-- **filecache 特例**（2026-12-07 用户定稿）：`sopoutput` 是唯一权威输出
-  路径。sopoutput 非官方默认写法（`isAtDefault()` 为假 = 用户接管，改值
-  或改表达式都算）→ 只收 sopoutput 整条路径：静态接管走通用帧模板掩码、
-  照常收录+改写；表达式接管标 `expr_locked`（收录+复制照常，改写走
-  「恢复默认表达式 + filemethod=1 + file」收回通道，帧模板由整段帧反推，
-  见 `_frame_template_from_files`）。默认
-  表达式仍在 → 按 `filemethod` 分流：非零（直接模式 Explicit）收 `file`
-  （通用整条路径通道）；零/缺参数（组合模式 Constructed 或老版本节点）收
-  `basedir`（默认值也收，真实路径按 sopoutput 求值、严格 glob 整段帧，
-  改写只动 basedir 目录、basename/版本子目录随复制保真）。
+- **表达式驱动**（keyframes 非空）的参数跳过（改静态值毁表达式）；唯一
+  例外：被用户表达式接管的 filecache `sopoutput` 走「恢复默认表达式 +
+  filemethod=1 + file」收回通道，帧模板由整段帧反推。
 - **UDIM**：`texture.<UDIM>.exr` 这类贴图模板按 4 位 Tile 号（1001–1999）
   枚举复制，参数里保留 `<UDIM>` 模板（不同语义，不与 `$F` 混用）。
-- **扩展名白名单**（2026-12-08 用户拍板，推翻启发式 + 排除黑名单）：
-  值的小写形式 endswith `paths.WHITELIST_SUFFIXES`（参考清单 52 项）才收；
-  不在名单的后缀（.usdc/.sim/.mp4/.json/.py…）计入「未识别后缀」跳过
-  统计，不静默。节点路径/目录/协议值没有白名单后缀，天然被挡。
 - **帧号由内嵌表达式算出**（``cam.`padzero(4,clamp($F4,950,1099))`.jpg``，
   Video to Sequence 给相机背景写的格式）：按当前帧把参数求值成具体文件，
   再按文件名段的结构 glob 整段帧；改写只换目录，文件名段（含表达式）原样保留。
@@ -76,6 +69,13 @@ _SKIP_HIP_DIRS = {"galleries", "backup"}
 _EXTRA_OUTPUT_PARMS = {
     "dcmfilename", "vm_dcmfilename", "vm_dsmfilename",   # 深度/DSM 输出
     "productname", "savepath", "soho_diskfile",          # USD / IFD 输出
+    # 【2026-12-08 全类型注册表实测补充】官方 API 对 /out Driver 节点的
+    # 输出参数失明（连文件引用类型的 sopoutput 也不返回），深度扫描勾选
+    # 后靠这些名字补漏
+    "copoutput",                    # COP2 渲染（合成图输出）
+    "lopoutput",                    # USD 保存节点（.usd 落盘）
+    "outputfile",                   # Labs 烘焙类（uv_grid_texture 等 10 个类型）
+    "soutputfile",                  # Arnold 渲染（sOutputFile，小写匹配）
 }
 
 
@@ -870,18 +870,23 @@ def _gather_hda_layer(hou, handled, skip_stats, include_output):
     return candidates
 
 
-def gather(hip_dir="", include_output=False):
+def gather(hip_dir="", include_output=False, deep_output=False):
     """主线程阶段：枚举候选并展开，返回 (candidates, skip_stats)。
 
     候选来源（2026-12-07 起）：官方 API ``hou.fileReferences()``——只收
     「文件引用」类型参数，不再对全部字符串参数做启发式猜测（与业界成熟
-    提交工具同源，hython 实测对比后用户拍板）。两点补充：
+    提交工具同源，hython 实测对比后用户拍板）。三点补充：
 
-    - **输出参数补充遍历**：官方 API 实测不含 ``vm_picture`` 等输出参数
-      （不是 FileReference 类型），仍按参数名遍历启用节点补充收录，
+    - **输出参数补充遍历（deep_output，2026-12-08 改为勾选制）**：官方
+      API 实测不含 ``vm_picture`` / ``picture`` / ``outputimage`` 等
+      输出参数（不是 FileReference 类型），连 ROP Geometry 的
+      ``sopoutput`` 也不返回（文件引用类型也不返回，实测）——默认不
+      遍历；勾「深度扫描输出参数」后才按参数名遍历启用节点补充收录，
       与官方 API 结果按参数路径去重（``handled``）；
     - **filecache 节点**：官方 API 恒返回其 ``basedir``，以此为入口走
-      ``_gather_filecache_node`` 的既有分流。
+      ``_gather_filecache_node`` 的既有分流；
+    - **HDA 层**：``_gather_hda_layer`` 收录非出厂 HDA 定义文件与实例
+      定向字符串扫描。
 
     官方 API 不可用（无头测试的假 hou / 异常）时回退旧的「遍历全部
     字符串参数」逻辑，行为与 2026-12-07 之前的版本一致。
@@ -986,29 +991,32 @@ def gather(hip_dir="", include_output=False):
     except Exception as exc:
         log.debug("gather hda layer failed: %s", exc)
 
-    # 输出参数补充遍历：官方 API 不含 vm_picture 等输出参数（不是
-    # FileReference 类型，mantra ifd 实测不返回），打包渲染输出不能丢
-    for node in enabled_nodes():
-        for parm in _iter_string_parms(node):
-            name = parm.name()
-            if name not in _OUTPUT_PARMS and name.lower() not in \
-                    _EXTRA_OUTPUT_PARMS:
-                continue
-            try:
-                parm_path = parm.path()
-            except Exception:
-                parm_path = ""
-            if parm_path and parm_path in handled:
-                continue
-            try:
-                cand, reason = _gather_ref(node, parm, include_output)
-                if cand is not None and parm_path:
-                    handled.add(parm_path)
-            except Exception as exc:
-                log.debug("gather output %s/%s failed: %s",
-                          getattr(node, "path", lambda: "?")(), name, exc)
-                continue
-            _emit(cand, reason)
+    # 输出参数补充遍历（deep_output 勾选制，2026-12-08 用户定稿）：官方
+    # API 不含 vm_picture/picture/outputimage 等输出参数（不是
+    # FileReference 类型），连 ROP Geometry 的 sopoutput 也不返回——
+    # 默认关闭，勾「深度扫描输出参数」后才遍历
+    if deep_output:
+        for node in enabled_nodes():
+            for parm in _iter_string_parms(node):
+                name = parm.name()
+                if name not in _OUTPUT_PARMS and name.lower() not in \
+                        _EXTRA_OUTPUT_PARMS:
+                    continue
+                try:
+                    parm_path = parm.path()
+                except Exception:
+                    parm_path = ""
+                if parm_path and parm_path in handled:
+                    continue
+                try:
+                    cand, reason = _gather_ref(node, parm, include_output)
+                    if cand is not None and parm_path:
+                        handled.add(parm_path)
+                except Exception as exc:
+                    log.debug("gather output %s/%s failed: %s",
+                              getattr(node, "path", lambda: "?")(), name, exc)
+                    continue
+                _emit(cand, reason)
     return candidates, skip_stats
 
 
@@ -1078,11 +1086,11 @@ def resolve(candidates, hip_dir, include_output=False, should_cancel=None,
     return refs, skip_stats
 
 
-def collect(hip_dir="", include_output=False):
+def collect(hip_dir="", include_output=False, deep_output=False):
     """扫描整个场景，返回 (refs, skip_stats)（无窗口调用用）。"""
     hou = _hou()
     hip_dir = hip_dir or hou.text.expandString("$HIP")
-    candidates, stats = gather(hip_dir, include_output)
+    candidates, stats = gather(hip_dir, include_output, deep_output)
     refs, more = resolve(candidates, hip_dir, include_output)
     for key, count in more.items():
         stats[key] = stats.get(key, 0) + count

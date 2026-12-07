@@ -10316,15 +10316,17 @@ def main():
     assert _iw("D:/proj/geo/rel.bgeo")
     assert _iw("C:/PROJ/TEX/A.JPG"), "大小写不敏感"
     assert _iw("D:/seq/cam.`padzero(4,$F)`.jpg"), "反引号表达式结尾仍是白名单后缀"
-    assert not _iw("D:/tmp/cache/probe.usdc"), ".usdc 不在 参考清单（已知缺口）"
+    assert _iw("D:/tmp/cache/cache.usdc"), "USD 二进制（补漏）"
+    assert _iw("D:/proj/sim_out.sim"), "Houdini 模拟数据（补漏）"
+    assert _iw("D:/proj/scripts/tool.py"), ".py 恢复不排除（12-07 拍板）"
+    assert _iw("C:/proj/config.json"), ".json 恢复不排除（12-07 拍板）"
     assert not _iw("D:/tools/tool.exe")
     assert not _iw("D:/proj/shot.hip")
     assert not _iw("D:/proj/backup.bgeo~"), "~ 结尾不在白名单"
     assert not _iw("D:/proj/Thumbs.db")
     assert not _iw("/obj/geo1/file1"), "节点路径无后缀，天然被挡"
     assert not _iw("D:/proj/render"), "目录值无后缀，天然被挡"
-    assert not _iw("D:/proj/script.py"), ".py 不在 参考清单（已知缺口）"
-    assert not _iw("C:/proj/config.json"), ".json 不在 参考清单（已知缺口）"
+    assert not _iw("D:/tex/tex.xyz2"), "未识别后缀仍被挡"
     assert not _iw("")
     print("package whitelist suffixes OK")
 
@@ -11617,8 +11619,11 @@ def main():
 
     _STR_SENTINEL = object()           # 假 hou.parmTemplateType.String 哨兵
 
-    def _run_official_gather(hou_attrs, nodes=()):
-        """官方路径 gather：假 hou + 假输出遍历节点，返回 (candidates, stats)。"""
+    def _run_official_gather(hou_attrs, nodes=(), deep=False):
+        """官方路径 gather：假 hou + 假输出遍历节点，返回 (candidates, stats)。
+
+        deep=True 对应面板勾选「深度扫描输出参数」（deep_output=True）。
+        """
         _saved_enabled = pkg_collect.enabled_nodes
         pkg_collect.enabled_nodes = lambda: iter(nodes)
         try:
@@ -11629,7 +11634,7 @@ def main():
             _saved_hou = _sys.modules.get("hou")
             _sys.modules["hou"] = _fake
             try:
-                return pkg_collect.gather("", False)
+                return pkg_collect.gather("", False, deep)
             finally:
                 if _saved_hou is None:
                     _sys.modules.pop("hou", None)
@@ -11818,8 +11823,10 @@ def main():
         assert pkg_window._SKIP_LABELS.get("cache_write") == "未开启读取缓存"
         print("package loadfromdisk filter OK")
 
-        # 场景 C：官方 API 不含的输出参数（vm_picture）由补充遍历收录；
-        # 官方 API 也返回同一条时按参数路径去重，不重复收录
+        # 场景 C：官方 API 不含的输出参数（vm_picture）由补充遍历收录——
+        # 2026-12-08 改为勾选制：deep=True（面板勾「深度扫描输出参数」）
+        # 才走输出遍历，默认（deep=False）不遍历；官方 API 也返回同一条时
+        # 按参数路径去重，不重复收录
         class _TplParm(_OffParm):
             def parmTemplate(self):
                 return _types.SimpleNamespace(type=lambda: _STR_SENTINEL)
@@ -11831,11 +11838,14 @@ def main():
         _p_pic._node = _rop_node
         _cands, _ = _run_official_gather(
             {"fileReferences": lambda: []}, nodes=[_rop_node])
+        assert _cands == [], ("默认不做深度输出扫描", _cands)
+        _cands, _ = _run_official_gather(
+            {"fileReferences": lambda: []}, nodes=[_rop_node], deep=True)
         assert len(_cands) == 1 and _cands[0].kind == "output", (_cands,)
         assert _cands[0].token == "$F4", _cands[0]
         _cands, _ = _run_official_gather(
             {"fileReferences": lambda: [(_p_pic, "/out/rop1/vm_picture")]},
-            nodes=[_rop_node])
+            nodes=[_rop_node], deep=True)
         assert len(_cands) == 1, ("官方 API 与补充遍历重复收录", _cands)
         print("package output supplement walk OK")
 

@@ -70,8 +70,9 @@ _EXT_GEO_CHAIN = {"bgeo.sc", "bgeo.gz", "bgeo.sc.gz"}
 # 去重（.orbx/.rs 两组重复、.bgeo.sc 组内重复；cacheFormats 空组、
 # hipFormats 死常量不带入）。判定 = 值的小写形式 endswith 本表——
 # 判定口径：整条路径的小写形式 endswith 名单。
-# 注意：不在表内的后缀（.usdc/.sim/.mp4/.json/.py/.xml…）一律不收，
-# 计入「未识别后缀」跳过统计——已知缺口随后续版本逐步补。
+# 【2026-12-08 用户确认补漏】新增 .usdc/.bgeo.gz/.geo.sc/.sim/.pc/.dpx/
+# .bmp/.dds/.ptex/.picnc/.mp4/.mov/.avi + 脚本与配置类 .py/.pyc/.json/
+# .xml/.yaml/.ini/.cfg（恢复 12-07「不排除」拍板）。
 WHITELIST_SUFFIXES = (
     # 几何类
     ".obj", ".bgeo", ".geo", ".rib", ".dxf", ".ply", ".vdb", ".stl", ".lwo",
@@ -85,6 +86,18 @@ WHITELIST_SUFFIXES = (
     # 其他格式
     ".txt", ".cube", ".proxy", ".ies", ".mp3", ".wav", ".aiff", ".osl",
     ".ai", ".vrmesh", ".vrscene", ".eps", ".pdf", ".rstexbin",
+    # 补漏：几何/缓存
+    ".usdc",        # USD 二进制（主流水线核心）
+    ".bgeo.gz",     # Houdini 压缩几何
+    ".geo.sc",      # 压缩 geo
+    ".sim",         # Houdini 模拟数据（Pyro/FLIP Save to Disk）
+    ".pc",          # 点云
+    # 补漏：图像/视频
+    ".dpx",         # 影视图像格式
+    ".bmp", ".dds", ".ptex", ".picnc",
+    ".mp4", ".mov", ".avi",         # flipbook 输出 / 视频纹理
+    # 补漏：脚本与配置（恢复 12-07「不排除」拍板）
+    ".py", ".pyc", ".json", ".xml", ".yaml", ".ini", ".cfg",
 )
 
 
