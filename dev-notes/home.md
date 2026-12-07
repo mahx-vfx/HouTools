@@ -246,8 +246,7 @@ pane.createTab(hou.paneTabType.PythonPanel, python_panel_interface="HouToolsHome
 - **兜底**：无视窗（Tech 桌面等）或视窗在精简浮动面板里
   （`PaneTab.pane()` 对 `createFloatingPaneTab` 产物返回 None，官方文档
   明示这类面板无 pane 结构放不进新页签）→ `createFloatingPaneTab`
-  浮动兜底 + 黄色提示（OD Asset Library 同款；本插件仓库里 H20.5 的
-  ODHoudiniShelfTools2021/MainMenuCommon.xml 是该写法的实机参考）。
+  浮动兜底 + 黄色提示（实机参考了社区成熟面板的同类写法）。
 - 反馈走模块内 `notify` 直用（同 navigate 的 Automation 定位提示），
   不打控制台日志；`ensure_installed()` 失败红色错误提示、零创建。
 

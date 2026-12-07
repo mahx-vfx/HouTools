@@ -65,33 +65,33 @@ _EXT_IMAGE = {"exr", "hdr", "dpx", "tif", "tiff", "png", "jpg", "jpeg", "rat",
 # 序列 .bgeo.sc 的末段扩展名是 .sc，需整链匹配（见 _ext_chain）
 _EXT_GEO_CHAIN = {"bgeo.sc", "bgeo.gz", "bgeo.sc.gz"}
 
-# 扫描白名单（2026-12-08 用户拍板：完全参考 OD RefManager 的判定逻辑，
-# 取代旧「启发式 + 排除后缀黑名单」）：OD 原表 geo/image/hda/extra 四组
+# 扫描白名单（2026-12-08 用户拍板：参考业界成熟提交工具的判定逻辑，
+# 取代旧「启发式 + 排除后缀黑名单」）：参考清单 geo/image/hda/extra 四组
 # 去重（.orbx/.rs 两组重复、.bgeo.sc 组内重复；cacheFormats 空组、
 # hipFormats 死常量不带入）。判定 = 值的小写形式 endswith 本表——
-# 与 OD 的 ``ref[1].lower().endswith(tuple(...))`` 逐字同逻辑。
+# 判定口径：整条路径的小写形式 endswith 名单。
 # 注意：不在表内的后缀（.usdc/.sim/.mp4/.json/.py/.xml…）一律不收，
 # 计入「未识别后缀」跳过统计——已知缺口随后续版本逐步补。
 WHITELIST_SUFFIXES = (
-    # OD geoFormats
+    # 几何类
     ".obj", ".bgeo", ".geo", ".rib", ".dxf", ".ply", ".vdb", ".stl", ".lwo",
     ".xyz", ".usd", ".usdz", ".usda", ".fbx", ".orbx", ".rs", ".mdd",
     ".bgeo.sc", ".abc", ".gltf", ".glb",
-    # OD imageFormats
+    # 图像类
     ".exr", ".hdr", ".png", ".jpg", ".jpeg", ".pic", ".psd", ".tx", ".tga",
     ".tif", ".tiff", ".rat",
-    # OD hdaFormats
+    # 数字资产类
     ".hda", ".hdanc", ".hdalc", ".otl",
-    # OD extraFormats
+    # 其他格式
     ".txt", ".cube", ".proxy", ".ies", ".mp3", ".wav", ".aiff", ".osl",
     ".ai", ".vrmesh", ".vrscene", ".eps", ".pdf", ".rstexbin",
 )
 
 
 def is_whitelisted(raw):
-    """值是否命中 OD 式扩展名白名单（纯函数，大小写不敏感）。
+    """值是否命中 扩展名白名单（纯函数，大小写不敏感）。
 
-    与 OD 逐字同逻辑：整条路径的小写形式 ``endswith`` 白名单元组——
+    判定口径固定：整条路径的小写形式 ``endswith`` 白名单元组——
     帧模板（$F4）、<UDIM>、反引号表达式不影响末段匹配
     （``shot.$F4.exr`` / ``tex.<UDIM>.exr`` 都以白名单后缀结尾）。
     """

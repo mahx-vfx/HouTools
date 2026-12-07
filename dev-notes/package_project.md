@@ -14,8 +14,8 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
 
 ## 扫描规则
 
-- **候选来源 = `hou.fileReferences()`**（2026-12-07 用户拍板，参考 OD
-  RefManager 的实现方式；与旧启发式遍历的 hython 实测对比见工作日志）：
+- **候选来源 = `hou.fileReferences()`**（2026-12-07 用户拍板，与业界成熟
+  提交工具同源；与旧启发式遍历的 hython 实测对比见工作日志）：
   引用枚举走官方 API——只收「文件引用」类型参数，类型准确、零误报。
   **普通字符串参数**（自定义 HDA 的 spare 路径参数）官方 API 不返回，
   **不再收录**。缓存族节点（File Cache / Labs File Cache / Vellum IO…）的
@@ -137,10 +137,10 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   （宽度少算负号），正负混排还因 stem 不同而直接冻结首帧。revert 后
   `isAtDefault()` 仍为假 = 没恢复成功，按改写失败如实上报，不虚报成功。
   执行日志逐条注明收回动作。
-- **OD 式扩展名白名单**（2026-12-08 用户拍板，完全参考 OD 判定，推翻
+- **扩展名白名单**（2026-12-08 用户拍板，判定完全采用业界成熟提交工具的
   2026-12-07 的排除列表与更早的启发式）：`_gather_ref` 对原始值做
   `paths.is_whitelisted()`（整条路径小写 endswith `WHITELIST_SUFFIXES`，
-  OD 原表 52 项：geo/image/hda/extra 四组去重）→ 不在名单
+  参考清单 52 项：geo/image/hda/extra 四组去重）→ 不在名单
   `(None, "unlisted")` 计入「未识别后缀」统计。已删除：
   `paths.EXCLUDED_SUFFIXES`/`EXCLUDED_FILENAMES`/`is_excluded_file`、
   `collect._looks_like_file_path`、`collect._SKIP_PARM_NAMES`（参数名名单
@@ -148,7 +148,7 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   非缓存节点上的它是表达式参数走 `expr` 桶；`rendergallerysource` 的
   `.db` 后缀不在白名单自然被挡）。节点路径/目录/协议值没有白名单后缀，
   天然被挡，`_looks_like_node_path` 只保留给 `resolve` 层 `_is_noise` 用。
-  **已知缺口**（OD 原表就没有，修复清单候选）：`.usdc`、`.bgeo.gz`、
+  **已知缺口**（参考清单未收录，修复清单候选）：`.usdc`、`.bgeo.gz`、
   `.sim`、`.mp4/.mov`、`.ass`、`.json`、`.py/.pyc`、`.xml` 等——补一格
   白名单即可，`~` 结尾备份、Thumbs.db 等也由白名单天然覆盖。
 - **跳过统计按原因分桶**：`collect()` 返回 (refs, skip_stats)，只统计"像文件
@@ -549,7 +549,7 @@ zip 标志时直接打开；「打包+zip」等 `_on_zip_done()` 压缩成功后
     `basedir` 入口触发分流（`descriptivelabel` 不产生重复候选）；`vm_picture`
     补充遍历收录与官方 API 重复返回时的按参数去重；无 `fileReferences` 属性
     回退旧遍历；缓存族判定（labs/vellumio 分流 + dopio 防误判）。
-  - OD 式扩展名白名单（2026-12-08）：`paths.is_whitelisted` 纯函数（大小写、
+  - 扩展名白名单（2026-12-08）：`paths.is_whitelisted` 纯函数（大小写、
     `.bgeo.sc` 双扩展名整链、帧模板/UDIM/反引号结尾、`.usdc/.json/.py` 未
     识别）；`_gather_ref` 层不在名单 → `(None, "unlisted")`、命中正常收录、
     窗口文案「未识别后缀」、旧 `excluded` 桶退役。

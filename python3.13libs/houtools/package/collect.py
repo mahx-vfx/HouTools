@@ -2,7 +2,7 @@
 
 规则（2026-11 用户定稿；2026-12-07 扫描来源改为官方 API）：
 
-- **候选来源 = `hou.fileReferences()`**（官方 API，参考 OD RefManager 的实现；
+- **候选来源 = `hou.fileReferences()`**（官方 API，参考业界成熟提交工具 的实现；
   hython 实测对比后用户拍板）：只收「文件引用」类型参数上的引用，不再对
   全部字符串参数做启发式猜测——类型准确、零误报。普通字符串参数
   （自定义 HDA 的 spare 路径参数等）官方 API 不返回，**不再收录**。
@@ -33,8 +33,8 @@
   改写只动 basedir 目录、basename/版本子目录随复制保真）。
 - **UDIM**：`texture.<UDIM>.exr` 这类贴图模板按 4 位 Tile 号（1001–1999）
   枚举复制，参数里保留 `<UDIM>` 模板（不同语义，不与 `$F` 混用）。
-- **OD 式扩展名白名单**（2026-12-08 用户拍板，推翻启发式 + 排除黑名单）：
-  值的小写形式 endswith `paths.WHITELIST_SUFFIXES`（OD 原表 52 项）才收；
+- **扩展名白名单**（2026-12-08 用户拍板，推翻启发式 + 排除黑名单）：
+  值的小写形式 endswith `paths.WHITELIST_SUFFIXES`（参考清单 52 项）才收；
   不在名单的后缀（.usdc/.sim/.mp4/.json/.py…）计入「未识别后缀」跳过
   统计，不静默。节点路径/目录/协议值没有白名单后缀，天然被挡。
 - **帧号由内嵌表达式算出**（``cam.`padzero(4,clamp($F4,950,1099))`.jpg``，
@@ -334,7 +334,7 @@ def _gather_filecache(node, parm, include_output):
     # 参数现值展示（2026-12-08 用户定稿，取代 2026-11-20 的「纯 basedir 原文」）：
     # 组合模式显示**完整缓存路径模式** = basedir 原文 + descriptivelabel 求值，
     # 如 `$HIP/geo/$HIPNAME.$OS_v1.$F4.bgeo.sc`——两个都是节点上的真实参数值
-    # （参考 OD RefManager 的完整路径观感；hython 实测 descriptivelabel 求值
+    # （参考业界成熟提交工具 的完整路径观感；hython 实测 descriptivelabel 求值
     # 就是干净的缓存文件名模式）。descriptivelabel 是表达式参数，
     # unexpandedString 会抛 OperationFailed，走 evalAsString；求值结果若已含
     # 路径分隔符（个别变体回显整条路径）就单独用，不再拼接。老版本节点没有
@@ -663,8 +663,8 @@ def _gather_ref(node, parm, include_output=False):
     except Exception:
         pass
 
-    # OD 式扩展名白名单（2026-12-08 用户拍板，取代启发式 + 排除黑名单）：
-    # 值的小写形式 endswith 白名单元组才收——与 OD 的判定逐字同逻辑。
+    # 扩展名白名单（2026-12-08 用户拍板，取代启发式 + 排除黑名单）：
+    # 值的小写形式 endswith 白名单元组才收——判定口径固定。
     # 不在名单的后缀（.usdc/.sim/.mp4/.json/.py…）计入「未识别后缀」
     # 跳过统计，不静默；已知缺口随后续版本逐步补进 paths.WHITELIST_SUFFIXES。
     # 节点路径/目录/协议值没有白名单后缀，在这里天然被挡（不再需要
@@ -739,8 +739,8 @@ def gather(hip_dir="", include_output=False):
     """主线程阶段：枚举候选并展开，返回 (candidates, skip_stats)。
 
     候选来源（2026-12-07 起）：官方 API ``hou.fileReferences()``——只收
-    「文件引用」类型参数，不再对全部字符串参数做启发式猜测（参考 OD
-    RefManager 的实现方式，hython 实测对比后用户拍板）。两点补充：
+    「文件引用」类型参数，不再对全部字符串参数做启发式猜测（与业界成熟
+    提交工具同源，hython 实测对比后用户拍板）。两点补充：
 
     - **输出参数补充遍历**：官方 API 实测不含 ``vm_picture`` 等输出参数
       （不是 FileReference 类型），仍按参数名遍历启用节点补充收录，

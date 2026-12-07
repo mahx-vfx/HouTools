@@ -10307,8 +10307,8 @@ def main():
     assert pkg_paths.needs_packaging("/mnt/proj/a.jpg")
     assert not pkg_paths.needs_packaging("geo/cache.bgeo.sc")
 
-    # OD 式扩展名白名单（2026-12-08 用户拍板，取代启发式 + 排除黑名单）：
-    # paths.is_whitelisted 与 OD 的判定逐字同逻辑（整条路径小写 endswith）
+    # 扩展名白名单（2026-12-08 用户拍板，取代启发式 + 排除黑名单）：
+    # paths.is_whitelisted 判定口径固定（整条路径小写 endswith）
     _iw = pkg_paths.is_whitelisted
     assert _iw("C:/test tools/images/cam.$F4.jpg")
     assert _iw("D:/proj/geo/cache.bgeo.sc"), ".bgeo.sc 双扩展名整链命中"
@@ -10316,15 +10316,15 @@ def main():
     assert _iw("D:/proj/geo/rel.bgeo")
     assert _iw("C:/PROJ/TEX/A.JPG"), "大小写不敏感"
     assert _iw("D:/seq/cam.`padzero(4,$F)`.jpg"), "反引号表达式结尾仍是白名单后缀"
-    assert not _iw("D:/tmp/cache/probe.usdc"), ".usdc 不在 OD 原表（已知缺口）"
+    assert not _iw("D:/tmp/cache/probe.usdc"), ".usdc 不在 参考清单（已知缺口）"
     assert not _iw("D:/tools/tool.exe")
     assert not _iw("D:/proj/shot.hip")
     assert not _iw("D:/proj/backup.bgeo~"), "~ 结尾不在白名单"
     assert not _iw("D:/proj/Thumbs.db")
     assert not _iw("/obj/geo1/file1"), "节点路径无后缀，天然被挡"
     assert not _iw("D:/proj/render"), "目录值无后缀，天然被挡"
-    assert not _iw("D:/proj/script.py"), ".py 不在 OD 原表（已知缺口）"
-    assert not _iw("C:/proj/config.json"), ".json 不在 OD 原表（已知缺口）"
+    assert not _iw("D:/proj/script.py"), ".py 不在 参考清单（已知缺口）"
+    assert not _iw("C:/proj/config.json"), ".json 不在 参考清单（已知缺口）"
     assert not _iw("")
     print("package whitelist suffixes OK")
 
@@ -11523,7 +11523,7 @@ def main():
         shutil.rmtree(_seq_dir, ignore_errors=True)
     print("package expr frame sequence OK")
 
-    # OD 式白名单（2026-12-08 用户拍板）：_gather_ref 层不在名单 →
+    # 扩展名白名单（2026-12-08 用户拍板）：_gather_ref 层不在名单 →
     # (None, "unlisted") 计入「未识别后缀」统计，不静默
     class _ExParm:
         def __init__(self, raw):
@@ -11556,7 +11556,7 @@ def main():
     print("package whitelist gate OK")
 
     # ------------------------------------------------------------------
-    # 官方 API 扫描来源（hou.fileReferences，2026-12-07 参考 OD RefManager）
+    # 官方 API 扫描来源（hou.fileReferences，2026-12-07 参考业界成熟提交工具）
     # gather()：官方 API 为主 + 输出参数补充遍历 + 不可用回退旧遍历
     # ------------------------------------------------------------------
     class _OffParm:
@@ -11656,7 +11656,7 @@ def main():
                             "/obj/geo2/descriptivelabel")
         # 白名单时代（2026-12-08）：参数名名单已推翻——非缓存节点的
         # descriptivelabel 是表达式参数，走「表达式驱动」桶；.exe 不在
-        # OD 白名单，走「未识别后缀」桶
+        # 白名单，走「未识别后缀」桶
         _p_label.keyframes = lambda: (object(),)
         _n_exe = _OffNode(path="/obj/geo3")
         _p_exe = _OffParm("file", _n_exe, "D:/else/tool.exe", "/obj/geo3/file")
