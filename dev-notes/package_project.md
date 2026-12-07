@@ -80,17 +80,13 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
 - **其它输出参数**（`sopoutput` / `vm_picture` / `picture` / `outputimage`，以及
   `dcmfilename` / `productName` / `savepath` / `soho_diskfile` 这类语义输出）
   只收**已落盘**的（未落盘输出不复制也不改写，列出来只是缺失行——「含空输出路径」勾选已移除）。
-- **挡住非文件值**（`_looks_like_file_path`）：空值、带空白/`%`/`*` 的菜单值与
-  token、无扩展名的值、节点路径（`/obj/...`）、`shfs:`/`op:` 协议路径、
-  目录值、`$HIP/galleries`、`$HIP/backup`。节点路径的判定是"`/` 开头**且末段
-  无扩展名**"（`_looks_like_node_path`）——POSIX 形态绝对路径
+- **挡住非文件值**（2026-12-08 起）：启发式 `_looks_like_file_path` 已删除，
+  由白名单后缀判定天然承担——节点路径（`/obj/...`）、目录值、`shfs:`/`op:`
+  协议值、菜单文本都没有白名单后缀，进不了列表。POSIX 形态绝对路径
   （`/mnt/proj/a.jpg`：Windows 上 `os.path.isabs` 返 False、Houdini 视为绝对）
-  末段带扩展名，不能误杀（`is_absolute_like`/`needs_packaging` 同步兼容
-  POSIX 形态，同 filecache_abs_path._is_abs）。
-  **路径段允许空格**（2026-12-07 实测反馈：相机背景贴图
-  ``C:/…/test tools/images/untitled.v001\cam.`padzero(…)`.jpg`` 因 `test tools`
-  带空格整条被静默跳过）——"带空白一律拒绝"原本防的是菜单值与 token 文本，它们
-  没有"扩展名+分隔符"或帧模板，扩展名检查照样挡得住；菜单值误收风险不变。
+  的兼容语义保留在 `is_absolute_like`/`needs_packaging`
+  （同 filecache_abs_path._is_abs）；`_looks_like_node_path` 只保留给
+  `resolve` 层 `_is_noise` 用。
 - **`$HFS` / `$HH` 引用保留在列表**（2026-11 约定"满足条件的都要出现"）：
   Houdini 安装目录里的贴图/示例文件也会列出，是否打包进包由勾选决定；
   缺失的 `$HFS` 外部路径同样以"缺失"呈现。
@@ -141,21 +137,24 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   （宽度少算负号），正负混排还因 stem 不同而直接冻结首帧。revert 后
   `isAtDefault()` 仍为假 = 没恢复成功，按改写失败如实上报，不虚报成功。
   执行日志逐条注明收回动作。
-- **扫描排除列表**（2026-12-07 用户拍板）：`.exe/.json` 等后缀不进扫描
-  列表。常量在 `paths.EXCLUDED_SUFFIXES`（元组，追加改一行）+ 完整名
-  `EXCLUDED_FILENAMES`（Thumbs.db/desktop.ini/.DS_Store），判定走纯函数
-  `paths.is_excluded_file()`（大小写不敏感，只看末段文件名，帧模板/
-  UDIM/反引号表达式不影响末段识别，`~` 结尾也算备份）。接入点在
-  `_gather_ref` 的 `_looks_like_file_path` 之后 → `(None, "excluded")`，
-  窗口 `_SKIP_LABELS` 映射为「排除后缀」，进扫描统计不静默。
-  `.bak`/`.json` 不排（同日用户拍板：可能被当资产引用，不能在扫描时排除）。
-  **用户明确不排的**：`.py/.pyc`（scripts 分类还要用）、`.xml/.yaml/
-  .ini/.cfg/.env`（第三方求解器可能当配置资产引用）、`$HH/$HFS` 内置
-  引用（继续列出由勾选决定）。filecache `basedir` 是目录、不走此检查。
+- **OD 式扩展名白名单**（2026-12-08 用户拍板，完全参考 OD 判定，推翻
+  2026-12-07 的排除列表与更早的启发式）：`_gather_ref` 对原始值做
+  `paths.is_whitelisted()`（整条路径小写 endswith `WHITELIST_SUFFIXES`，
+  OD 原表 52 项：geo/image/hda/extra 四组去重）→ 不在名单
+  `(None, "unlisted")` 计入「未识别后缀」统计。已删除：
+  `paths.EXCLUDED_SUFFIXES`/`EXCLUDED_FILENAMES`/`is_excluded_file`、
+  `collect._looks_like_file_path`、`collect._SKIP_PARM_NAMES`（参数名名单
+  一并推翻——`descriptivelabel` 在缓存族节点上经分流进入现值展示，
+  非缓存节点上的它是表达式参数走 `expr` 桶；`rendergallerysource` 的
+  `.db` 后缀不在白名单自然被挡）。节点路径/目录/协议值没有白名单后缀，
+  天然被挡，`_looks_like_node_path` 只保留给 `resolve` 层 `_is_noise` 用。
+  **已知缺口**（OD 原表就没有，修复清单候选）：`.usdc`、`.bgeo.gz`、
+  `.sim`、`.mp4/.mov`、`.ass`、`.json`、`.py/.pyc`、`.xml` 等——补一格
+  白名单即可，`~` 结尾备份、Thumbs.db 等也由白名单天然覆盖。
 - **跳过统计按原因分桶**：`collect()` 返回 (refs, skip_stats)，只统计"像文件
   路径但被排除"的参数——noise（目录/记账路径）、not_written（未落盘输出）、
-  expr（表达式驱动）；不再把 label/comment 这类无关注算进"跳过"（此前数字
-  虚大无意义）。结果面板按原因分列。
+  expr（表达式驱动）、unlisted（未识别后缀）；不再把 label/comment 这类
+  无关注算进"跳过"（此前数字虚大无意义）。结果面板按原因分列。
 
 ## 包目录与目标写法
 
@@ -546,10 +545,14 @@ zip 标志时直接打开；「打包+zip」等 `_on_zip_done()` 压缩成功后
 - `tests/smoke_test.py`：
   - `paths` 纯函数：帧模板 / `needs_packaging` / POSIX 绝对形态 / `flatten_dir` / 包名净化 / `category_for` / `category_subdir_for` / `default_package_name` / `target_prefix` / `scene_signature` / `selection_summary` / `build_package_log` / `compact_copy_plan`；反引号切分与「只遮罩表达式外」（`split_backtick_exprs` / `frame_token_in_expr` / `expr_file_tail` / `expr_has_separator`）。
   - 官方 API 扫描来源（假 hou `fileReferences`，2026-12-07）：普通输入引用 +
-    `hda_def`/`bypassed`/`locked_hda` 三类统计；filecache 以 `basedir` 入口
-    触发分流（`descriptivelabel` 不产生重复候选）；`vm_picture` 补充遍历
-    收录与官方 API 重复返回时的按参数去重；无 `fileReferences` 属性回退旧
-    遍历。
+    `hda_def`/`bypassed`/`locked_hda`/`expr`/`unlisted` 统计；filecache 以
+    `basedir` 入口触发分流（`descriptivelabel` 不产生重复候选）；`vm_picture`
+    补充遍历收录与官方 API 重复返回时的按参数去重；无 `fileReferences` 属性
+    回退旧遍历；缓存族判定（labs/vellumio 分流 + dopio 防误判）。
+  - OD 式扩展名白名单（2026-12-08）：`paths.is_whitelisted` 纯函数（大小写、
+    `.bgeo.sc` 双扩展名整链、帧模板/UDIM/反引号结尾、`.usdc/.json/.py` 未
+    识别）；`_gather_ref` 层不在名单 → `(None, "unlisted")`、命中正常收录、
+    窗口文案「未识别后缀」、旧 `excluded` 桶退役。
   - 布局与目标：`build_layout(by_category=True)`、`target_for` 的 `$HIP`/$JOB 写法、`copy_plan` 去重、`is_within` 越界、重复目标冲突、`_norm_slash` 混合分隔符；表达式帧序列 `_gather_ref` → `resolve` → `build_layout`（整段帧收全、目标保留表达式、两种拒绝写法、普通模板对照）。
   - 窗口：6 列 / 勾选列 Fixed 34px / 数据列 Interactive / 包根下拉只两项 / 输出目录输入框 / 暂停-继续-中断按钮联动 / 自动 zip 标志 / 重置清空 / 缓存目录行 `in_hip` 成功色（2026-12-07 由弱化灰改 `SUCCESS_TEXT`，与主题绑定） / `reveal` 缺失路径抛 OSError。
   - 线程：`_WorkerGate` 暂停阻塞与 cancel 唤醒、worker 生命周期与延迟关闭协议、复制/压缩临时名带 PID + 线程 id、无 `~htpart` / `.part` 残留。

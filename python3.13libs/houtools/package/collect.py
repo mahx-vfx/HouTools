@@ -33,8 +33,10 @@
   改写只动 basedir 目录、basename/版本子目录随复制保真）。
 - **UDIM**：`texture.<UDIM>.exr` 这类贴图模板按 4 位 Tile 号（1001–1999）
   枚举复制，参数里保留 `<UDIM>` 模板（不同语义，不与 `$F` 混用）。
-- 过滤非素材：节点路径、目录值、`$HIP/galleries`、`$HIP/backup`、整值都是
-  反引号表达式的参数；表达式驱动（keyframes 非空）的参数也跳过。
+- **OD 式扩展名白名单**（2026-12-08 用户拍板，推翻启发式 + 排除黑名单）：
+  值的小写形式 endswith `paths.WHITELIST_SUFFIXES`（OD 原表 52 项）才收；
+  不在名单的后缀（.usdc/.sim/.mp4/.json/.py…）计入「未识别后缀」跳过
+  统计，不静默。节点路径/目录/协议值没有白名单后缀，天然被挡。
 - **帧号由内嵌表达式算出**（``cam.`padzero(4,clamp($F4,950,1099))`.jpg``，
   Video to Sequence 给相机背景写的格式）：按当前帧把参数求值成具体文件，
   再按文件名段的结构 glob 整段帧；改写只换目录，文件名段（含表达式）原样保留。
@@ -66,15 +68,6 @@ log = get_logger("package.collect")
 # 负号若留在 stem 里，帧模板反推会把 $F4 算成 $F3（2026-12-07 用户实测）。
 _FRAME_NAME_RE = re.compile(
     r"^(?P<stem>.*?)(?P<digits>-?\d+)(?P<ext>\.[A-Za-z][A-Za-z0-9.]*)$")
-
-# 明显不是文件路径的参数名，省掉无谓的 expandString
-_SKIP_PARM_NAMES = {"label", "name", "comment", "group", "tags",
-                    "spare_label", "parmtag",
-                    # /stage 的渲染画廊库（Houdini 记账文件，不是用户素材）
-                    "rendergallerysource",
-                    # filecache 的描述标签：回显 `$HIPNAME.$OS_v1.$F4.bgeo.sc`
-                    # 这类模板串（官方 API 也会把它当引用返回，2026-12-07）
-                    "descriptivelabel"}
 
 # $HIP 下这些一级目录是 Houdini 自己的记账/备份目录，不打包
 _SKIP_HIP_DIRS = {"galleries", "backup"}
@@ -217,34 +210,6 @@ def _is_noise(expanded, hip_dir):
         if first in _SKIP_HIP_DIRS:
             return True
     return os.path.isdir(expanded)
-
-
-def _looks_like_file_path(raw):
-    """值像不像"人手动填的文件路径"——挡住菜单值、USD 路径、token 文本。
-
-    要求：没有百分号通配；带帧模板/UDIM，或者"有扩展名且带路径分隔符/变量"。
-    路径段允许空格（2026-12-07 实测反馈：``test tools/images/…`` 这种目录名
-    真实存在，带空格整条被静默跳过）。原来"带空白一律拒绝"防的是菜单值与
-    token 文本——它们没有"扩展名+分隔符"或帧模板，扩展名检查照样挡得住，
-    过滤目的不变。
-    """
-    value = (raw or "").strip()
-    if not value or any(ch in value for ch in "\n\r\t"):
-        return False
-    if "%" in value or value.startswith("*"):
-        return False
-    # shfs:/houdini/...、op:/... 这类协议路径不是普通文件
-    if re.match(r"^[A-Za-z][A-Za-z0-9+.-]+:", value) and \
-            not re.match(r"^[A-Za-z]:[\\/]", value):
-        return False
-    has_sep = ("/" in value) or ("\\" in value) or value.startswith("$")
-    if paths.has_frame_token(value) or paths.has_udim_token(value):
-        return True
-    base = os.path.basename(value.replace("\\", "/"))
-    _stem, dot, ext = base.rpartition(".")
-    if not dot or not ext or len(ext) > 8 or not ext.isalnum():
-        return False
-    return has_sep
 
 
 def _norm_slash(path):
@@ -656,8 +621,6 @@ def _is_cache_family(node):
 def _gather_ref(node, parm, include_output=False):
     """单个参数 → (Candidate|None, 排除原因|None)。"""
     name = parm.name()
-    if name in _SKIP_PARM_NAMES:
-        return None, None
     kind = ("output" if name in _OUTPUT_PARMS
             or name.lower() in _EXTRA_OUTPUT_PARMS else "input")
 
@@ -700,13 +663,14 @@ def _gather_ref(node, parm, include_output=False):
     except Exception:
         pass
 
-    if not _looks_like_file_path(raw):
-        return None, None
-
-    # 扫描排除列表（2026-12-07 用户拍板）：.exe/.json 等后缀不进列表，
-    # 计入「排除后缀」跳过统计（表见 paths.EXCLUDED_SUFFIXES）
-    if paths.is_excluded_file(raw):
-        return None, "excluded"
+    # OD 式扩展名白名单（2026-12-08 用户拍板，取代启发式 + 排除黑名单）：
+    # 值的小写形式 endswith 白名单元组才收——与 OD 的判定逐字同逻辑。
+    # 不在名单的后缀（.usdc/.sim/.mp4/.json/.py…）计入「未识别后缀」
+    # 跳过统计，不静默；已知缺口随后续版本逐步补进 paths.WHITELIST_SUFFIXES。
+    # 节点路径/目录/协议值没有白名单后缀，在这里天然被挡（不再需要
+    # 旧的 _looks_like_file_path 启发式）。
+    if not paths.is_whitelisted(raw):
+        return None, "unlisted"
 
     # 帧模板只出现在反引号表达式里（cam.`padzero(4,clamp($F4,950,1099))`.jpg）：
     # 不能走模板遮罩，按当前帧求值取具体文件（见 _expand_expr_frame）。
@@ -728,11 +692,6 @@ def _gather_ref(node, parm, include_output=False):
     if resolved is None:
         return None, None
     expanded, token, abs_path = resolved[:3]
-    # 与 _is_noise 同口径：UNC 网络路径（//server/...）不是 Houdini 节点路径，
-    # 不能在这里提前判 noise（2026-11-19 合并后复审）
-    if expanded.startswith("/") and not expanded.startswith("//") \
-            and _looks_like_node_path(expanded):
-        return None, "noise"
     return Candidate(
         kind=kind,
         node_path=node.path(),
@@ -847,9 +806,6 @@ def gather(hip_dir="", include_output=False):
                 parm_path = ""
             if parm_path and parm_path in handled:
                 continue                   # 同一参数官方 API 重复返回
-            name = parm.name()
-            if name in _SKIP_PARM_NAMES:
-                continue
             node = parm.node()
             if node is None:
                 continue

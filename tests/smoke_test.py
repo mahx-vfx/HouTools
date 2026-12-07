@@ -10307,20 +10307,26 @@ def main():
     assert pkg_paths.needs_packaging("/mnt/proj/a.jpg")
     assert not pkg_paths.needs_packaging("geo/cache.bgeo.sc")
 
-    # 带空格的真实路径必须收（2026-12-07 实测反馈：相机背景贴图路径含
-    # "test tools" 目录整条被静默跳过）；菜单值/token 文本没有"扩展名+
-    # 分隔符"或帧模板，仍被挡住
-    from houtools.package import collect as _pkg_collect_llfp
-    _llfp = _pkg_collect_llfp._looks_like_file_path
-    assert _llfp("C:/test tools/images/cam.$F4.jpg")
-    assert _llfp("C:/test tools/images/untitled.v001\\cam."
-                 "`padzero(4,clamp($F4,0,51))`.jpg")
-    assert _llfp("D:/my tex/diffuse.jpg")
-    assert not _llfp("some menu label text")
-    assert not _llfp("label with %d tokens")
-    assert not _llfp("/obj/geo1/file1")
-    assert not _llfp("cam.jpg")
-    print("package spaced path filter OK")
+    # OD 式扩展名白名单（2026-12-08 用户拍板，取代启发式 + 排除黑名单）：
+    # paths.is_whitelisted 与 OD 的判定逐字同逻辑（整条路径小写 endswith）
+    _iw = pkg_paths.is_whitelisted
+    assert _iw("C:/test tools/images/cam.$F4.jpg")
+    assert _iw("D:/proj/geo/cache.bgeo.sc"), ".bgeo.sc 双扩展名整链命中"
+    assert _iw("D:/tex/texture.<UDIM>.exr")
+    assert _iw("D:/proj/geo/rel.bgeo")
+    assert _iw("C:/PROJ/TEX/A.JPG"), "大小写不敏感"
+    assert _iw("D:/seq/cam.`padzero(4,$F)`.jpg"), "反引号表达式结尾仍是白名单后缀"
+    assert not _iw("D:/tmp/cache/probe.usdc"), ".usdc 不在 OD 原表（已知缺口）"
+    assert not _iw("D:/tools/tool.exe")
+    assert not _iw("D:/proj/shot.hip")
+    assert not _iw("D:/proj/backup.bgeo~"), "~ 结尾不在白名单"
+    assert not _iw("D:/proj/Thumbs.db")
+    assert not _iw("/obj/geo1/file1"), "节点路径无后缀，天然被挡"
+    assert not _iw("D:/proj/render"), "目录值无后缀，天然被挡"
+    assert not _iw("D:/proj/script.py"), ".py 不在 OD 原表（已知缺口）"
+    assert not _iw("C:/proj/config.json"), ".json 不在 OD 原表（已知缺口）"
+    assert not _iw("")
+    print("package whitelist suffixes OK")
 
     # 包名净化：非法字符换 _、防 ".." 穿越与 Windows 尾点陷阱、空回落默认
     assert pkg_paths.sanitize_pkg_name("my pack") == "my pack"
@@ -11517,27 +11523,8 @@ def main():
         shutil.rmtree(_seq_dir, ignore_errors=True)
     print("package expr frame sequence OK")
 
-    # 扫描排除列表（2026-12-07 用户拍板）：.exe/.json 等后缀不进扫描，
-    # 计入「排除后缀」跳过统计。列表内容见 paths.EXCLUDED_SUFFIXES。
-    _ief = pkg_paths.is_excluded_file
-    # 命中排除表：可执行/二进制、嵌套工程、日志/临时、文档、压缩包、许可
-    assert _ief("D:/tools/tool.exe")
-    assert _ief("C:/proj/TOOL.EXE"), "大小写不敏感"
-    assert _ief("D:/proj/shot.hip"), "嵌套工程引用"
-    assert _ief("D:/proj/render.zip"), "压缩包"
-    assert _ief("D:/proj/backup.bgeo~"), "~ 结尾 = 编辑器备份"
-    assert _ief("D:/proj/Thumbs.db")
-    assert _ief("D:/proj/desktop.ini"), "系统杂项按完整文件名排除"
-    assert _ief("C:/proj/bg/cam.$F4.log"), "帧模板不影响末段后缀识别"
-    # 不命中：核心资产形态 + 用户拍板不排的类别
-    assert not _ief("C:/proj/bg/cam.$F4.jpg")
-    assert not _ief("D:/proj/geo/cache.bgeo.sc"), ".bgeo.sc 双扩展名不误判"
-    assert not _ief("D:/tex/texture.<UDIM>.exr")
-    assert not _ief("D:/proj/script.py"), ".py 不排除（scripts 分类还要用）"
-    assert not _ief("C:/proj/config.yaml"), "配置类暂不排除"
-    assert not _ief("C:/proj/config.json"), ".json 不排除（同 .bak，可能被当资产引用）"
-    assert not _ief("D:/tex/texture.<UDIM>.json")
-    # _gather_ref 层：命中排除列表 → (None, "excluded")，不静默
+    # OD 式白名单（2026-12-08 用户拍板）：_gather_ref 层不在名单 →
+    # (None, "unlisted") 计入「未识别后缀」统计，不静默
     class _ExParm:
         def __init__(self, raw):
             self._raw = raw
@@ -11559,9 +11546,14 @@ def main():
     with _patched_hou(lambda v: v):
         _cand, _reason = pkg_collect._gather_ref(
             _GeoNode(), _ExParm("D:/tools/tool.exe"))
-    assert _cand is None and _reason == "excluded", (_cand, _reason)
-    assert pkg_window._SKIP_LABELS.get("excluded") == "排除后缀"
-    print("package excluded suffixes OK")
+    assert _cand is None and _reason == "unlisted", (_cand, _reason)
+    assert pkg_window._SKIP_LABELS.get("unlisted") == "未识别后缀"
+    with _patched_hou(lambda v: v):
+        _cand, _reason = pkg_collect._gather_ref(
+            _GeoNode(), _ExParm("C:/proj/bg/cam.$F4.jpg"))
+    assert _cand is not None and _reason is None, (_cand, _reason)
+    assert pkg_window._SKIP_LABELS.get("excluded") is None, "旧排除桶已退役"
+    print("package whitelist gate OK")
 
     # ------------------------------------------------------------------
     # 官方 API 扫描来源（hou.fileReferences，2026-12-07 参考 OD RefManager）
@@ -11662,6 +11654,12 @@ def main():
         _p_label = _OffParm("descriptivelabel", _n_label,
                             "$HIPNAME.$OS_v1.$F4.bgeo.sc",
                             "/obj/geo2/descriptivelabel")
+        # 白名单时代（2026-12-08）：参数名名单已推翻——非缓存节点的
+        # descriptivelabel 是表达式参数，走「表达式驱动」桶；.exe 不在
+        # OD 白名单，走「未识别后缀」桶
+        _p_label.keyframes = lambda: (object(),)
+        _n_exe = _OffNode(path="/obj/geo3")
+        _p_exe = _OffParm("file", _n_exe, "D:/else/tool.exe", "/obj/geo3/file")
         _cands, _stats = _run_official_gather({
             "fileReferences": lambda: [
                 (None, "$HIP/ht_test.hda"),
@@ -11669,14 +11667,16 @@ def main():
                 (_p_bypass, "/obj/file2/file"),
                 (_p_locked, "/obj/hda1/inner/file"),
                 (_p_label, "/obj/geo2/descriptivelabel"),
+                (_p_exe, "/obj/geo3/file"),
             ]})
         assert len(_cands) == 1, (_cands, _stats)
         assert _cands[0].kind == "input" and _cands[0].parm_name == "file"
         assert os.path.normcase(_cands[0].abs_path) == \
             os.path.normcase(str(_real_input)), _cands[0]
-        assert _stats == {"hda_def": 1, "bypassed": 1, "locked_hda": 1}, _stats
+        assert _stats == {"hda_def": 1, "bypassed": 1, "locked_hda": 1,
+                          "expr": 1, "unlisted": 1}, _stats
         # 展示文案齐备（结果面板按原因分列）
-        for _key in ("hda_def", "bypassed", "locked_hda"):
+        for _key in ("hda_def", "bypassed", "locked_hda", "expr", "unlisted"):
             assert pkg_window._SKIP_LABELS.get(_key), _key
         print("package official fileReferences scan OK")
 

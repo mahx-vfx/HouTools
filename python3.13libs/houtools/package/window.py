@@ -82,7 +82,7 @@ _SKIP_LABELS = {
     "noise": "目录/记账路径",
     "not_written": "未落盘输出",
     "expr": "表达式驱动",
-    "excluded": "排除后缀",
+    "unlisted": "未识别后缀",
     # 官方 API 来源（hou.fileReferences）新增的计数（2026-12-07）
     "bypassed": "已禁用节点",
     "locked_hda": "锁定 HDA 内部",

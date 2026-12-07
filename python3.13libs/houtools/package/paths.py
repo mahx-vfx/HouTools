@@ -65,49 +65,38 @@ _EXT_IMAGE = {"exr", "hdr", "dpx", "tif", "tiff", "png", "jpg", "jpeg", "rat",
 # 序列 .bgeo.sc 的末段扩展名是 .sc，需整链匹配（见 _ext_chain）
 _EXT_GEO_CHAIN = {"bgeo.sc", "bgeo.gz", "bgeo.sc.gz"}
 
-# 扫描排除列表（2026-12-07 用户拍板，后续按需在此追加）：这些后缀的引用
-# 不进扫描列表，计入「排除后缀」跳过统计。只按文件名末段后缀匹配，
-# 大小写不敏感；帧模板/$F4/<UDIM>/反引号表达式都不影响末段识别。
-# 用户拍板不排的：.py/.pyc（scripts 分类还要用）、.xml/.yaml/.ini/.cfg/.env
-# （第三方求解器可能当配置资产引用）、$HH/$HFS 内置引用（继续列出）、
-# .bak/.json（可能被当资产引用，不能在扫描时排除）。
-EXCLUDED_SUFFIXES = (
-    # 可执行/二进制库（.exe 用户点名；农场用不上还可能带隐私）
-    ".exe", ".dll", ".pyd", ".so", ".lib", ".pdb",
-    # 嵌套工程引用：参数里引用另一个 hip 几乎都是误填，本工具不做嵌套
-    ".hip", ".hiplc", ".hipnc",
-    # 日志/临时（.bak 用户拍板不排，2026-12-07：备份后缀可能被当资产引用）
-    ".log", ".tmp", ".swp",
-    # 文档（引用文档对打包无意义）
-    ".pdf", ".docx", ".txt", ".md", ".xlsx", ".csv",
-    # 压缩包（引用压缩包作资产基本是误操作）
-    ".zip", ".7z", ".rar",
-    # 许可/密钥（隐私 + 无用）
-    ".lic", ".key", ".license",
+# 扫描白名单（2026-12-08 用户拍板：完全参考 OD RefManager 的判定逻辑，
+# 取代旧「启发式 + 排除后缀黑名单」）：OD 原表 geo/image/hda/extra 四组
+# 去重（.orbx/.rs 两组重复、.bgeo.sc 组内重复；cacheFormats 空组、
+# hipFormats 死常量不带入）。判定 = 值的小写形式 endswith 本表——
+# 与 OD 的 ``ref[1].lower().endswith(tuple(...))`` 逐字同逻辑。
+# 注意：不在表内的后缀（.usdc/.sim/.mp4/.json/.py/.xml…）一律不收，
+# 计入「未识别后缀」跳过统计——已知缺口随后续版本逐步补。
+WHITELIST_SUFFIXES = (
+    # OD geoFormats
+    ".obj", ".bgeo", ".geo", ".rib", ".dxf", ".ply", ".vdb", ".stl", ".lwo",
+    ".xyz", ".usd", ".usdz", ".usda", ".fbx", ".orbx", ".rs", ".mdd",
+    ".bgeo.sc", ".abc", ".gltf", ".glb",
+    # OD imageFormats
+    ".exr", ".hdr", ".png", ".jpg", ".jpeg", ".pic", ".psd", ".tx", ".tga",
+    ".tif", ".tiff", ".rat",
+    # OD hdaFormats
+    ".hda", ".hdanc", ".hdalc", ".otl",
+    # OD extraFormats
+    ".txt", ".cube", ".proxy", ".ies", ".mp3", ".wav", ".aiff", ".osl",
+    ".ai", ".vrmesh", ".vrscene", ".eps", ".pdf", ".rstexbin",
 )
-# 按完整文件名排除的杂项（后缀规则盖不住的）
-EXCLUDED_FILENAMES = frozenset({"thumbs.db", "desktop.ini", ".ds_store"})
-_EXCLUDED_SUFFIX_SET = frozenset(EXCLUDED_SUFFIXES)
 
 
-def is_excluded_file(raw):
-    """文件名是否命中扫描排除列表（纯函数，大小写不敏感）。
+def is_whitelisted(raw):
+    """值是否命中 OD 式扩展名白名单（纯函数，大小写不敏感）。
 
-    只看末段文件名：后缀在 EXCLUDED_SUFFIXES、完整名在
-    EXCLUDED_FILENAMES、或以 ``~`` 结尾（编辑器备份）都算命中。
-    帧模板（$F4）、<UDIM>、反引号表达式不影响末段后缀识别——
-    ``cam.$F4.jpg`` 取到 .jpg、``…`padzero(…)`.jpg`` 同样取到 .jpg。
+    与 OD 逐字同逻辑：整条路径的小写形式 ``endswith`` 白名单元组——
+    帧模板（$F4）、<UDIM>、反引号表达式不影响末段匹配
+    （``shot.$F4.exr`` / ``tex.<UDIM>.exr`` 都以白名单后缀结尾）。
     """
-    name = (raw or "").strip().replace("\\", "/").rpartition("/")[2]
-    if not name:
-        return False
-    low = name.lower()
-    if low.endswith("~") or low in EXCLUDED_FILENAMES:
-        return True
-    _stem, dot, ext = low.rpartition(".")
-    if not dot or not ext or len(ext) > 8 or not ext.isalnum():
-        return False
-    return "." + ext in _EXCLUDED_SUFFIX_SET
+    value = (raw or "").lower()
+    return bool(value) and value.endswith(WHITELIST_SUFFIXES)
 
 
 _DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
@@ -240,7 +229,7 @@ def is_absolute_like(path):
 
     Python 3.13 起的 os.path.isabs 在 Windows 对 "/foo" 返 False，而
     Houdini 的文件参数把 "/proj/..." 视为绝对路径（同 filecache_abs_path
-    的 _is_abs）；本模块调用方已先用 _looks_like_file_path 滤掉节点路径。
+    的 _is_abs）；本模块调用方已先用白名单滤掉无后缀的节点路径。
     """
     value = (path or "").strip()
     return bool(value) and (os.path.isabs(value)
