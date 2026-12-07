@@ -5329,6 +5329,13 @@ def main():
             assert hdr_browser.set_favorite(target, True) is True
             assert hdr_browser.set_favorite(target, True) is True  # 幂等
             win = hdr_browser._HdrLibraryWindow(tmp)
+            # HDR 通知收口：旧脉冲模块/控件彻底移除，底部状态行保留
+            import importlib.util
+            assert importlib.util.find_spec("houtools.ui.status_flash") is None
+            assert not hasattr(hdr_browser, "StatusFlash")
+            assert not hasattr(win, "_status_flash")
+            assert win.status_line.objectName() == "hdrStatusLine"
+            assert win.findChild(QtWidgets.QLabel, "statusLabel") is None
             # 构造不扫描（自动扫描挂在首次 show 的 showEvent 经
             # singleShot 排队，测试窗口不 show 不触发）；此处手动
             # reload（=点「刷新」）驱动
@@ -5336,6 +5343,15 @@ def main():
             assert win.list.count() == 0, win.list.count()
             win.reload()
             assert win.list.count() == 6, win.list.count()
+            # 动作结果只发 Toast，不写底部状态行（双通道残留回归）
+            _line_before = win.status_line.text()
+            with patch.object(hdr_browser, "status") as fake_status, \
+                 patch.object(hdr_browser, "get_target_nodes",
+                              return_value=[]):
+                assert win._do_assign(target) is False
+            fake_status.assert_called_once()
+            assert fake_status.call_args.kwargs["severity"] == "warning"
+            assert win.status_line.text() == _line_before
             # 侧栏：全部 / 收藏 / 未分类(根目录文件) / day / night
             keys = [win.sidebar.item(i).data(QtCore.Qt.UserRole)
                     for i in range(win.sidebar.count())]
@@ -5358,7 +5374,10 @@ def main():
             # 取消收藏后从收藏视图消失
             fav_item = win.list.item(0)
             assert fav_item is not None
-            win._set_favorite(fav_item, False)
+            with patch.object(hdr_browser, "status") as fake_status:
+                win._set_favorite(fav_item, False)
+            fake_status.assert_called_once()
+            assert fake_status.call_args.kwargs["severity"] == "success"
             assert win.list.count() == 0
             assert not hdr_browser.get_favorites()
             # 全部视图恢复
@@ -5393,7 +5412,7 @@ def main():
             assert empty.dir_label.text() == "", empty.dir_label.text()
             empty.reload()
             assert empty.list.count() == 0, empty.list.count()
-            assert "更换目录" in empty.status.text(), empty.status.text()
+            assert "更换目录" in empty.status_line.text(), empty.status_line.text()
             empty.deleteLater()
         fav_store.path.unlink(missing_ok=True)
     print("HdrLibrary window + favorites OK")
@@ -5443,14 +5462,14 @@ def main():
             # 会话内重开（库未变化）→ 复用内存：不重扫不重建
             win._need_reload = True
             win._auto_reload()
-            assert "库未变化" in win.status.text(), win.status.text()
+            assert "库未变化" in win.status_line.text(), win.status_line.text()
             win.deleteLater()
 
             # 重启后首开（新实例、内存为空）→ 从快照重建
             win2 = _hb._HdrLibraryWindow(tmp)
             win2.reload()
             assert win2.list.count() == 1, win2.list.count()
-            assert "快照" in win2.status.text(), win2.status.text()
+            assert "快照" in win2.status_line.text(), win2.status_line.text()
             assert win2._thread is not None  # 快照无缩略图记录 → 仍要生成
             _stop_gen(win2)
 
@@ -5465,7 +5484,7 @@ def main():
             win2._need_reload = True
             win2._auto_reload()
             assert win2.list.count() == 2, win2.list.count()
-            assert "正在后台生成" in win2.status.text(), win2.status.text()
+            assert "正在后台生成" in win2.status_line.text(), win2.status_line.text()
             _stop_gen(win2)
             win2.deleteLater()
 
@@ -5488,7 +5507,7 @@ def main():
             win4.reload()
             assert win4._thumb_states.get("day/b.exr") is None, \
                 win4._thumb_states  # 状态等值失效
-            assert "正在后台生成" in win4.status.text(), win4.status.text()
+            assert "正在后台生成" in win4.status_line.text(), win4.status_line.text()
             _stop_gen(win4)
             win4.deleteLater()
     print("HdrLibrary scan snapshot OK")
@@ -9505,24 +9524,12 @@ def main():
     assert _set_win.styleSheet()
 
     # U-2/U-3：主题切换盲区——侧栏图标缓存键含最终色值（切主题后按新色
-    # 重渲，旧色位图不误用）；PANEL_BG 固化类属性与 status_flash 固化色
-    # 常量已删（paint/调用时实时取 token，切主题即时跟随）
+    # 重渲，旧色位图不误用）；PANEL_BG 固化类属性已删（paint 时实时取 token）
     from houtools.ui import sidebar as _ui_sidebar
     _ui_sidebar.sidebar_icon_pixmap("grid", 14, 1.0)
     assert ("grid", 14, 1.0, _ap_theme.color("TEXT_2")) \
         in _ui_sidebar._SIDEBAR_ICON_CACHE
     assert not hasattr(_ui_sidebar.SidebarDelegate, "PANEL_BG")
-    from houtools.ui import status_flash as _ui_sf
-    assert not hasattr(_ui_sf, "SUCCESS_COLOR") \
-        and not hasattr(_ui_sf, "ERROR_COLOR")
-    _sf_label = QPushButton()
-    _flash = _ui_sf.StatusFlash(_sf_label)
-    _flash.success("ok")
-    # 脉冲样式由动画首个 tick 写入（异步）——这里断言修复本质：语义色
-    # 是调用时实时取的 token（U-3），而非 import 期固化常量
-    assert _flash._color is not None
-    assert _flash._color.name().lower() \
-        == _ap_theme.color("SUCCESS").lower()
 
     # S-5：主题命令的落盘结果随返回值透出——写盘失败不再虚报成功
     _tok, _saved1 = _ap_mod.apply_theme(_ap_theme.DEFAULT_THEME_ID)

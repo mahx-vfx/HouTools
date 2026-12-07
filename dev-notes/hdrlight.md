@@ -16,6 +16,12 @@
 - 支持 OBJ `envlight`（`env_map`，自动关 `skymap_enable` 程序化天空）、RenderMan dome 灯（`env_map`/`rman__EnvMap`）、LOP `domelight` 全家族（USD 输入 `inputs:texture:file`，参数名被 punycode 化成 `xn__inputstexturefile_*`，按"名字含 texturefile"特征匹配，`_control` 作者状态参数须为 `'set'` 才写入 stage；已实测 DomeLight_1 prim 的 `inputs:texture:file` 成功 authored）。
 - 灯光过滤器（`pxr*lightfilter` 等）在 is_light_node 排除，防 `map` 参数误匹配；非 dome 灯型报友好错误。
 
+## 通知与底部状态行
+
+- 底部状态行（objectName `hdrStatusLine`）只承载非通知的常驻信息：初始化引导、未配置库目录、扫描中/不完整、分类计数、缩略图就绪摘要；外观由 `ui/qss.py` 的同名选择器提供。
+- 赋值成功/失败、路径不存在、未选中灯光、重复赋值忽略、收藏/建分类、资源管理器失败等动作结果统一走 `from houtools.dev import status` → 左下角 Toast：成功=success、重复忽略=info、预期内前置不满足=warning、实际失败=error。状态行不写同类文案，避免双通道。
+- 1.2s `ASSIGN_DEDUP_WINDOW` 保留（防平台级重复投递造成重复写参与重复 Toast）；失败/未选中不占闸，修正后可立即重试。
+
 ## 网格（刚体，同 Recipe Library 逻辑）
 
 - 网格尺寸固定、不随面板宽伸缩（约定）：滑条值 = 图标宽（64~256，高为其半），格宽 = 图标宽+GRID_PADDING_X、行高 = 图标高+GRID_PADDING_Y，__init__ 显式应用一次；面板宽窄只改变每列数量（Qt 原生换行），**无任何视口宽依赖的重排**（原"列宽自适应铺满"方案会随面板宽拉伸缩略图——否决，缩略图是刚体）。

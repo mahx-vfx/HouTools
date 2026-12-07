@@ -69,7 +69,7 @@
 
 已知不追改（重开窗口/下次弹出自愈）：`BrandHeader` 字标富文本 HTML 色、存活 toast 的 `_accent`、automation/window.py 三个未函数化的部件级内联样式、MPlay 工具集（无 theme 依赖）。
 
-**2026-12-02 审查修复（固化常量收编 + 缓存键补色）**：`ui/sidebar` 的 `PANEL_BG` 类属性与选中淡底硬编码 `(255,92,56,31)`、`ui/status_flash` 的 `SUCCESS_COLOR/ERROR_COLOR` 模块常量全部删除，改为 **paint/调用时实时 `theme.color(...)`**（此前不在重绑清单、切主题后不跟随且 Reload 前不自愈——U-2/U-3）；侧栏淡底从 `ACCENT` 现算 `setAlpha(31)`（与 QSS 的 `ACCENT_SOFT` 同源 0.12×255≈31；`ACCENT_SOFT` token 是 rgba 字符串供 QSS，QPainter 侧不直接解析）。`sidebar_icon_pixmap` 的 `_SIDEBAR_ICON_CACHE` 键由 `(kind,size,dpr,tint)` 改为含**最终色值** `(kind,size,dpr,color)`——键里没色值的话主题切换后命中旧色位图；`recipelib/browser.py:982/1320` 等 `SidebarDelegate.PANEL_BG` 读者同改实时取 `FIELD`。
+**2026-12-02 审查修复（固化常量收编 + 缓存键补色）**：`ui/sidebar` 的 `PANEL_BG` 类属性与选中淡底硬编码 `(255,92,56,31)` 全部删除，改为 **paint 时实时 `theme.color(...)`**（此前不在重绑清单、切主题后不跟随且 Reload 前不自愈——U-2/U-3）；侧栏淡底从 `ACCENT` 现算 `setAlpha(31)`（与 QSS 的 `ACCENT_SOFT` 同源 0.12×255≈31；`ACCENT_SOFT` token 是 rgba 字符串供 QSS，QPainter 侧不直接解析）。`sidebar_icon_pixmap` 的 `_SIDEBAR_ICON_CACHE` 键由 `(kind,size,dpr,tint)` 改为含**最终色值** `(kind,size,dpr,color)`——键里没色值的话主题切换后命中旧色位图；`recipelib/browser.py:982/1320` 等 `SidebarDelegate.PANEL_BG` 读者同改实时取 `FIELD`。
 
 ## 窗口 QSS 重刷登记表（`appearance._QSS_SOURCES`）
 

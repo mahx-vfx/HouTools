@@ -1453,7 +1453,7 @@ body.ds{ font-size:15px; }
   <h3 id="hdr-library-h3-1">缩略图与贴图<a class="h3-anchor" href="#hdr-library-h3-1" aria-label="链接到此小节">#</a></h3>
   <ul>
     <li>缩略图由后台线程池调 Houdini 自带 <code>hoiiotool</code> 按需生成(无需安装),缓存在库目录 <code>.thumb_cache/</code>;扫描结果落配置目录的快照 <code>hdr_scan_index.json</code>,下次打开先比对目录修改时间——库没动就直接出网格不重扫,库有增删才重扫跟上(可暂停/停止);HDR 被原地同名覆盖更新时按文件状态等值检出、旧缩略图自动重生成,可疑情形用「刷新」按钮强制全量重扫兜底。</li>
-    <li>选中一个或多个灯光后<strong>双击缩略图</strong>,HDR 路径批量写入灯光环境贴图参数——支持 OBJ <code>envlight</code>(Karma,自动关 skymap 程序化天空)、RenderMan dome 灯、LOP <code>domelight</code> 全家族(Solaris);其余灯型给出友好提示;赋值成功/失败有状态栏闪烁反馈,同一贴图 1.2 秒内的重复赋值自动去重(防双击连发重复写参)。</li>
+    <li>选中一个或多个灯光后<strong>双击缩略图</strong>,HDR 路径批量写入灯光环境贴图参数——支持 OBJ <code>envlight</code>(Karma,自动关 skymap 程序化天空)、RenderMan dome 灯、LOP <code>domelight</code> 全家族(Solaris);其余灯型给出友好提示;赋值成功/失败统一走左下角通知,同一贴图 1.2 秒内的重复赋值自动去重(防双击连发重复写参)。</li>
     <li>右键缩略图:收藏 / 复制路径 / 打开所在文件夹;收藏项右上角带角标并计入侧栏计数。</li>
   </ul>
   <div class="note">缩略图尺寸固定(大小滑条决定),网格不随面板宽拉伸,面板宽窄只改变每列数量——与 Recipe Library 同一套排版逻辑。</div></div>

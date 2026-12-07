@@ -62,12 +62,12 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from houtools.core.log import get_logger
 from houtools.core.settings import JsonStore
+from houtools.dev import status
 from houtools.ui import dialogs, qss, theme
 from houtools.ui import fonts as tool_fonts
 from houtools.ui import sidebar as ui_sidebar
 from houtools.ui.badge import FavoriteBadge
 from houtools.ui.components import EmptyState, apply_window_surface
-from houtools.ui.status_flash import StatusFlash
 from houtools.ui.taskbar import apply_appwindow_flags
 
 log = get_logger("hdrlight.browser")
@@ -1020,10 +1020,11 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setSizes([190, 890])
 
-        # ---- 底部状态 ----
-        self.status = QtWidgets.QLabel("选中场景里的灯光节点后，双击缩略图即可链接贴图")
-        self.status.setObjectName("statusLabel")
-        self._status_flash = StatusFlash(self.status)
+        # ---- 底部状态行（保留边框，仅承载非通知的常驻信息）----
+        # 动作结果与错误统一走 dev.status → 左下角 Toast，不在这里闪烁
+        self.status_line = QtWidgets.QLabel(
+            "选中场景里的灯光节点后，双击缩略图即可链接贴图")
+        self.status_line.setObjectName("hdrStatusLine")
 
         # ---- 缩略图生成进度（仅生成中显示）----
         self.progress_label = QtWidgets.QLabel()
@@ -1052,7 +1053,7 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         lay.addLayout(top)
         lay.addWidget(self.splitter, 1)
         lay.addWidget(self.progress_widget)
-        lay.addWidget(self.status)
+        lay.addWidget(self.status_line)
 
         self.dir_btn.clicked.connect(self._choose_dir)
         # 手动「刷新」= 强制全量重扫（自动扫描走快照跳扫；clicked 自带
@@ -1090,7 +1091,7 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         self._update_dir_label()
         # 首次显示即自动扫描（showEvent 经 singleShot 排队，会覆盖本行
         # 占位文案）；无头/未显示环境保留提示
-        self.status.setText("点击「刷新」扫描 HDR 库")
+        self.status_line.setText("点击「刷新」扫描 HDR 库")
 
         if self._embedded:
             # 嵌入页面收不到 closeEvent（pane 关闭无否决通道）：销毁时
@@ -1136,7 +1137,7 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
             self._thumbs = {}
             self._rebuild_sidebar()
             self._apply_filter()
-            self.status.setText("未设置库目录，请先点「更换目录」选择 HDR 库")
+            self.status_line.setText("未设置库目录，请先点「更换目录」选择 HDR 库")
             return
         records, dir_mtimes, thumb_names, scan_complete = _scan_library(
             self.lib_dir)
@@ -1149,11 +1150,11 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
             # 数据则如实提示。压回 _need_reload 让下次显示自动重试。
             self._need_reload = True
             if self._hdrs:
-                self.status.setText(
+                self.status_line.setText(
                     "库扫描不完整（目录暂时无法访问？），已保留现有列表；"
                     "请稍后点「刷新」重试")
             else:
-                self.status.setText(
+                self.status_line.setText(
                     "库扫描失败（目录暂时无法访问？），未获取到 HDR；"
                     "请检查库目录后点「刷新」重试")
             return
@@ -1169,7 +1170,7 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
             # 会话内重开（单例窗口隐藏过再显示）：目录与文件状态都未变，
             # 内存数据即最新（缩略图生成线程的更新一直在写内存并回写
             # 快照），跳过全部重建——窗口条目本来就还在，字面秒开
-            self.status.setText(
+            self.status_line.setText(
                 "{}：{}/{} 个 HDR，库未变化。选中场景灯光后双击缩略图链接贴图"
                 .format(self._category_label(self._category_key),
                         self.list.count(), len(self._hdrs)))
@@ -1351,7 +1352,7 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         finally:
             self.list.setUpdatesEnabled(True)
         self._update_empty_state()
-        self.status.setText("{}：{}/{} 个 HDR{}。选中场景灯光后双击缩略图链接贴图".format(
+        self.status_line.setText("{}：{}/{} 个 HDR{}。选中场景灯光后双击缩略图链接贴图".format(
             self._category_label(key), len(entries), len(self._hdrs), note))
 
     # ---------------- 收藏 ----------------
@@ -1373,8 +1374,9 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         self._favs = get_favorites()
         self._rebuild_sidebar()
         self._apply_filter()
-        self.status.setText("{}：{}".format(
-            os.path.basename(path), "已收藏" if fav else "已取消收藏"))
+        status("{}：{}".format(
+            os.path.basename(path), "已收藏" if fav else "已取消收藏"),
+               severity="success")
 
     # ---------------- 缩略图尺寸滑条（网格固定，不随面板宽伸缩） ----------------
 
@@ -1389,7 +1391,7 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         # 标志，避免最小化/置顶切换等无谓刷新——同 Recipe Library 生命周期
         if self._need_reload:
             self._need_reload = False
-            self.status.setText("正在扫描 HDR 库…")
+            self.status_line.setText("正在扫描 HDR 库…")
             # singleShot 让窗口先画出来再进主线程扫描（大库/共享盘的全量
             # os.walk 可达数秒，卡在 showEvent 里窗口迟迟不出现）；排队
             # 期间窗口可能已被 Reload 销毁，由 _auto_reload 兜底
@@ -1503,9 +1505,9 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         self.list.setCurrentRow(-1)
 
     # 同一贴图重复赋值去重窗口（秒）：双击序列偶尔会漏进第二发（平台级
-    # DblClick、事件循环重入、连点节奏尾巴等），表现为状态栏连闪两次 +
-    # 赋值执行两遍；窗口必须盖过闪烁时长（900ms），与 Recipe Library 的
-    # _apply_gated 同款契约：失败不占闸，修正后可立即重试
+    # DblClick、事件循环重入、连点节奏尾巴等），表现为重复 Toast + 赋值
+    # 执行两遍；窗口与 Recipe Library 的 _apply_gated 同款契约：失败不占
+    # 闸，修正后可立即重试
     ASSIGN_DEDUP_WINDOW = 1.2
 
     def _on_double_click(self, item):
@@ -1515,7 +1517,7 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         last = getattr(self, "_last_assign", None)
         if last is not None and last[0] == hdr_path \
                 and now - last[1] < self.ASSIGN_DEDUP_WINDOW:
-            self.status.setText("（同一贴图的重复赋值已忽略，稍候再试）")
+            status("（同一贴图的重复赋值已忽略，稍候再试）", severity="info")
             return
         if self._do_assign(hdr_path):
             self._last_assign = (hdr_path, now)
@@ -1526,8 +1528,8 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         if not os.path.exists(hdr_path):
             # 网格数据可能过期（文件被外部删除/盘断开）：坏路径写进
             # env_map 会渲染出黑天还报"成功"
-            self._status_flash.error(
-                "贴图文件不存在（可能已被移动或删除），请刷新库")
+            status("贴图文件不存在（可能已被移动或删除），请刷新库",
+                   severity="error")
             return False
         try:
             targets = get_target_nodes()
@@ -1535,17 +1537,18 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
             log.debug("target lookup failed: %s", exc)
             targets = []
         if not targets:
-            self.status.setText("请先在场景中选中灯光节点（可多选），再双击缩略图")
+            status("请先在场景中选中灯光节点（可多选），再双击缩略图",
+                   severity="warning")
             return False
         if len(targets) == 1:
             try:
                 node_path, parm = assign_hdr(hdr_path, targets[0])
-                self._status_flash.success(
-                    "已把贴图赋给 {} 的 {} 参数".format(node_path, parm))
+                status("已把贴图赋给 {} 的 {} 参数".format(node_path, parm),
+                       severity="success")
             except Exception as exc:
                 log.warning("assign failed: %s", exc, exc_info=True)
-                self._status_flash.error(
-                    "赋值失败: {}: {}".format(type(exc).__name__, exc))
+                status("赋值失败: {}: {}".format(type(exc).__name__, exc),
+                       severity="error")
                 return False
             return True
         ok, failed = assign_hdr_to_nodes(hdr_path, targets)
@@ -1553,9 +1556,9 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         if failed:
             msg += "；失败 {} 个（{}）".format(len(failed), failed[0][1])
         if ok:
-            self._status_flash.success(msg)
+            status(msg, severity="success")
             return True
-        self._status_flash.error(msg)
+        status(msg, severity="error")
         return False
 
     def _on_context_menu(self, pos):
@@ -1587,7 +1590,8 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
                                   "/select," + os.path.normpath(path)])
             except OSError as exc:
                 log.warning("explorer 启动失败: %s", exc)
-                self.status.setText("无法启动文件资源管理器: {}".format(exc))
+                status("无法启动文件资源管理器: {}".format(exc),
+                       severity="error")
 
     def _on_sidebar_menu(self, pos):
         item = self.sidebar.itemAt(pos)
@@ -1609,7 +1613,8 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
                                                item.data(QtCore.Qt.UserRole))])
             except OSError as exc:
                 log.warning("explorer 启动失败: %s", exc)
-                self.status.setText("无法启动文件资源管理器: {}".format(exc))
+                status("无法启动文件资源管理器: {}".format(exc),
+                       severity="error")
 
     # Windows 保留名（大小写不敏感）：作分类文件夹名会创建失败或不可用
     _WINDOWS_RESERVED = frozenset(
@@ -1648,12 +1653,12 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
             os.makedirs(os.path.join(self.lib_dir, name), exist_ok=True)
         except OSError as exc:
             log.warning("create category failed: %s", exc)
-            self._status_flash.error("新建分类失败: {}".format(exc))
+            status("新建分类失败: {}".format(exc), severity="error")
             return
         self._category_key = name  # 重建后停在新分类上
         self.reload()
-        self._status_flash.success(
-            "已创建分类文件夹 {}，把下载的 HDR 放进去后点刷新".format(name))
+        status("已创建分类文件夹 {}，把下载的 HDR 放进去后点刷新".format(name),
+               severity="success")
 
     def _choose_dir(self):
         start = self.lib_dir or _suggested_lib_dir()
@@ -1799,7 +1804,7 @@ class _HdrLibraryWindow(QtWidgets.QWidget):
         if self._scan_dirs is not None:
             _save_scan_index(self.lib_dir, self._scan_dirs,
                              self._file_states, self._thumb_states)
-        self.status.setText("共 {} 个 HDR，缩略图就绪（本次新生成 {} 张）。"
+        self.status_line.setText("共 {} 个 HDR，缩略图就绪（本次新生成 {} 张）。"
                             "选中灯光后双击缩略图链接贴图".format(
                                 len(self._hdrs), ok_count))
 
