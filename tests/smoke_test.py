@@ -10939,14 +10939,19 @@ def main():
     assert "已重置" in _pkg_win._log_view.toPlainText()
     print("package reset button OK")
 
-    # ⑥ 打包+zip：成功后自动压缩，失败/无会话则跳过，标志一律清掉
+    # ⑥ 打包+zip：成功后自动压缩，失败/无会话则跳过，标志一律清掉；
+    #    普通「打包」成功后自动打开包目录（zip 模式留到压缩完成再打开）
     _auto_calls = []
+    _opened_dirs = []
     _pkg_win._on_zip = lambda: _auto_calls.append(1)
+    _pkg_win._open_package_folder = lambda d: _opened_dirs.append(d)
     try:
-        _pkg_win._pack_session = {"base": "D:/proj/shot"}
+        _pkg_win._pack_session = {"base": "D:/proj/shot",
+                                  "package_dir": "D:/proj/shot/shot-pack"}
         _pkg_win._zip_after_apply = True
         _pkg_win._maybe_auto_zip(True)
         assert _auto_calls == [1] and _pkg_win._zip_after_apply is False
+        assert _opened_dirs == [], "zip 模式的包目录应由压缩完成回调打开"
         _pkg_win._zip_after_apply = True
         _pkg_win._maybe_auto_zip(False)
         assert _auto_calls == [1] and _pkg_win._zip_after_apply is False
@@ -10954,15 +10959,74 @@ def main():
         _pkg_win._pack_session = None
         _pkg_win._maybe_auto_zip(True)
         assert _auto_calls == [1] and _pkg_win._zip_after_apply is False
-        # 普通「打包」不置标志时不会被连带压缩
+        # 普通「打包」不置标志时不会被连带压缩，但成功要打开包目录
         _pkg_win._zip_after_apply = False
+        _pkg_win._pack_session = {"base": "D:/proj/shot",
+                                  "package_dir": "D:/proj/shot/shot-pack"}
         _pkg_win._maybe_auto_zip(True)
         assert _auto_calls == [1]
+        assert _opened_dirs == ["D:/proj/shot/shot-pack"]
+        # 普通「打包」失败：不打开
+        _pkg_win._maybe_auto_zip(False)
+        assert _opened_dirs == ["D:/proj/shot/shot-pack"]
     finally:
-        del _pkg_win.__dict__["_on_zip"]     # 恢复类方法
+        del _pkg_win.__dict__["_on_zip"]              # 恢复类方法
+        del _pkg_win.__dict__["_open_package_folder"]
         _pkg_win._pack_session = None
         _pkg_win._zip_after_apply = False
-    print("package auto zip OK")
+    print("package auto zip + open folder OK")
+
+    # ⑥b 打开包目录：复用 ui/reveal，异常只记面板不打断
+    import tempfile as _otf
+    with _otf.TemporaryDirectory() as _pkgdir:
+        _revealed = []
+        _reveal_saved = pkg_window.reveal.reveal
+        pkg_window.reveal.reveal = lambda p: _revealed.append(p)
+        try:
+            _pkg_win._open_package_folder(_pkgdir)
+            assert _revealed == [_pkgdir]
+            # 路径不存在：静默跳过，不调 reveal
+            _pkg_win._open_package_folder(os.path.join(_pkgdir, "nope"))
+            assert _revealed == [_pkgdir]
+
+            def _boom(path):
+                raise OSError("no explorer")
+
+            pkg_window.reveal.reveal = _boom
+            _pkg_win._open_package_folder(_pkgdir)   # 不抛
+            assert "资源管理器打开失败" in _pkg_win._log_view.toPlainText()
+        finally:
+            pkg_window.reveal.reveal = _reveal_saved
+    print("package open package folder OK")
+
+    # ⑥c 压缩完成回调：成功打开包目录，失败/取消不打开
+    _zip_opens = []
+    _zip_ok_saved = pkg_window.notify.success
+    _zip_err_saved = pkg_window.notify.error
+    pkg_window.notify.success = lambda *a, **k: None
+    pkg_window.notify.error = lambda *a, **k: None
+
+    class _FakeZipWorker:
+        zip_path = "D:/proj/shot/shot-pack.zip"
+        cancelled = False
+
+    _pkg_win._open_package_folder = lambda d: _zip_opens.append(d)
+    try:
+        _pkg_win._pack_session = {"package_dir": "D:/proj/shot/shot-pack"}
+        _pkg_win._zip_worker = _FakeZipWorker()
+        _pkg_win._on_zip_done(2, 0, "")
+        assert _zip_opens == ["D:/proj/shot/shot-pack"]
+        # zip 失败不打开
+        _pkg_win._zip_worker = _FakeZipWorker()
+        _pkg_win._on_zip_done(0, 0, "disk full")
+        assert _zip_opens == ["D:/proj/shot/shot-pack"]
+    finally:
+        del _pkg_win.__dict__["_open_package_folder"]
+        pkg_window.notify.success = _zip_ok_saved
+        pkg_window.notify.error = _zip_err_saved
+        _pkg_win._zip_worker = None
+        _pkg_win._pack_session = None
+    print("package zip done open folder OK")
 
     # ⑦ 暂停 / 打断闸门：暂停阻塞、继续放行、取消必须唤醒暂停中的等待
     import threading as _threading
@@ -11791,6 +11855,21 @@ def main():
     assert _tok == "" and _t_one.endswith("shot.0018.bgeo.sc"), (_t_one, _tok)
     _t_mix, _tok = _ft(["D:/h/shot.0018.bgeo.sc", "D:/h/shot.18.bgeo.sc"])
     assert _tok == "" and _t_mix.endswith("shot.0018.bgeo.sc"), (_t_mix, _tok)
+    # 负帧号：负号计入位宽（Houdini $F4：-3 → "-003"，hython 实证）。
+    # 旧实现把负号划进 stem，-003/-002/-001 反推成 $F3，正负混排因 stem
+    # 不同而直接冻结首帧（2026-12-07 用户实测 bug）。
+    _t_neg, _tok = _ft(["D:/h/shot.-003.bgeo.sc", "D:/h/shot.-002.bgeo.sc",
+                        "D:/h/shot.-001.bgeo.sc"])
+    assert _tok == "$F4" and _t_neg.endswith("shot.$F4.bgeo.sc"), \
+        (_t_neg, _tok)
+    _t_neg_mix, _tok = _ft(["D:/h/shot.-001.bgeo.sc",
+                            "D:/h/shot.0000.bgeo.sc",
+                            "D:/h/shot.0001.bgeo.sc"])
+    assert _tok == "$F4" and _t_neg_mix.endswith("shot.$F4.bgeo.sc"), \
+        (_t_neg_mix, _tok)
+    _t_neg_loose, _tok = _ft(["D:/h/shot.-3.bgeo.sc", "D:/h/shot.-2.bgeo.sc"])
+    assert _tok == "$F" and _t_neg_loose.endswith("shot.$F.bgeo.sc"), \
+        (_t_neg_loose, _tok)
 
     # resolve：expr_locked 候选按具体帧文件名严格 glob 整段帧，并反推
     # 帧模板写回 abs_path/token（改写目标保留逐帧语义，不冻结帧号）
@@ -11811,6 +11890,24 @@ def main():
     assert _el_refs[0].token == "$F4", _el_refs[0].token
     assert _el_refs[0].abs_path.endswith("shot.$F4.bgeo.sc"), \
         _el_refs[0].abs_path
+
+    # resolve 端到端：负帧序列同样 glob 整段帧并反推 $F4（不是 $F3）
+    with tempfile.TemporaryDirectory(prefix="houtools_pkg_negframe.") as _nf:
+        for _n in (-3, -2, -1, 0):
+            with open(os.path.join(_nf, "shot.{:04d}.bgeo.sc".format(_n)),
+                      "w") as _fh:
+                _fh.write("#")
+        _nf_cand = pkg_collect.Candidate(
+            kind="output", node_path="/obj/geo1/filecache1",
+            parm_name="sopoutput", raw="chs('file')",
+            expanded=os.path.join(_nf, "shot.-003.bgeo.sc"),
+            abs_path=os.path.join(_nf, "shot.-003.bgeo.sc"),
+            expr_locked=True)
+        _nf_refs, _ = pkg_collect.resolve([_nf_cand], _nf)
+    assert len(_nf_refs) == 1 and len(_nf_refs[0].files) == 4, _nf_refs
+    assert _nf_refs[0].token == "$F4", _nf_refs[0].token
+    assert _nf_refs[0].abs_path.endswith("shot.$F4.bgeo.sc"), \
+        _nf_refs[0].abs_path
     print("package filecache override split OK")
 
     # 分类布局：目标进官方目录、无 assets 层、复制与改写目标一致

@@ -100,7 +100,12 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   （`_reclaim_sopoutput`）：`revertToDefaults()` 恢复官方默认表达式 →
   `filemethod` 置 1（直接模式）→ 整条包内路径写进 `file`（帧模板由整段
   缓存经 `_frame_template_from_files` 反推：等宽带前导零 → `$F<宽>`、
-  无前导零含宽窄不一 → `$F`、结构不自洽 → 冻结首帧）。revert 后
+  无前导零含宽窄不一 → `$F`、结构不自洽 → 冻结首帧）。**负帧号**
+  （2026-12-07 用户实测 bug）：数字段必须含可选负号——Houdini `$F4`
+  写负帧是 `-001`，负号计入位宽（hython 实证）；`_FRAME_NAME_RE` /
+  `_digit_files` / `_frame_template_from_files` 三处正则同步用 `-?\d+`，
+  负号归进数字段而不是 stem。此前 `shot.-003/-002/-001` 被反推成 `$F3`
+  （宽度少算负号），正负混排还因 stem 不同而直接冻结首帧。revert 后
   `isAtDefault()` 仍为假 = 没恢复成功，按改写失败如实上报，不虚报成功。
   执行日志逐条注明收回动作。
 - **扫描排除列表**（2026-12-07 用户拍板）：`.exe/.json` 等后缀不进扫描
@@ -449,6 +454,15 @@ argv 解析，Python 给整段加引号后它看到的是 `"/select,C:\x y\a.jpg
 `clicked` 的 checked 误传）。确认后 `_zip_after_apply=True`；`_on_copy_done()`
 在 `package_log.txt` 落盘之后调 `_maybe_auto_zip(ok)`，只在整条链路成功且
 `_pack_session` 有效时自动 `_on_zip()`，失败 / 取消 / 普通打包都清标志。
+
+**打包完成后自动打开包目录（2026-12-07 用户反馈）**：两条成功路径都在资源
+管理器打开 `<包根>/<包名>/`——普通「打包」由 `_maybe_auto_zip(ok)` 在未置
+zip 标志时直接打开；「打包+zip」等 `_on_zip_done()` 压缩成功后再打开（失败
+/ 取消不打扰）。两条路径统一收口到 `_open_package_folder()`：复用
+`ui/reveal.reveal()`（目录走 `os.startfile`），路径不存在静默跳过，`OSError`
+只记结果面板，不改打包成功/失败判定——与「输出文件链接报告」的定位约定
+一致。注意 zip 文件本身在包目录的**上一层** `<包根>/<包名>.zip`，结果面板
+有完整路径；自动打开的是包目录（工程文件 + 分类素材），不是 zip 所在目录。
 
 `<包根>/<包名>.zip`，内容 = 包目录整体（按类型分类的 `geo/ tex/ render/ …`
 + 另存的 `<原文件名>`，2026-12-07 起保留原工程文件名）。若当前 hip 不在包目录内（用户打包后又手动

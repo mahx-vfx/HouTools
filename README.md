@@ -67,7 +67,7 @@ Houdini 生效。当前生效位置可随时在 `HouTools → HouTools Settings.
 | Paste Center | 节点右键 | 在目标下方创建 transform，对齐源节点中心。 |
 | Video to Sequence | 主菜单 | 视频/静帧序列转 JPG 序列，可写相机背景。 |
 | Sequence to MP4 (MPlay) | MPlay 菜单 | MPlay 当前序列（含拍屏/渲染的内存序列）转 H.264 MP4；帧范围/分辨率/输出目录可调，版本化输出；读不到工程路径时面板警示。 |
-| Package Project | 主菜单 / 网络编辑器菜单 | 打包工程依赖、改相对路径、另存并压缩 zip；可输出文件链接报告（缺失 / 正常两段）。 |
+| Package Project | 主菜单 / 网络编辑器菜单 | 打包工程依赖、改相对路径、另存并压缩 zip，完成后自动打开包目录；可输出文件链接报告（缺失 / 正常两段）。 |
 | HDR Library | 主菜单 | HDR 环境贴图浏览与双击赋灯。 |
 | Recipe Library | 主菜单 | recipes / HDA / 代码块 / 文档资产库，拖拽或双击应用。 |
 | HouTools Settings | 主菜单 | 配置目录、快捷键、Automation 版本与外观主题。 |

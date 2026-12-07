@@ -1776,13 +1776,33 @@ class PackageProjectWindow(QWidget):
         # package_log.txt 已落盘，此时压缩才能把它一并归档
         self._maybe_auto_zip(ok)
 
-    def _maybe_auto_zip(self, ok):
-        """「打包+zip」：打包成功后自动压缩（在日志落盘之后调用）。
+    def _open_package_folder(self, package_dir):
+        """打包成功后在资源管理器打开包目录（失败只记面板，不打断）。
 
-        只在用户点了「打包+zip」且整条链路成功时触发；失败/取消都清标志，
-        避免下一次普通「打包」被连带压缩。
+        复用 ui/reveal：目录走 os.startfile；路径不存在/系统拒绝只记面板，
+        不改变打包成功/失败判定（同「输出文件链接报告」的定位约定）。
+        """
+        if not package_dir or not os.path.isdir(package_dir):
+            return
+        try:
+            reveal.reveal(package_dir)
+            self._log("[信息] 已打开包目录：{}".format(package_dir))
+        except OSError as exc:
+            self._log("[警告] 包目录已生成，但资源管理器打开失败：{}".format(
+                exc))
+
+    def _maybe_auto_zip(self, ok):
+        """打包成功后的收尾（在日志落盘之后调用）。
+
+        普通「打包」：成功后直接打开包目录；「打包+zip」：走自动压缩，
+        包目录留到压缩完成回调里再打开。只在用户点了「打包+zip」且整条
+        链路成功时压缩；失败/取消都清标志，避免下一次普通「打包」被
+        连带压缩。
         """
         if not self._zip_after_apply:
+            if ok:
+                self._open_package_folder(
+                    (self._pack_session or {}).get("package_dir", ""))
             return
         self._zip_after_apply = False
         if not ok or self._pack_session is None:
@@ -2060,6 +2080,10 @@ class PackageProjectWindow(QWidget):
             self._log("[失败] 生成 zip：{}".format(error))
             notify.error("打包失败：{}".format(error))
             return
+        # 「打包+zip」成功后同样打开包目录（普通「打包」由 _maybe_auto_zip
+        # 打开）；两条路径都只在整条链路成功时触发，失败/取消不打扰用户。
+        self._open_package_folder(
+            (self._pack_session or {}).get("package_dir", ""))
         try:
             size = paths.human_size(os.path.getsize(zip_path))
         except OSError:

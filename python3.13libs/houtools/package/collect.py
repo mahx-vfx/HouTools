@@ -48,8 +48,10 @@ log = get_logger("package.collect")
 
 # 具体帧文件名：<主体><数字><.扩展名链>，扩展名链至少以字母开头，
 # 这样 sim_xxx_v1.0001.bgeo.sc 里只会匹配 0001 + .bgeo.sc（不会把 v1 当帧号）
+# 数字段带可选负号：Houdini $F4 写负帧是 -001（负号计入 4 位宽，hython 实证）。
+# 负号若留在 stem 里，帧模板反推会把 $F4 算成 $F3（2026-12-07 用户实测）。
 _FRAME_NAME_RE = re.compile(
-    r"^(?P<stem>.*?)(?P<digits>\d+)(?P<ext>\.[A-Za-z][A-Za-z0-9.]*)$")
+    r"^(?P<stem>.*?)(?P<digits>-?\d+)(?P<ext>\.[A-Za-z][A-Za-z0-9.]*)$")
 
 # 明显不是文件路径的参数名，省掉无谓的 expandString
 _SKIP_PARM_NAMES = {"label", "name", "comment", "group", "tags",
@@ -239,7 +241,8 @@ def _digit_files(prefix, suffix):
     （报告 P3-01）。匹配在归一化分隔符后进行（见 _norm_slash）。
     """
     pattern = prefix + "*" + suffix
-    rx = re.compile("^" + re.escape(_norm_slash(prefix)) + r"[0-9]+" +
+    # 负帧号 -003 的数字段含负号（Houdini $F<宽> 把负号计入位宽）
+    rx = re.compile("^" + re.escape(_norm_slash(prefix)) + r"-?[0-9]+" +
                     re.escape(_norm_slash(suffix)) + "$", re.IGNORECASE)
     return sorted(f for f in glob.glob(pattern)
                   if os.path.isfile(f) and rx.match(_norm_slash(f)))
@@ -402,6 +405,11 @@ def _frame_template_from_files(files):
       序列也算）→ ``$F``（对已存在的每一帧都精确命中，``str(帧号)`` 原样）；
     - 单文件 / 数字段结构对不上 / 补齐宽窄混存 → (首文件, "")（保守：不猜
       模板，冻结扫描帧号）。
+
+    **负帧号**：数字段含可选负号，``-001`` 是 4 位宽（Houdini ``$F4`` 的
+    语义：负号计入位宽，hython 实证）。负号必须归进数字段而不是 stem，
+    否则 ``-003/-002/-001`` 会被反推成 ``$F3``，正负混排序列更会因 stem
+    不同而直接冻结首帧（2026-12-07 用户实测 bug）。
     """
     if not files:
         return "", ""
@@ -414,7 +422,7 @@ def _frame_template_from_files(files):
         return first, ""
     stem, ext = match.group("stem"), match.group("ext")
     digits = []
-    rx = re.compile("^" + re.escape(_norm_slash(stem)) + r"([0-9]+)" +
+    rx = re.compile("^" + re.escape(_norm_slash(stem)) + r"(-?[0-9]+)" +
                     re.escape(_norm_slash(ext)) + "$", re.IGNORECASE)
     for other in files:
         m = rx.match(os.path.basename(_norm_slash(other)))
