@@ -10330,6 +10330,41 @@ def main():
     assert not _iw("")
     print("package whitelist suffixes OK")
 
+    # 结果分组（2026-12-08 用户定稿）：行语义优先于扩展名，组顺序 =
+    # DISPLAY_GROUPS（表格分隔行 + About 手册同名表）
+    def _Ref(**kw):
+        defaults = dict(kind="input", node_path="/obj/n", parm_name="file",
+                        raw="", abs_path="", files=[])
+        defaults.update(kw)
+        return _pc.Ref(**defaults)
+
+    from houtools.package import collect as _pc
+    _gr = _pc.group_key_for
+    assert _gr(_Ref(kind="output", rewrite_dir=True)) == "cache"
+    assert _gr(_Ref(kind="output", expr_locked=True)) == "cache"
+    assert _gr(_Ref(kind="output", raw="D:/x/geo/out.$F4.bgeo.sc")) == "cache"
+    assert _gr(_Ref(kind="output", raw="C:/r/render.$F4.exr")) == "render"
+    assert _gr(_Ref(kind="input", parm_name="", raw="D:/otls/custom.hda")) \
+        == "hda", "HDA 定义文件行归数字资产组"
+    assert _gr(_Ref(kind="input", raw="$HH/geo/defgeo.bgeo",
+                    builtin=True)) == "builtin"
+    assert _gr(_Ref(kind="input", raw="D:/p/tex/a.jpg")) == "tex"
+    assert _gr(_Ref(kind="input", raw="D:/p/geo/a.bgeo.sc")) == "geo"
+    assert _gr(_Ref(kind="input", raw="D:/p/cache.abc")) == "abc"
+    assert _gr(_Ref(kind="input", raw="D:/p/sim/pyro.sim")) == "sim"
+    assert _gr(_Ref(kind="input", raw="D:/p/flip/flip.mp4")) == "flip"
+    assert _gr(_Ref(kind="input", raw="D:/p/scripts/tool.json")) == "scripts"
+    assert _gr(_Ref(kind="input", raw="D:/p/notes.txt")) == "other"
+    assert [k for k, _l in _pc.DISPLAY_GROUPS] == [
+        "cache", "render", "geo", "abc", "sim", "tex", "flip", "hda",
+        "scripts", "builtin", "other"]
+    # 默认勾选：全部勾选，唯独「内置资源」组不勾
+    assert _pc.default_checked_indices([
+        _Ref(kind="input", raw="D:/p/tex/a.jpg"),
+        _Ref(kind="input", raw="$HH/geo/defgeo.bgeo", builtin=True),
+    ]) == {0}
+    print("package result grouping OK")
+
     # 包名净化：非法字符换 _、防 ".." 穿越与 Windows 尾点陷阱、空回落默认
     assert pkg_paths.sanitize_pkg_name("my pack") == "my pack"
     assert pkg_paths.sanitize_pkg_name("a/b\\c") == "a_b_c"
@@ -10476,6 +10511,11 @@ def main():
         "含空输出路径勾选已按用户要求移除"
     # 类型列并入状态列：缺失行带 缓存/引用 前缀，普通行 = 位置 + 数量
     # （in_hip 是 resolve 阶段算好的字段，fixture 直接声明）
+    # 2026-12-08 分组展示：表格行含分隔行，数据行号经 _row_map 换算
+    def _view_row(win, data_index):
+        """数据行号 → 表格行号（分组分隔行占行，映射经 _row_map）。"""
+        return win._row_map.index(("ref", data_index))
+
     _pkg_win._refs = [pkg_collect.Ref(
         kind="input", node_path="/obj/a", parm_name="file",
         raw="a.jpg", abs_path="D:/p/a.jpg", files=["D:/p/a.jpg"],
@@ -10485,10 +10525,14 @@ def main():
     _pkg_win._targets = ["$HIP/tex/a.jpg", "$HIP/render/b.$F4.exr"]
     _pkg_win._fill_table()
     app.processEvents()
-    assert _pkg_win._table.item(0, 5).text() == "$HIP 内 · 1 个文件", \
-        _pkg_win._table.item(0, 5).text()
-    assert _pkg_win._table.item(1, 5).text() == "缓存缺失", \
-        _pkg_win._table.item(1, 5).text()
+    # 分组顺序按 DISPLAY_GROUPS：渲染输出(数据1) → 贴图(数据0)
+    assert _pkg_win._table.item(0, 0).text() == "渲染输出 · 1 条 · 0 B"
+    assert _pkg_win._table.item(2, 0).text() == "贴图 · 1 条 · 0 B"
+    assert _pkg_win._table.rowCount() == 4, _pkg_win._row_map
+    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 5).text() == \
+        "$HIP 内 · 1 个文件"
+    assert _pkg_win._table.item(_view_row(_pkg_win, 1), 5).text() == \
+        "缓存缺失"
 
     # 缓存目录行（rewrite_dir）同样按 in_hip 标「$HIP 内」+ 成功色
     # （2026-11-20 用户反馈：basedir=$HIP/geo 的第 2/3/4 行恒亮；
@@ -10508,11 +10552,13 @@ def main():
     _pkg_win._targets = ["$HIP/geo/a.$F4.bgeo.sc", "$HIP/geo/b.$F4.bgeo.sc"]
     _pkg_win._fill_table()
     app.processEvents()
-    _cache0 = _pkg_win._table.item(0, 5)
+    # 同属「缓存」组的两行：分隔行(0) + 数据行(1)(2)
+    assert _pkg_win._table.item(0, 0).text().startswith("缓存 · 2 条")
+    _cache0 = _pkg_win._table.item(_view_row(_pkg_win, 0), 5)
     assert _cache0.text() == "$HIP 内 · 缓存目录 · 1 帧", _cache0.text()
     assert _cache0.foreground().color() == _QColor(
         _theme.color("SUCCESS_TEXT"))
-    _cache1 = _pkg_win._table.item(1, 5)
+    _cache1 = _pkg_win._table.item(_view_row(_pkg_win, 1), 5)
     assert _cache1.text() == "缓存目录 · 1 帧", _cache1.text()
     assert _cache1.foreground().color() == _QColor(_theme.color("TEXT"))
     print("package cache row color OK")
@@ -10535,7 +10581,7 @@ def main():
     _pkg_win._targets = ["$HIP/tex/a.jpg"]
     _pkg_win._fill_table()
     app.processEvents()
-    _abs_row = _pkg_win._table.item(0, 5)
+    _abs_row = _pkg_win._table.item(_view_row(_pkg_win, 0), 5)
     assert _abs_row.text() == "$HIP 内 · 1 个文件", _abs_row.text()
     assert _abs_row.foreground().color() == _QColor(_theme.color("TEXT"))
     # 表达式接管行：写法是表达式源码、条件①无法判定，统一警告色
@@ -10545,7 +10591,7 @@ def main():
         files=["D:/p/geo/a.0001.bgeo.sc"], in_hip=True, expr_locked=True)]
     _pkg_win._fill_table()
     app.processEvents()
-    _el_row = _pkg_win._table.item(0, 5)
+    _el_row = _pkg_win._table.item(_view_row(_pkg_win, 0), 5)
     assert _el_row.text() == "$HIP 内 · 表达式接管 · 1 个文件", \
         _el_row.text()
     assert _el_row.foreground().color() == _QColor(
@@ -10592,7 +10638,8 @@ def main():
     _pkg_win._hip_dir = ""
     assert _pkg_win._project_name() == pkg_paths.PACKAGE_DIR
 
-    # 内置引用（$HH/$HFS）状态列标「内置」，仍可勾选、仍显示原始写法
+    # 内置引用（$HH/$HFS）状态列标「内置」+ 单独「内置资源」分组
+    # （默认不勾选由 default_checked_indices 控制），仍显示原始写法
     _pkg_win._refs = [pkg_collect.Ref(
         kind="input", node_path="/obj/ocean/geo1", parm_name="geometrydef",
         raw="$HH/geo/defgeo.bgeo", abs_path="C:/HFS/houdini/geo/defgeo.bgeo",
@@ -10600,9 +10647,12 @@ def main():
     _pkg_win._targets = ["$HIP/geo/defgeo.bgeo"]
     _pkg_win._fill_table()
     app.processEvents()
-    assert _pkg_win._table.item(0, 5).text().startswith("内置 · "), \
-        _pkg_win._table.item(0, 5).text()
-    assert _pkg_win._table.item(0, 3).text() == "$HH/geo/defgeo.bgeo"
+    assert _pkg_win._table.item(0, 0).text().startswith("内置资源 · 1 条")
+    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 5).text()\
+        .startswith("内置 · "), \
+        _pkg_win._table.item(_view_row(_pkg_win, 0), 5).text()
+    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 3).text() == \
+        "$HH/geo/defgeo.bgeo"
     _pkg_win._update_status()
     assert "内置 1 个" in _pkg_win._hint_label.text(), \
         _pkg_win._hint_label.text()
@@ -10806,11 +10856,12 @@ def main():
     from PySide6.QtCore import Qt as _PkgQt
     assert _pkg_win._table.selectionMode() == \
         _QtW.QAbstractItemView.ExtendedSelection
-    _pkg_win._set_rows_checked({0, 1}, True)
+    _pkg_win._set_rows_checked({_view_row(_pkg_win, 0),
+                                _view_row(_pkg_win, 1)}, True)
     assert _pkg_win._checked == {0, 1}
-    assert all(_pkg_win._table.item(r, 0).checkState() == _PkgQt.Checked
-               for r in (0, 1))
-    _pkg_win._set_rows_checked({0}, False)
+    assert all(_pkg_win._table.item(_view_row(_pkg_win, r), 0).checkState()
+               == _PkgQt.Checked for r in (0, 1))
+    _pkg_win._set_rows_checked({_view_row(_pkg_win, 0)}, False)
     assert _pkg_win._checked == {1}
     # 空格/表头：选区全勾则整批取消，否则整批勾选
     _pkg_win._table.selectAll()
@@ -10820,7 +10871,7 @@ def main():
     assert _pkg_win._checked == set()
     _pkg_win._on_header_clicked(0)        # 全不选 → 全勾
     assert _pkg_win._checked == {0, 1}
-    _pkg_win._invert_rows({0})
+    _pkg_win._invert_rows({_view_row(_pkg_win, 0)})
     assert _pkg_win._checked == {1}
     print("package multi-select OK")
 
@@ -10833,7 +10884,8 @@ def main():
     assert isinstance(_pkg_hdr, pkg_window._CheckHeader)
     assert _pkg_win._table.horizontalHeader() is _pkg_win._check_header
     assert _pkg_hdr.check_state == _PkgQt.PartiallyChecked    # 2 行只勾了 1 行
-    _pkg_win._set_rows_checked({0, 1}, True)
+    _pkg_win._set_rows_checked({_view_row(_pkg_win, 0),
+                                _view_row(_pkg_win, 1)}, True)
     assert _pkg_hdr.check_state == _PkgQt.Checked
     _pkg_win._set_all_checked(False)
     assert _pkg_hdr.check_state == _PkgQt.Unchecked
@@ -10866,14 +10918,15 @@ def main():
     assert _pkg_win._checked == set()                            # 别的列不动勾选
     assert _pkg_hdr.check_state == _PkgQt.Unchecked
     # 单行勾选变化实时反映到表头
-    _pkg_win._table.item(0, 0).setCheckState(_PkgQt.Checked)
+    _pkg_win._table.item(_view_row(_pkg_win, 0), 0).setCheckState(
+        _PkgQt.Checked)
     assert _pkg_win._checked == {0}
     assert _pkg_hdr.check_state == _PkgQt.PartiallyChecked
     # 指示器矩形与行内勾选框走同一个 subElementRect（落在各行勾选框正上方）
     _cell = _PkgRect(0, 0, 34, 30)
     _row_opt = _PkgViewItemOpt()
     _pkg_win._table.itemDelegate().initStyleOption(
-        _row_opt, _pkg_win._table.model().index(0, 0))
+        _row_opt, _pkg_win._table.model().index(_view_row(_pkg_win, 0), 0))
     _row_opt.rect = _cell
     _indicator = _pkg_hdr.indicator_rect(_cell)
     assert not _indicator.isEmpty() and _cell.contains(_indicator), _indicator
@@ -10895,11 +10948,13 @@ def main():
     _pkg_win._fill_table()
     # 只重建表格、没调 _update_status 时表头也必须已同步（截图脚本就这么用）
     assert _pkg_hdr.check_state == _PkgQt.Checked
-    assert _pkg_win._table.item(0, 5).text() == "$HIP 内 · 序列 2 帧", \
-        _pkg_win._table.item(0, 5).text()
-    assert _pkg_win._table.item(0, 4).text() == \
+    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 5).text() == \
+        "$HIP 内 · 序列 2 帧", \
+        _pkg_win._table.item(_view_row(_pkg_win, 0), 5).text()
+    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 4).text() == \
         "$HIP/tex/images/untitled/" + _expr_tail
-    assert "表达式" in _pkg_win._table.item(0, 4).toolTip()
+    assert "表达式" in _pkg_win._table.item(
+        _view_row(_pkg_win, 0), 4).toolTip()
     _pkg_win._update_status()
     assert _pkg_hdr.check_state == _PkgQt.Checked
     # 还原成 2 条 fixture、只勾第 2 行（与进入本段时一致，供后续断言使用）

@@ -1452,6 +1452,23 @@ body.ds{ font-size:15px; }
     <tr><td><code>dcmfilename</code> / <code>vm_dcmfilename</code> / <code>vm_dsmfilename</code> / <code>productname</code> / <code>savepath</code> / <code>soho_diskfile</code></td><td>Karma / Mantra 深度与元数据、USD / IFD 输出</td></tr>
   </table>
 
+  <h3 id="package-project-h3-groups">结果分组<a class="h3-anchor" href="#package-project-h3-groups" aria-label="链接到此小节">#</a></h3>
+  <p>扫描结果按 11 个分组展示,每组以分隔行标出<strong>组名 · 条数 · 去重体积</strong>;行语义优先于扩展名——缓存与渲染输出按「输出引用」识别,不按后缀。缺失文件留在原分组内,由状态列标红。</p>
+  <table border="1" cellpadding="4" cellspacing="0">
+    <tr><th>#</th><th>分组</th><th>判定</th><th>典型内容</th></tr>
+    <tr><td>1</td><td>缓存</td><td>输出引用的几何/缓存类(重写目录行、表达式接管行、缓存族 file)</td><td>File Cache / Labs File Cache / ROP Geometry 烘焙序列</td></tr>
+    <tr><td>2</td><td>渲染输出</td><td>输出引用的图像类</td><td>Karma/Mantra 渲染图(深度扫描的 vm_picture/picture/outputimage 等)</td></tr>
+    <tr><td>3</td><td>几何</td><td>几何类输入引用</td><td>.bgeo/.vdb/.usd/.fbx/.obj 等</td></tr>
+    <tr><td>4</td><td>Alembic</td><td>.abc</td><td>Alembic 缓存</td></tr>
+    <tr><td>5</td><td>模拟</td><td>.sim</td><td>Pyro/FLIP 模拟数据</td></tr>
+    <tr><td>6</td><td>贴图</td><td>图像类输入引用</td><td>.exr/.jpg/.tga 等贴图</td></tr>
+    <tr><td>7</td><td>视频</td><td>.mp4/.mov/.avi</td><td>flipbook/视频纹理</td></tr>
+    <tr><td>8</td><td>数字资产</td><td>.hda + HDA 定义文件行</td><td>自定义数字资产(定义文件状态列标「HDA 定义」)</td></tr>
+    <tr><td>9</td><td>脚本/配置</td><td>.py/.json/.xml/.yaml/.ini/.cfg 等</td><td>脚本与第三方配置资产(打包进 scripts/)</td></tr>
+    <tr><td>10</td><td>内置资源</td><td>$HH/$HFS 引用</td><td>Houdini 安装目录内置资源(默认不勾选,农场本就有)</td></tr>
+    <tr><td>11</td><td>其他</td><td>其余白名单后缀</td><td>.txt/.pdf/.cube/.ies 等</td></tr>
+  </table>
+
   <h3 id="package-project-h3-1">缓存与输出收录<a class="h3-anchor" href="#package-project-h3-1" aria-label="链接到此小节">#</a></h3>
   <p><strong>File Cache / Labs File Cache / Vellum IO</strong> 等缓存族节点按参数族自动识别,以 <code>sopoutput</code> 为唯一权威输出路径:<strong>sopoutput 被接管</strong>(改了值或改了表达式)→ 整条路径只收 <code>sopoutput</code>:静态值照常收录+改写;表达式接管则打包时恢复官方默认表达式、切直接模式,把包内路径写入 <code>file</code>(自定义表达式会被替换,执行日志逐条注明,状态列标「表达式接管」)。<strong>官方默认表达式仍在</strong> → 直接模式收 <code>file</code> 整条路径;组合模式收 <code>basedir</code>(按 <code>sopoutput</code> 求值定位缓存、glob 出整段帧,改写只动目录,下游 <code>chs("…/sopoutput")</code> 引用自动跟着走)。</p>
   <p>表格「参数现值」列对缓存族显示<strong>完整缓存路径模式</strong>:组合模式 = <code>basedir</code> 原文 + 缓存文件名模式(如 <code>$HIP/geo/$HIPNAME.$OS_v1.$F4.bgeo.sc</code>),直接模式 = <code>file</code> 参数原文——均为节点真实参数值,扫描与复制仍按 <code>sopoutput</code> 求值路径进行。</p>

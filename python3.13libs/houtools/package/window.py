@@ -588,6 +588,7 @@ class PackageProjectWindow(QWidget):
         self._plan = {}
         self._layout_notes = []
         self._checked = set()
+        self._row_map = []          # 表格行 → ("sep", key) / ("ref", 数据行号)
         self._filling = False
         self._hip_dir = ""
         # 打包会话记录：只有"复制+改写+保存"全部成功才登记，zip 只认它
@@ -683,6 +684,7 @@ class PackageProjectWindow(QWidget):
         self._plan = {}
         self._layout_notes = []
         self._checked = set()
+        self._row_map = []          # 表格行 → ("sep", key) / ("ref", 数据行号)
         self._pack_session = None
         self._zip_after_apply = False
         self._hip_dir = ""
@@ -1218,7 +1220,9 @@ class PackageProjectWindow(QWidget):
         for key, count in (skip_stats or {}).items():
             stats[key] = stats.get(key, 0) + count
         self._refs = list(refs or [])
-        self._checked = set(range(len(self._refs)))
+        # 默认勾选全部，唯独「内置资源」组不勾（Houdini 安装目录里的
+        # 资源农场本来就有，2026-12-08 用户定稿；可手动勾选）
+        self._checked = collect.default_checked_indices(self._refs)
         self._refresh_targets()
         self._update_status()
         self._report_scan(stats)
@@ -1288,16 +1292,97 @@ class PackageProjectWindow(QWidget):
                 by_category=True)
         self._fill_table()
 
+    def _build_row_map(self):
+        """按分组重排表格行：每组一行分隔行 + 组内数据行（相对顺序不变）。
+
+        ``self._row_map`` 是表格行到数据的映射——分隔行 ``("sep", key,
+        标签)``、数据行 ``("ref", 数据行号)``。``self._refs/_checked/
+        _targets`` 的数据行号语义不变，表格行号一律经此映射换算
+        （2026-12-08 用户定稿的分组展示）。分隔行标签含条数与去重体积。
+        """
+        groups = {}
+        for index, ref in enumerate(self._refs):
+            groups.setdefault(collect.group_key_for(ref), []).append(index)
+        self._row_map = []
+        for key, label in collect.DISPLAY_GROUPS:
+            indices = groups.pop(key, [])
+            if not indices:
+                continue
+            self._row_map.append(("sep", key, "{} · {} 条 · {}".format(
+                label, len(indices), self._group_size_text(indices))))
+            self._row_map.extend(("ref", index) for index in indices)
+
+    @staticmethod
+    def _fmt_size(total):
+        """字节数 → 人类可读（GB/MB/KB/B）。"""
+        if total >= 1024 ** 3:
+            return "{:.2f} GB".format(total / 1024 ** 3)
+        if total >= 1024 ** 2:
+            return "{:.1f} MB".format(total / 1024 ** 2)
+        if total >= 1024:
+            return "{:.0f} KB".format(total / 1024)
+        return "{} B".format(total)
+
+    def _group_size_text(self, indices):
+        """组内全部文件的去重体积（读不到大小的文件按 0 计）。"""
+        files = set()
+        for index in indices:
+            files.update(self._refs[index].files)
+        total = 0
+        for path in files:
+            try:
+                total += os.path.getsize(path)
+            except OSError:
+                continue
+        return self._fmt_size(total)
+
+    def _set_separator_row(self, row, label):
+        """分组分隔行：组名 + 条数 + 体积；不可选中、不可勾选。"""
+        cells = [QTableWidgetItem(label)]
+        cells += [QTableWidgetItem("") for _ in range(5)]
+        font = cells[0].font()
+        font.setBold(True)
+        cells[0].setFont(font)
+        color = QColor(theme.color("TEXT_3"))
+        for cell in cells:
+            cell.setFlags(Qt.ItemIsEnabled)     # 无 Selectable/Checkable
+            cell.setForeground(color)
+        for column, cell in enumerate(cells):
+            self._table.setItem(row, column, cell)
+
+    def _view_data_index(self, row):
+        """表格行号 → 数据行号；分隔行 / 越界返回 None。"""
+        if 0 <= row < len(self._row_map):
+            entry = self._row_map[row]
+            if entry[0] == "ref":
+                return entry[1]
+        return None
+
+    def _data_rows(self, view_rows):
+        """一批表格行号 → 数据行号集合（分隔行跳过）。"""
+        data = set()
+        for row in view_rows:
+            index = self._view_data_index(row)
+            if index is not None:
+                data.add(index)
+        return data
+
     def _fill_table(self):
         self._filling = True
         self._table.setUpdatesEnabled(False)
-        self._table.setRowCount(len(self._refs))
-        for row, ref in enumerate(self._refs):
+        self._build_row_map()
+        self._table.setRowCount(len(self._row_map))
+        for row, entry in enumerate(self._row_map):
+            if entry[0] == "sep":
+                self._set_separator_row(row, entry[2])
+                continue
+            data_index = entry[1]
+            ref = self._refs[data_index]
             check = QTableWidgetItem("")
             check.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled
                            | Qt.ItemIsSelectable)
             check.setCheckState(
-                Qt.Checked if row in self._checked else Qt.Unchecked)
+                Qt.Checked if data_index in self._checked else Qt.Unchecked)
             # 成功色判定（2026-12-07 用户拍板重新梳理）：两个条件同时满足
             # ① 参数写法可移植（$HIP/$JOB 相对形式或纯相对路径，paths.
             #    is_portable_ref）——文件物理在 $HIP 内但参数写绝对路径的
@@ -1350,9 +1435,9 @@ class PackageProjectWindow(QWidget):
                 QTableWidgetItem(ref.node_path),
                 QTableWidgetItem(ref.parm_name),
                 QTableWidgetItem(ref.raw),
-                QTableWidgetItem(self._targets[row]
+                QTableWidgetItem(self._targets[data_index]
                                  if ref.parm_name and
-                                 row < len(self._targets) else ""),
+                                 data_index < len(self._targets) else ""),
                 QTableWidgetItem(state_text),
             ]
             for cell in cells[1:]:
@@ -1386,22 +1471,25 @@ class PackageProjectWindow(QWidget):
     def _on_item_changed(self, item):
         if self._filling or item.column() != _COL_CHECK:
             return
-        row = item.row()
-        if row < 0 or row >= len(self._refs):
-            return
+        data_index = self._view_data_index(item.row())
+        if data_index is None:
+            return                              # 分隔行不可勾选
         checked = item.checkState() == Qt.Checked
         # Windows 文件夹语义：选中多行后点其中一行的勾选框，整批一起切换。
         # 选区快照在鼠标按下时记录（点勾选框会改变 selection，不能在这里
-        # 读 selectionModel——那时通常只剩刚点的那一行）。
+        # 读 selectionModel——那时通常只剩刚点的那一行）。批量行号是表格
+        # 行号，换算成数据行号后再比对。
         batch = getattr(self, "_check_batch_rows", None)
         self._check_batch_rows = None
-        if batch and len(batch) > 1 and row in batch:
-            self._set_rows_checked(batch, checked)
-            return
+        if batch and len(batch) > 1:
+            data_batch = self._data_rows(batch)
+            if data_index in data_batch and len(data_batch) > 1:
+                self._set_rows_checked(batch, checked)
+                return
         if checked:
-            self._checked.add(row)
+            self._checked.add(data_index)
         else:
-            self._checked.discard(row)
+            self._checked.discard(data_index)
         self._update_status()
 
     def _selected_rows(self):
@@ -1413,43 +1501,48 @@ class PackageProjectWindow(QWidget):
                 if 0 <= index.row() < self._table.rowCount()}
 
     def _set_rows_checked(self, rows, checked):
-        """批量设置勾选状态；_filling 屏蔽 itemChanged 避免逐行回灌。"""
+        """批量设置勾选状态；_filling 屏蔽 itemChanged 避免逐行回灌。
+
+        ``rows`` 是表格行号（可含分隔行，跳过）；勾选集合按数据行号记。
+        """
         self._filling = True
         for row in rows:
-            if row < 0 or row >= len(self._refs):
-                continue
+            data_index = self._view_data_index(row)
+            if data_index is None:
+                continue                        # 分隔行不可勾选
             cell = self._table.item(row, _COL_CHECK)
             if cell is not None:
                 cell.setCheckState(Qt.Checked if checked else Qt.Unchecked)
             if checked:
-                self._checked.add(row)
+                self._checked.add(data_index)
             else:
-                self._checked.discard(row)
+                self._checked.discard(data_index)
         self._filling = False
         self._update_status()
 
     def _toggle_selected_rows(self):
         """空格键：选中行全勾则整批取消，否则整批勾选（Windows 语义）。"""
         rows = self._selected_rows()
-        if not rows:
+        data_rows = self._data_rows(rows)
+        if not data_rows:
             return
-        self._set_rows_checked(rows, not rows.issubset(self._checked))
+        self._set_rows_checked(rows, not data_rows.issubset(self._checked))
 
     def _on_header_clicked(self, section):
         """点表头勾选列：全选 / 全不选（表头三态复选框，全勾时点了变全不选）。"""
         if section != _COL_CHECK:
             return
-        rows = set(range(self._table.rowCount()))
-        self._set_rows_checked(rows, not rows.issubset(self._checked))
+        self._set_all_checked(len(self._checked) < len(self._refs))
 
     def _sync_header_check(self):
         """表头全选框跟随勾选集合：全未勾 / 全勾 / 部分勾选（三态）。
 
-        只数表格里实际存在的行：测试或异常路径下 ``_checked`` 可能留着
-        越界的旧行号，不能让它把「全勾」算成「部分勾选」。
+        只数数据行：``_checked`` 以数据行号记账（分隔行不参与勾选），
+        测试或异常路径下可能留着越界的旧行号，不能让它把「全勾」算成
+        「部分勾选」。
         """
-        total = self._table.rowCount()
-        count = sum(1 for row in range(total) if row in self._checked)
+        total = len(self._refs)
+        count = sum(1 for index in range(total) if index in self._checked)
         if count == 0:
             state = Qt.Unchecked
         elif count == total:
@@ -1461,7 +1554,9 @@ class PackageProjectWindow(QWidget):
     def _set_all_checked(self, checked):
         self._checked = set(range(len(self._refs))) if checked else set()
         self._filling = True
-        for row in range(self._table.rowCount()):
+        for row, entry in enumerate(self._row_map):
+            if entry[0] != "ref":
+                continue                        # 分隔行无勾选框
             cell = self._table.item(row, _COL_CHECK)
             if cell is not None:
                 cell.setCheckState(Qt.Checked if checked else Qt.Unchecked)
@@ -1527,9 +1622,10 @@ class PackageProjectWindow(QWidget):
     # 行操作
     # ------------------------------------------------------------------
     def _ref_at(self, index):
-        row = index.row() if index is not None else -1
-        if 0 <= row < len(self._refs):
-            return self._refs[row]
+        data_index = self._view_data_index(
+            index.row() if index is not None else -1)
+        if data_index is not None:
+            return self._refs[data_index]
         return None
 
     def _on_row_activated(self, index):
@@ -1560,19 +1656,20 @@ class PackageProjectWindow(QWidget):
         menu.deleteLater()
 
     def _invert_rows(self, rows):
-        """反选指定行（右键批量操作）。"""
+        """反选指定行（右键批量操作；行号是表格行号，分隔行跳过）。"""
         self._filling = True
         for row in rows:
-            if row < 0 or row >= len(self._refs):
+            data_index = self._view_data_index(row)
+            if data_index is None:
                 continue
-            checked = row not in self._checked
+            checked = data_index not in self._checked
             cell = self._table.item(row, _COL_CHECK)
             if cell is not None:
                 cell.setCheckState(Qt.Checked if checked else Qt.Unchecked)
             if checked:
-                self._checked.add(row)
+                self._checked.add(data_index)
             else:
-                self._checked.discard(row)
+                self._checked.discard(data_index)
         self._filling = False
         self._update_status()
 

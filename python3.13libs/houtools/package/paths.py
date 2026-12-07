@@ -58,7 +58,8 @@ _EXT_ABC = {"abc"}
 _EXT_SIM = {"sim", "hi"}
 _EXT_HDA = {"hda", "otl", "hdalc"}
 _EXT_FLIP = {"mov", "mp4", "avi", "mkv", "webm"}
-_EXT_SCRIPTS = {"py", "pyc", "cmd", "ps1", "bat", "sh", "js"}
+_EXT_SCRIPTS = {"py", "pyc", "cmd", "ps1", "bat", "sh", "js",
+                "json", "xml", "yaml", "yml", "ini", "cfg"}
 # 图片类：输入引用（贴图）归 tex，输出引用（渲染结果）归 render
 _EXT_IMAGE = {"exr", "hdr", "dpx", "tif", "tiff", "png", "jpg", "jpeg", "rat",
               "pic", "tex", "dds", "tga", "bmp", "psd", "webp", "tx"}

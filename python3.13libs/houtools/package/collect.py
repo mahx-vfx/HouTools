@@ -1086,6 +1086,69 @@ def resolve(candidates, hip_dir, include_output=False, should_cancel=None,
     return refs, skip_stats
 
 
+# 结果分组（2026-12-08 用户定稿）：扫描表按组分隔展示，组顺序 = 显示顺序，
+# 组名与 About 手册「结果分组」小节一致。分组键 = group_key_for(ref)。
+DISPLAY_GROUPS = (
+    ("cache", "缓存"),
+    ("render", "渲染输出"),
+    ("geo", "几何"),
+    ("abc", "Alembic"),
+    ("sim", "模拟"),
+    ("tex", "贴图"),
+    ("flip", "视频"),
+    ("hda", "数字资产"),
+    ("scripts", "脚本/配置"),
+    ("builtin", "内置资源"),
+    ("other", "其他"),
+)
+
+
+def group_key_for(ref):
+    """结果列表分组键（纯函数，2026-12-08 用户定稿）。
+
+    行语义优先于扩展名：
+    ① 缓存 ``cache``：重写目录行（rewrite_dir）、表达式接管行
+       （expr_locked）、以及其他输出引用中的非图像类（缓存族 file /
+       ROP Geometry 烘焙输出等——输出几何/缓存 farm 会重新生成或直接
+       使用，语义一致）；
+    ② 渲染输出 ``render``：输出引用中的图像类（vm_picture/picture/
+       outputimage 等，深度扫描产物）；
+    ③ 数字资产 ``hda``：HDA 定义文件行（parm_name 为空）；
+    ④ 内置资源 ``builtin``：``$HH/$HFS`` 指向 Houdini 安装目录的引用
+       （默认不勾选，见 default_checked_indices）；
+    ⑤ 其余按 ``paths.category_for``（geo/abc/sim/tex/flip/scripts/other）。
+    """
+    if getattr(ref, "expr_locked", False) or ref.rewrite_dir:
+        return "cache"
+    if ref.kind == "output":
+        cat = paths.category_for(ref.raw, "output")
+        return "render" if cat == paths.CATEGORY_RENDER else "cache"
+    if not ref.parm_name:
+        return "hda"
+    if getattr(ref, "builtin", False) or paths.is_builtin_ref(ref.raw):
+        return "builtin"
+    return paths.category_for(ref.raw, ref.kind)
+
+
+def group_label(key):
+    """分组键 → 显示名（未知键回落「其他」）。"""
+    for group_key, label in DISPLAY_GROUPS:
+        if group_key == key:
+            return label
+    return "其他"
+
+
+def default_checked_indices(refs):
+    """扫描完成后的默认勾选集合（纯函数）。
+
+    全部勾选，唯独「内置资源」组默认不勾：它们在 Houdini 安装目录里，
+    农场本来就有，默认带着打包只会白白拖慢上传（2026-12-08 用户定稿，
+    可手动勾选）。
+    """
+    return {index for index, ref in enumerate(refs)
+            if group_key_for(ref) != "builtin"}
+
+
 def collect(hip_dir="", include_output=False, deep_output=False):
     """扫描整个场景，返回 (refs, skip_stats)（无窗口调用用）。"""
     hou = _hou()
