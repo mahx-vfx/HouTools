@@ -1337,18 +1337,21 @@ class PackageProjectWindow(QWidget):
         return self._fmt_size(total)
 
     def _set_separator_row(self, row, label):
-        """分组分隔行：组名 + 条数 + 体积；不可选中、不可勾选。"""
-        cells = [QTableWidgetItem(label)]
-        cells += [QTableWidgetItem("") for _ in range(5)]
-        font = cells[0].font()
+        """分组分隔行：setSpan 合并 6 列的通栏分隔带（组名 · 条数 · 去重体积）。
+
+        不合并的话标签挤在 34px 勾选列里竖排折行、其余列留碎片空格，
+        交替行色还会漏出灰块（2026-12-08 用户反馈样式粗糙）。底色
+        INK_850（主题"分组底"）、文字 TEXT_2 加粗；不可选中、不可勾选。
+        """
+        cell = QTableWidgetItem(label)
+        cell.setFlags(Qt.ItemIsEnabled)         # 无 Selectable/Checkable
+        font = cell.font()
         font.setBold(True)
-        cells[0].setFont(font)
-        color = QColor(theme.color("TEXT_3"))
-        for cell in cells:
-            cell.setFlags(Qt.ItemIsEnabled)     # 无 Selectable/Checkable
-            cell.setForeground(color)
-        for column, cell in enumerate(cells):
-            self._table.setItem(row, column, cell)
+        cell.setFont(font)
+        cell.setForeground(QColor(theme.color("TEXT_2")))
+        cell.setBackground(QColor(theme.color("INK_850")))
+        self._table.setItem(row, 0, cell)
+        self._table.setSpan(row, 0, 1, self._table.columnCount())
 
     def _view_data_index(self, row):
         """表格行号 → 数据行号；分隔行 / 越界返回 None。"""
@@ -1370,6 +1373,7 @@ class PackageProjectWindow(QWidget):
     def _fill_table(self):
         self._filling = True
         self._table.setUpdatesEnabled(False)
+        self._table.clearSpans()                # 旧分隔带不随行数清掉
         self._build_row_map()
         self._table.setRowCount(len(self._row_map))
         for row, entry in enumerate(self._row_map):
