@@ -121,6 +121,23 @@ def _exit_app(hou):
         _do()
 
 
+def _force_manual_update():
+    """更新模式切 Manual（已 Manual 静默；失败记日志、不阻断队列）。
+
+    无人值守队列的唯一目标就是跑任务，Auto / OnMouseUp 模式下 load
+    重工程当场重烤、任务回调触碰节点再重烤——启动即切 Manual 斩断。
+    setter 是 hou.setUpdateMode（updateModeSetting 是只读 getter，
+    见 package/window.py 的坑注）。
+    """
+    try:
+        import hou
+        if hou.updateModeSetting() != hou.updateMode.Manual:
+            hou.setUpdateMode(hou.updateMode.Manual)
+            print("更新模式已切到 Manual（避免载入工程即重烤，恢复需在播放条手动选回）")
+    except Exception as exc:
+        print("切 Manual 更新模式失败（继续执行）: {}".format(exc))
+
+
 def main():
     import hou
     from houtools.automation.data_manager import AutomationDataManager
@@ -212,6 +229,12 @@ def main():
                 or config_name in (".", "..")):
             raise RuntimeError("非法配置名: {!r}".format(config_name))
 
+        # 只在打开工程**之前**切一次 Manual（2026-12-09 用户拍板，取消
+        # load 后兜底）：目标 hip 以 Auto/OnMouseUp 保存时 load 当场重烤
+        # 显示节点，必须在载入前斩断；load 后再切就失去意义了。留单一路径
+        # 便于真机验证「load 是否还原更新模式」——若验证发现 load 会还原，
+        # 再讨论对策，不预设兜底。
+        _force_manual_update()
         try:
             hou.hipFile.load(hip_path, suppress_save_prompt=True)
         except TypeError:
