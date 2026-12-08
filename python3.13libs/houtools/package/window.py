@@ -1130,19 +1130,28 @@ class PackageProjectWindow(QWidget):
         return docs.as_uri() + "#package-project" if docs.exists() else ""
 
     def _make_help_button(self):
-        """帮助按钮：优先 Houdini 原生问号按钮（hou.ui.createHelpButton，
-        与 Houdini 对话框同款圆形问号，点击用 Houdini 帮助机制打开 URL）；
-        无 Houdini 环境（无头测试）时回退自绘圆钮 + 系统浏览器。"""
-        url = self._docs_help_url()
-        try:
-            import hou
-            return hou.ui.createHelpButton(url)
-        except Exception:
-            pass
+        """帮助按钮：自绘圆形问号，按品牌 token 上色，点击系统浏览器打开。
+
+        不用 hou.ui.createHelpButton：原生问号图标靠 Houdini 全局样式表
+        绘制，本窗口根 htWindow 的品牌 QSS（全局 QPushButton 规则）会把它
+        覆盖掉，问号丢失只剩空白按钮（2026-12-08 实测 H22）；自绘按钮在
+        品牌主题下稳定可见。无 Houdini 环境（无头测试）同样走这里。
+        """
         btn = QPushButton("?")
-        btn.setFixedSize(26, 26)
+        btn.setFixedSize(28, 28)
         btn.setCursor(Qt.PointingHandCursor)
         btn.setToolTip("打开帮助文档（Package Project 章节）")
+        # padding: 0 必须显式声明——窗口 QSS 的全局 QPushButton 规则带
+        # padding: 0 12px，会把 28px 圆钮的内容区挤成 2px 竖条，问号被
+        # 裁剪成「⋮」（2026-12-09 实测复现）
+        btn.setStyleSheet(
+            "QPushButton {{ padding: 0; background: transparent;"
+            " border: 1px solid {LINE}; border-radius: 14px;"
+            " color: {TEXT_2}; font-size: 17px; font-weight: 700; }}"
+            "QPushButton:hover {{ background-color: {INK_850};"
+            " border-color: {LINE_STRONG}; color: {TEXT}; }}"
+            "QPushButton:pressed {{ background-color: {INK_900}; }}".format(
+                **theme.TOKENS))
         btn.clicked.connect(self._open_help)
         return btn
 
@@ -1164,6 +1173,10 @@ class PackageProjectWindow(QWidget):
 
         if self._active_worker() is not None:
             return
+        # 扫描所有行为的最前面：先切 Manual 更新模式（2026-12-09 用户
+        # 约定）——_sync_scene / 场景遍历会触碰重节点，Auto / OnMouseUp
+        # 模式下当场重烤卡顿，必须先斩断自动重烤入口。
+        self._ensure_manual_update("避免扫描触发自动重烤卡顿")
         self._sync_scene()
         if hou.hipFile.isNewFile():
             self._set_hint("工程还没保存：先保存 hip，$HIP 才有确定的目录。",
@@ -1724,21 +1737,28 @@ class PackageProjectWindow(QWidget):
                 return True
         return super().eventFilter(obj, event)
 
-    def _jump_to_node(self, ref):
-        from houtools.ui import networknav
-        # 跳到重节点（filecache/sim/karma 等）时，Auto Update / OnMouseUp
-        # 模式都会当场重烤、界面卡住（2026-11-20 用户实测）——跳转前无条件
-        # 切 Manual。**setter 是 hou.setUpdateMode**：updateModeSetting 是
-        # 只读 getter，传参会 TypeError——一版误当 setter 且 try/except
-        # 吞错，真机才暴露（hython 验证 setUpdateMode 读回正确）。
+    def _ensure_manual_update(self, why):
+        """切更新模式到 Manual（已 Manual 不动、不重复记）。
+
+        **setter 是 hou.setUpdateMode**：updateModeSetting 是只读 getter，
+        传参会 TypeError——一版误当 setter 且 try/except 吞错，真机才
+        暴露（hython 验证 setUpdateMode 读回正确）。
+        """
         try:
             import hou
             if hou.updateModeSetting() != hou.updateMode.Manual:
                 hou.setUpdateMode(hou.updateMode.Manual)
-                self._log("[信息] 更新模式已切到 Manual（避免跳转后自动重烤"
-                          "卡顿），需要恢复在播放条选回")
+                self._log("[信息] 更新模式已切到 Manual（{}），"
+                          "需要恢复在播放条选回".format(why))
         except Exception as exc:
             self._log("[失败] 切 Manual 更新模式失败：{}".format(exc))
+
+    def _jump_to_node(self, ref):
+        from houtools.ui import networknav
+        # 跳到重节点（filecache/sim/karma 等）时，Auto Update / OnMouseUp
+        # 模式都会当场重烤、界面卡住（2026-11-20 用户实测）——跳转前
+        # 无条件切 Manual。
+        self._ensure_manual_update("避免跳转后自动重烤卡顿")
         networknav.jump_to_node(ref.node_path, prefix="Package Project")
 
     def _source_path(self, ref):
