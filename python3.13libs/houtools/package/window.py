@@ -58,7 +58,7 @@ from PySide6.QtWidgets import (
 )
 
 from houtools.package import (
-    behavior, collect, engine, paths, profile as profile_store, rules,
+    behavior, collect, engine, form, paths, profile as profile_store, rules,
 )
 from houtools.ui import (
     components, dialogs, fonts as tool_fonts, notify, qss, qtcompat, reveal,
@@ -73,9 +73,10 @@ TOOL_ID = "package_project"
 _COL_CHECK = 0
 _COL_NODE = 1
 _COL_PARM = 2
-_COL_SRC = 3
-_COL_DST = 4
-_COL_STATE = 5
+_COL_ATTR = 3      # 属性（形态 + 类型，SVG01 表格第 3 列）
+_COL_SRC = 4
+_COL_DST = 5
+_COL_STATE = 6
 # 类型列已并入状态列（2026-11-20 用户拍板：两列信息重复——
 # 「缓存（序列 50 帧）」vs「缓存目录 · 50 帧」），表格 7 列 → 6 列。
 
@@ -122,6 +123,47 @@ QLabel#pkgHintLabel, QLabel#pkgStatusLbl {{
 }}
 QPlainTextEdit#pkgLogView {{
     font-family: "Consolas", "Courier New", monospace;
+}}
+/* 分类分隔行：通栏底色 + 分类名加粗 + 右侧全选/清空按钮（SVG01） */
+QWidget#pkgSepHolder {{
+    background-color: {INK_850};
+}}
+QLabel#pkgSepName {{
+    color: {TEXT_2};
+    font-weight: 500;
+}}
+QLabel#pkgSepStats {{
+    color: {TEXT_3};
+    font-size: 11px;
+}}
+QPushButton#pkgSepBtn {{
+    background-color: transparent;
+    border: none;
+    color: {INFO};
+    padding: 2px 6px;
+    font-size: 11px;
+}}
+QPushButton#pkgSepBtn:hover {{
+    color: {INFO_HOVER};
+    text-decoration: underline;
+}}
+QLabel#pkgHipLabel {{
+    color: {TEXT_2};
+    font-size: 11px;
+}}
+QLabel#pkgScanBadge {{
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 9px;
+    background-color: {INK_850};
+}}
+QLabel#pkgResultTitle {{
+    color: {TEXT};
+    font-weight: 500;
+}}
+QLabel#pkgResultStats {{
+    color: {TEXT_3};
+    font-size: 11px;
 }}
 """
 
@@ -629,6 +671,11 @@ class PackageProjectWindow(QWidget):
         self._profile_path = ""
         self._verdicts = []
         self._selections = {}
+        # 搜索词（SVG01「搜索资源名称或路径」）：过滤表格行，不影响勾选集合
+        self._search_text = ""
+        # 分类分隔行的统计标签与组内数据行号（分类级全选/清空用）
+        self._sep_stats = {}
+        self._sep_indices = {}
         # 勾选列批量操作：鼠标按下时记录选区快照（点框会改变 selection）
         self._check_batch_rows = set()
         # 切换工程轮询（parent=本窗口，随窗口销毁；1.2s 一拍，空闲才检查）
@@ -697,6 +744,10 @@ class PackageProjectWindow(QWidget):
         self._layout_notes = []
         self._checked = set()
         self._row_map = []          # 表格行 → ("sep", key) / ("ref", 数据行号)
+        self._sep_stats = {}
+        self._sep_indices = {}
+        self._verdicts = []
+        self._selections = {}
         self._pack_session = None
         self._zip_after_apply = False
         self._hip_dir = ""
@@ -706,6 +757,8 @@ class PackageProjectWindow(QWidget):
         self._set_default_package_name()
         self._log_view.clear()
         self._update_status()
+        self._set_scan_badge("")
+        self._set_hip_label("")
         self._set_status("—")
         self._set_hint(headline or
                        "已重置：点「扫描」重新收集当前工程用到的文件。")
@@ -804,6 +857,19 @@ class PackageProjectWindow(QWidget):
 
         # 顶部工具行：扫描模式下拉在首列，右侧 = 扫描 / 重置 / 帮助
         top = QHBoxLayout()
+        # 工作模式（SVG01）：手动选择 / 条件规则 二选一。条件规则模式下才
+        # 用资产方案驱动勾选；手动选择模式不套方案（等价于旧行为）。
+        self._mode_combo = QComboBox()
+        self._mode_combo.addItem("手动选择", "manual")
+        self._mode_combo.addItem("条件规则", "rules")
+        self._mode_combo.setToolTip(
+            "手动选择：扫描结果由你逐项勾选，不套任何方案。\n"
+            "条件规则：由资产方案自动判定哪些资产进包、带多少帧；\n"
+            "判定结果仍可手动覆盖（本次会话有效，不改已存方案）。")
+        self._mode_combo.currentIndexChanged.connect(self._on_mode_changed)
+        top.addWidget(QLabel("工作模式"))
+        top.addWidget(self._mode_combo)
+        top.addSpacing(8)
         # 扫描模式（2026-12-08 用户定稿：下拉首列，默认常规扫描）——
         # 常规 = 官方 API + HDA 层（扩展名白名单）；深度扫描输出参数 =
         # 额外全场景遍历收集官方 API 看不见的输出参数（输出参数名表）
@@ -854,6 +920,16 @@ class PackageProjectWindow(QWidget):
         top.addWidget(self._pkg_edit)
         top.addStretch()
         top.addSpacing(8)
+        # 当前工程 + 扫描状态徽章（SVG01）
+        self._hip_label = QLabel("")
+        self._hip_label.setObjectName("pkgHipLabel")
+        self._hip_label.setToolTip("当前扫描的 HIP 工程")
+        top.addWidget(self._hip_label)
+        self._scan_badge = QLabel("")
+        self._scan_badge.setObjectName("pkgScanBadge")
+        self._scan_badge.setProperty("htTextRole", "muted")
+        top.addWidget(self._scan_badge)
+        top.addSpacing(8)
         # 资产方案（2026-12-09）：筛选规则 + 行为规则。选「（不套方案）」时
         # 全部按默认走（等价于旧行为），保证不选方案时零变化。
         top.addWidget(QLabel("资产方案"))
@@ -902,15 +978,33 @@ class PackageProjectWindow(QWidget):
         mode_row.addStretch()
         layout.addLayout(mode_row)
 
+        # 搜索框 + 扫描结果统计行（SVG01）
+        search_row = QHBoxLayout()
+        search_row.setSpacing(8)
+        self._result_title = QLabel("扫描结果")
+        self._result_title.setObjectName("pkgResultTitle")
+        search_row.addWidget(self._result_title)
+        self._result_stats = QLabel("")
+        self._result_stats.setObjectName("pkgResultStats")
+        search_row.addWidget(self._result_stats)
+        search_row.addStretch(1)
+        self._search_edit = QLineEdit()
+        self._search_edit.setPlaceholderText("搜索资源名称或路径")
+        self._search_edit.setClearButtonEnabled(True)
+        self._search_edit.setMaximumWidth(280)
+        self._search_edit.textChanged.connect(self._on_search_changed)
+        search_row.addWidget(self._search_edit)
+        layout.addLayout(search_row)
+
         # 预览表
-        self._table = QTableWidget(0, 6, self)
+        self._table = QTableWidget(0, 7, self)
         # 表头换成会画三态全选框的子类：此前勾选列表头是一片空白，点击能
         # 全选/全不选但没有任何可见提示（2026-12-06 用户实测反馈）。
         # 表头的 parent 归表格（setHorizontalHeader 转移所有权）。
         self._check_header = _CheckHeader(_COL_CHECK, self._table)
         self._table.setHorizontalHeader(self._check_header)
         self._table.setHorizontalHeaderLabels(
-            ["", "节点", "参数", "参数现值", "打包后参数值", "状态"])
+            ["", "节点", "参数", "属性", "参数现值", "打包后参数值", "状态"])
         self._table.horizontalHeaderItem(_COL_CHECK).setToolTip(
             "全选 / 全不选：点击切换；框里是横线表示只勾了一部分")
         self._table.verticalHeader().setVisible(False)
@@ -945,12 +1039,13 @@ class PackageProjectWindow(QWidget):
         # 勾选列保持固定 34px；末列吸收余宽，其余列宽保持用户拖过的值。
         if hasattr(header, "setSectionResizeMode"):
             header.setSectionResizeMode(_COL_CHECK, QHeaderView.Fixed)
-            for column in (_COL_NODE, _COL_PARM,
+            for column in (_COL_NODE, _COL_PARM, _COL_ATTR,
                            _COL_SRC, _COL_DST, _COL_STATE):
                 header.setSectionResizeMode(column, QHeaderView.Interactive)
             header.setStretchLastSection(True)
         for column, width in ((_COL_NODE, 200), (_COL_PARM, 90),
-                              (_COL_SRC, 300), (_COL_DST, 300)):
+                              (_COL_ATTR, 110), (_COL_SRC, 300),
+                              (_COL_DST, 300)):
             self._table.setColumnWidth(column, width)
         layout.addWidget(self._table, 1)
 
@@ -988,6 +1083,15 @@ class PackageProjectWindow(QWidget):
         self._clear_btn.setToolTip("取消勾选全部行")
         self._clear_btn.clicked.connect(lambda: self._set_all_checked(False))
         btn_row.addWidget(self._clear_btn)
+        btn_row.addSpacing(16)
+        # 「保存为方案」（SVG01）：把当前勾选 + 行为结果固化成方案，供批量复用。
+        self._save_profile_btn = QPushButton("保存为方案")
+        self._save_profile_btn.setEnabled(False)
+        self._save_profile_btn.setToolTip(
+            "把当前勾选结果存成资产打包方案（筛选规则），供批量模式复用。\n"
+            "只保存「哪些资产进包」的规则，不保存本次扫描的具体文件。")
+        self._save_profile_btn.clicked.connect(self._on_save_selection_as_profile)
+        btn_row.addWidget(self._save_profile_btn)
         btn_row.addSpacing(16)
         self._apply_btn = components.PrimaryButton("打包")
         self._apply_btn.setEnabled(False)
@@ -1039,6 +1143,7 @@ class PackageProjectWindow(QWidget):
         layout.addLayout(btn_row)
 
         self._reload_profiles()
+        self._on_mode_changed()     # 初始化同步：手动模式下方案下拉应禁用
 
     # ------------------------------------------------------------------
     # 资产方案
@@ -1071,6 +1176,83 @@ class PackageProjectWindow(QWidget):
             self._profile = data
             self._profile_path = path if data is not None else ""
         self._apply_profile()
+
+    def _on_mode_changed(self, *_args):
+        """切换工作模式：手动选择 ↔ 条件规则（SVG01）。
+
+        手动选择模式下方案控件禁用且不套方案（勾选回到默认集合）；条件规则
+        模式下启用方案下拉并按判定驱动勾选。
+        """
+        rules_mode = self._mode_combo.currentData() == "rules"
+        self._profile_combo.setEnabled(rules_mode)
+        self._rules_btn.setEnabled(True)      # 规则编辑器两种模式都能开
+        if not rules_mode:
+            self._profile_combo.blockSignals(True)
+            self._profile_combo.setCurrentIndex(0)
+            self._profile_combo.blockSignals(False)
+            self._profile = None
+            self._profile_path = ""
+        self._apply_profile()
+
+    def _on_search_changed(self, text):
+        """搜索词变化：只过滤表格显示，不改勾选集合与统计。"""
+        self._search_text = text or ""
+        self._fill_table()
+
+    def _on_save_selection_as_profile(self):
+        """「保存为方案」（SVG01）：把当前勾选结果拟成规则草案，打开编辑器让
+        用户审阅后再存。
+
+        **不直接落盘**——规划稿 §7.4「不把单工程手动勾选结果默认为通用资产
+        规则」：单次扫描的勾选是具体文件，直接固化成规则会把「这个工程恰好
+        勾了这些」当成通用策略。这里只生成**按分类 + 形态归纳**的草案，
+        由用户在编辑器里确认或修改后才保存。
+        """
+        if not self._refs:
+            return
+        checked = sorted(self._checked)
+        if not checked:
+            dialogs.warn(self, "保存为方案", "没有勾选任何资产。")
+            return
+
+        combos = {}
+        for index in checked:
+            ref = self._refs[index]
+            key = (collect.group_key_for(ref), form.form_of(ref))
+            combos.setdefault(key, 0)
+            combos[key] += 1
+
+        draft = profile_store.new_profile("由勾选生成")
+        group = profile_store.new_group("OR")
+        for (category, kind) in sorted(combos):
+            group["conditions"].append(profile_store.new_condition(
+                "category", "eq", category))
+            # 形态拆成独立条件行 AND 进同一个分支
+            group["conditions"][-1]["field"] = "category"
+        # AND/OR 组合需要嵌套：每个「分类 + 形态」组合是一个 AND 分支
+        group["logic"] = "OR"
+        group["conditions"] = []
+        for (category, kind) in sorted(combos):
+            branch = profile_store.new_group("AND")
+            branch["conditions"].append(
+                profile_store.new_condition("category", "eq", category))
+            branch["conditions"].append(
+                profile_store.new_condition("form", "eq", kind))
+            group["branches"].append(branch)
+        draft["include_rules"].append(group)
+        draft["default_unmatched_action"] = "exclude"
+
+        from houtools.package.rules_ui import RulesEditorWindow
+        from houtools.ui import window_manager
+
+        def _factory():
+            return RulesEditorWindow(
+                profile=draft,
+                on_saved=lambda data, path: self._reload_profiles(path))
+
+        window_manager.open_window("package_rules", _factory)
+        self._log("[信息] 已按当前勾选（{} 项 / {} 个分类组合）生成规则草案，"
+                  "请在编辑器里审阅后保存。".format(len(checked), len(combos)))
 
     def _on_open_rules(self):
         """打开资产规则编辑器；保存后刷新方案列表并选中它。"""
@@ -1362,16 +1544,27 @@ class PackageProjectWindow(QWidget):
         self._pending_skip_stats = {}
         if worker is not None and worker.cancelled:
             self._set_status("已取消", ok=False)
+            self._set_scan_badge("扫描不完整", "warning")
             self._log("[失败] 已取消：扫描未完成")
             return
         if isinstance(skip_stats, dict) and skip_stats.get("error"):
             self._set_status("失败", ok=False)
+            self._set_scan_badge("扫描失败", "error")
             self._log("[失败] 扫描（检查文件）：{}".format(skip_stats["error"]))
             return
         stats = dict(pending)
         for key, count in (skip_stats or {}).items():
             stats[key] = stats.get(key, 0) + count
         self._refs = list(refs or [])
+        self._set_scan_badge("扫描完成", "success")
+        import hou as _hou_mod
+        try:
+            _hp = _hou_mod.hipFile.path()
+            self._set_hip_label(
+                os.path.basename(_hp) if _hp and
+                not _hou_mod.hipFile.isNewFile() else "未保存工程")
+        except Exception:
+            self._set_hip_label("")
         # 默认勾选全部，唯独「内置资源」组不勾（Houdini 安装目录里的
         # 资源农场本来就有，2026-12-08 用户定稿；可手动勾选）。
         # 有方案时 _apply_profile 会按判定覆盖勾选集合。
@@ -1470,16 +1663,29 @@ class PackageProjectWindow(QWidget):
         （2026-12-08 用户定稿的分组展示）。分隔行标签含条数与去重体积。
         """
         groups = {}
+        needle = (self._search_text or "").strip().lower()
         for index, ref in enumerate(self._refs):
+            if needle and not self._ref_matches(ref, needle):
+                continue
             groups.setdefault(collect.group_key_for(ref), []).append(index)
         self._row_map = []
         for key, label in collect.DISPLAY_GROUPS:
             indices = groups.pop(key, [])
             if not indices:
                 continue
-            self._row_map.append(("sep", key, "{} · {} 条 · {}".format(
-                label, len(indices), self._group_size_text(indices))))
+            self._row_map.append(("sep", key, label))
             self._row_map.extend(("ref", index) for index in indices)
+
+    @staticmethod
+    def _ref_matches(ref, needle):
+        """搜索匹配：节点路径 / 参数名 / 参数现值 / 属性文本（大小写不敏感）。"""
+        haystack = " ".join((
+            getattr(ref, "node_path", "") or "",
+            getattr(ref, "parm_name", "") or "",
+            getattr(ref, "raw", "") or "",
+            getattr(ref, "abs_path", "") or "",
+        )).lower()
+        return needle in haystack
 
     @staticmethod
     def _fmt_size(total):
@@ -1493,10 +1699,15 @@ class PackageProjectWindow(QWidget):
         return "{} B".format(total)
 
     def _group_size_text(self, indices):
-        """组内全部文件的去重体积（读不到大小的文件按 0 计）。"""
+        """组内全部文件的去重体积（读不到大小的文件按 0 计）。
+
+        ``indices`` 可能过期（refs 换了但表格还没重建）——越界索引直接跳过，
+        不让统计刷新炸掉整个窗口。
+        """
         files = set()
         for index in indices:
-            files.update(self._refs[index].files)
+            if 0 <= index < len(self._refs):
+                files.update(self._refs[index].files or [])
         total = 0
         for path in files:
             try:
@@ -1505,22 +1716,103 @@ class PackageProjectWindow(QWidget):
                 continue
         return self._fmt_size(total)
 
-    def _set_separator_row(self, row, label):
-        """分组分隔行：setSpan 合并 6 列的通栏分隔带（组名 · 条数 · 去重体积）。
+    def _set_separator_row(self, row, label, key="", indices=()):
+        """分组分隔行：通栏分隔带 + 分类级「全选 / 清空」（SVG01）。
 
-        不合并的话标签挤在 34px 勾选列里竖排折行、其余列留碎片空格，
-        交替行色还会漏出灰块（2026-12-08 用户反馈样式粗糙）。底色
-        INK_850（主题"分组底"）、文字 TEXT_2 加粗；不可选中、不可勾选。
+        分隔带是 setSpan 合并全部列的 cell widget：左侧分类名，中间
+        「N 项 · 选中 M · 体积」，右侧两个按钮。不合并的话标签挤在 34px
+        勾选列里竖排折行、其余列留碎片空格，交替行色还会漏出灰块
+        （2026-12-08 用户反馈样式粗糙）。底色 INK_850（主题"分组底"）、
+        文字 TEXT_2 加粗；不可选中、不可勾选。
+
+        「全选 / 清空」只作用于本分类（规划稿 §6.2：分类标题提供分类总数、
+        选中数、总容量，以及全选 / 清空）。
         """
-        cell = QTableWidgetItem(label)
-        cell.setFlags(Qt.ItemIsEnabled)         # 无 Selectable/Checkable
-        font = cell.font()
+        holder = QWidget()
+        holder.setObjectName("pkgSepHolder")
+        layout = QHBoxLayout(holder)
+        layout.setContentsMargins(10, 2, 10, 2)
+        layout.setSpacing(10)
+
+        name = QLabel(label)
+        name.setObjectName("pkgSepName")
+        font = name.font()
         font.setBold(True)
-        cell.setFont(font)
-        cell.setForeground(QColor(theme.color("TEXT_2")))
-        cell.setBackground(QColor(theme.color("INK_850")))
-        self._table.setItem(row, 0, cell)
+        name.setFont(font)
+        layout.addWidget(name)
+
+        self._sep_stats[key] = QLabel("")
+        self._sep_stats[key].setObjectName("pkgSepStats")
+        layout.addWidget(self._sep_stats[key])
+        layout.addStretch(1)
+
+        for text, checked in (("全选", True), ("清空", False)):
+            button = QPushButton(text)
+            button.setObjectName("pkgSepBtn")
+            button.setToolTip(
+                "只作用于「{}」分类".format(label))
+            button.clicked.connect(
+                lambda _checked=False, k=key, c=checked:
+                self._set_group_checked(k, c))
+            layout.addWidget(button)
+
+        self._table.setCellWidget(row, 0, holder)
         self._table.setSpan(row, 0, 1, self._table.columnCount())
+        self._sep_indices[key] = tuple(indices)
+        self._update_sep_stats(key)
+
+    def _update_sep_stats(self, key):
+        """刷新分类分隔行的「N 项 · 选中 M · 体积」。"""
+        label = self._sep_stats.get(key)
+        if label is None:
+            return
+        indices = tuple(i for i in self._sep_indices.get(key, ())
+                        if 0 <= i < len(self._refs))
+        checked = sum(1 for i in indices if i in self._checked)
+        label.setText("{} 项 · 选中 {} · {}".format(
+            len(indices), checked, self._group_size_text(indices)))
+
+    def _refresh_sep_stats(self):
+        """全部分类分隔行的统计（勾选变化时调，不重建表格）。"""
+        for key in list(self._sep_stats):
+            self._update_sep_stats(key)
+
+    def _set_group_checked(self, key, checked):
+        """分类级全选 / 清空：只改本分类的勾选，不影响其他分类。
+
+        规划稿测试用例：「分类全选不会误改其他分类」。
+        """
+        indices = tuple(i for i in self._sep_indices.get(key, ())
+                        if 0 <= i < len(self._refs))
+        if not indices:
+            return
+        if checked:
+            self._checked.update(indices)
+        else:
+            self._checked.difference_update(indices)
+        self._fill_table()
+
+    @staticmethod
+    def _attr_text(ref):
+        """属性列文本（SVG01 第 3 列）：形态 + 类型。
+
+        形态走 ``form.form_of`` 派生（不用 ``is_sequence``——UDIM 会误归序列，
+        「序列模板但磁盘仅 1 帧」会误归单帧）；类型取扩展名链（``.bgeo.sc``
+        整链优先）。
+        """
+        kind = form.form_of(ref)
+        label = {"single": "单帧", "sequence": "序列", "udim": "UDIM",
+                 "missing": "缺失"}.get(kind, kind)
+        files = getattr(ref, "files", None) or []
+        if kind == "udim" and files:
+            label = "UDIM · {} 块".format(len(files))
+        elif kind == "sequence" and files:
+            label = "序列 · {} 帧".format(len(files))
+        chain = paths._ext_chain(
+            getattr(ref, "raw", "") or getattr(ref, "abs_path", "") or "")
+        if chain:
+            return "{} · .{}".format(label, chain[0])
+        return label
 
     def _view_data_index(self, row):
         """表格行号 → 数据行号；分隔行 / 越界返回 None。"""
@@ -1543,11 +1835,17 @@ class PackageProjectWindow(QWidget):
         self._filling = True
         self._table.setUpdatesEnabled(False)
         self._table.clearSpans()                # 旧分隔带不随行数清掉
+        self._sep_stats = {}
+        self._sep_indices = {}
         self._build_row_map()
         self._table.setRowCount(len(self._row_map))
         for row, entry in enumerate(self._row_map):
             if entry[0] == "sep":
-                self._set_separator_row(row, entry[2])
+                key = entry[1]
+                indices = [e[1] for e in self._row_map
+                           if e[0] == "ref" and
+                           collect.group_key_for(self._refs[e[1]]) == key]
+                self._set_separator_row(row, entry[2], key, indices)
                 continue
             data_index = entry[1]
             ref = self._refs[data_index]
@@ -1607,6 +1905,7 @@ class PackageProjectWindow(QWidget):
                 check,
                 QTableWidgetItem(ref.node_path),
                 QTableWidgetItem(ref.parm_name),
+                QTableWidgetItem(self._attr_text(ref)),
                 QTableWidgetItem(ref.raw),
                 QTableWidgetItem(self._targets[data_index]
                                  if ref.parm_name and
@@ -1740,6 +2039,37 @@ class PackageProjectWindow(QWidget):
         return [ref for index, ref in enumerate(self._refs)
                 if index in self._checked]
 
+    def _set_hip_label(self, text):
+        """当前工程标签（SVG01「当前工程 shot_v001.hip」）。"""
+        if not hasattr(self, "_hip_label"):
+            return
+        self._hip_label.setText(text or "")
+
+    def _update_result_stats(self):
+        """扫描结果统计行（SVG01「15 个引用 · 14 个默认选中 · 1 个缺失」）。"""
+        if not hasattr(self, "_result_stats"):
+            return
+        total = len(self._refs)
+        checked = len(self._checked)
+        missing = sum(1 for ref in self._refs if ref.missing)
+        parts = ["{} 个引用".format(total), "{} 个已选中".format(checked)]
+        if missing:
+            parts.append("{} 个缺失".format(missing))
+        self._result_stats.setText(" · ".join(parts))
+        # 搜索过滤时提示当前显示数
+        if self._search_text:
+            shown = sum(1 for e in self._row_map if e[0] == "ref")
+            self._result_stats.setText(
+                "{} · 搜索命中 {} / {}".format(
+                    self._result_stats.text(), shown, total))
+
+    def _set_scan_badge(self, text, role="muted"):
+        if not hasattr(self, "_scan_badge"):
+            return
+        self._scan_badge.setText(text or "")
+        self._scan_badge.setProperty("htTextRole", role)
+        _repolish(self._scan_badge)
+
     def _selected_conflicts(self):
         """只按勾选引用重算布局冲突（报告 P2-01）。
 
@@ -1782,6 +2112,11 @@ class PackageProjectWindow(QWidget):
         if conflicts:
             parts.append("布局冲突 {} 处（禁止打包）".format(len(conflicts)))
         self._set_hint(" · ".join(parts), error=bool(conflicts))
+        self._refresh_sep_stats()
+        self._update_result_stats()
+        if hasattr(self, "_save_profile_btn"):
+            self._save_profile_btn.setEnabled(
+                bool(self._refs) and self._active_worker() is None)
         self._apply_btn.setEnabled(bool(refs) and not conflicts)
         # 「打包」/「打包+zip」是两个平级选项：只要勾选了引用且布局无冲突
         # 就都可用；后者不需要先单独打包一次（自动压缩在打包成功后触发）。
@@ -2414,6 +2749,8 @@ class PackageProjectWindow(QWidget):
         for widget in (self._scan_btn, self._reset_btn, self._apply_btn,
                        self._zip_btn, self._report_btn,
                        self._select_all_btn, self._clear_btn,
+                       self._save_profile_btn, self._mode_combo,
+                       self._profile_combo, self._search_edit,
                        self._table, self._root_combo, self._pkg_edit):
             widget.setEnabled(not busy)
         # 包根输出目录控件对 $HIP / $JOB 都可用；busy 时一律禁用

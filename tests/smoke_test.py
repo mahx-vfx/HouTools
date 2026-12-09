@@ -10494,19 +10494,21 @@ def main():
     assert _pkg_win.is_close_deferred() is False
     # 2026-11-20 用户要求列宽可拖：0=勾选列 Fixed/34px，数据列全部
     # Interactive（ResizeToContents/Stretch 模式 Qt 不响应鼠标拖动），
-    # 末列吸收余宽；初始宽度已按列给默认值。类型列并入状态列后共 6 列。
+    # 末列吸收余宽；初始宽度已按列给默认值。2026-12-09 按 SVG01 加「属性」
+    # 列（形态 + 类型）后共 7 列。
     _pkg_hdr = qtcompat.rewrap(_pkg_win._table.horizontalHeader(),
                                _QtW.QHeaderView)
-    assert _pkg_win._table.columnCount() == 6
+    assert _pkg_win._table.columnCount() == 7
     assert _pkg_win._table.horizontalHeaderItem(1).text() == "节点"
-    assert _pkg_win._table.horizontalHeaderItem(5).text() == "状态"
+    assert _pkg_win._table.horizontalHeaderItem(3).text() == "属性"
+    assert _pkg_win._table.horizontalHeaderItem(6).text() == "状态"
     assert _pkg_hdr.sectionResizeMode(0) == _QtW.QHeaderView.Fixed
-    for _col in (1, 2, 3, 4, 5):
+    for _col in (1, 2, 3, 4, 5, 6):
         assert _pkg_hdr.sectionResizeMode(_col) == \
             _QtW.QHeaderView.Interactive, _col
     assert _pkg_hdr.stretchLastSection() is True
     assert _pkg_win._table.columnWidth(0) == 34
-    assert _pkg_win._table.columnWidth(4) == 300
+    assert _pkg_win._table.columnWidth(5) == 300
     assert not hasattr(_pkg_win, "_include_output_check"), \
         "含空输出路径勾选已按用户要求移除"
     # 类型列并入状态列：缺失行带 缓存/引用 前缀，普通行 = 位置 + 数量
@@ -10515,6 +10517,16 @@ def main():
     def _view_row(win, data_index):
         """数据行号 → 表格行号（分组分隔行占行，映射经 _row_map）。"""
         return win._row_map.index(("ref", data_index))
+
+    def _sep_text(win, row):
+        """分隔行文本（2026-12-09 起分隔行是 cell widget：分类名 + 统计）。"""
+        from PySide6.QtWidgets import QLabel as _QL
+        holder = win._table.cellWidget(row, 0)
+        assert holder is not None, "分隔行应是 cell widget"
+        parts = []
+        for label in holder.findChildren(_QL):
+            parts.append(label.text())
+        return " · ".join(p for p in parts if p)
 
     _pkg_win._refs = [pkg_collect.Ref(
         kind="input", node_path="/obj/a", parm_name="file",
@@ -10526,12 +10538,12 @@ def main():
     _pkg_win._fill_table()
     app.processEvents()
     # 分组顺序按 DISPLAY_GROUPS：渲染输出(数据1) → 贴图(数据0)
-    assert _pkg_win._table.item(0, 0).text() == "渲染输出 · 1 条 · 0 B"
-    assert _pkg_win._table.item(2, 0).text() == "贴图 · 1 条 · 0 B"
+    assert _sep_text(_pkg_win, 0).startswith("渲染输出"), _sep_text(_pkg_win, 0)
+    assert _sep_text(_pkg_win, 2).startswith("贴图"), _sep_text(_pkg_win, 2)
     assert _pkg_win._table.rowCount() == 4, _pkg_win._row_map
-    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 5).text() == \
+    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 6).text() == \
         "$HIP 内 · 1 个文件"
-    assert _pkg_win._table.item(_view_row(_pkg_win, 1), 5).text() == \
+    assert _pkg_win._table.item(_view_row(_pkg_win, 1), 6).text() == \
         "缓存缺失"
 
     # 缓存目录行（rewrite_dir）同样按 in_hip 标「$HIP 内」+ 成功色
@@ -10553,12 +10565,12 @@ def main():
     _pkg_win._fill_table()
     app.processEvents()
     # 同属「缓存」组的两行：分隔行(0) + 数据行(1)(2)
-    assert _pkg_win._table.item(0, 0).text().startswith("缓存 · 2 条")
-    _cache0 = _pkg_win._table.item(_view_row(_pkg_win, 0), 5)
+    assert _sep_text(_pkg_win, 0).startswith("缓存"), _sep_text(_pkg_win, 0)
+    _cache0 = _pkg_win._table.item(_view_row(_pkg_win, 0), 6)
     assert _cache0.text() == "$HIP 内 · 缓存目录 · 1 帧", _cache0.text()
     assert _cache0.foreground().color() == _QColor(
         _theme.color("SUCCESS_TEXT"))
-    _cache1 = _pkg_win._table.item(_view_row(_pkg_win, 1), 5)
+    _cache1 = _pkg_win._table.item(_view_row(_pkg_win, 1), 6)
     assert _cache1.text() == "缓存目录 · 1 帧", _cache1.text()
     assert _cache1.foreground().color() == _QColor(_theme.color("TEXT"))
     print("package cache row color OK")
@@ -10581,7 +10593,7 @@ def main():
     _pkg_win._targets = ["$HIP/tex/a.jpg"]
     _pkg_win._fill_table()
     app.processEvents()
-    _abs_row = _pkg_win._table.item(_view_row(_pkg_win, 0), 5)
+    _abs_row = _pkg_win._table.item(_view_row(_pkg_win, 0), 6)
     assert _abs_row.text() == "$HIP 内 · 1 个文件", _abs_row.text()
     assert _abs_row.foreground().color() == _QColor(_theme.color("TEXT"))
     # 表达式接管行：写法是表达式源码、条件①无法判定，统一警告色
@@ -10591,7 +10603,7 @@ def main():
         files=["D:/p/geo/a.0001.bgeo.sc"], in_hip=True, expr_locked=True)]
     _pkg_win._fill_table()
     app.processEvents()
-    _el_row = _pkg_win._table.item(_view_row(_pkg_win, 0), 5)
+    _el_row = _pkg_win._table.item(_view_row(_pkg_win, 0), 6)
     assert _el_row.text() == "$HIP 内 · 表达式接管 · 1 个文件", \
         _el_row.text()
     assert _el_row.foreground().color() == _QColor(
@@ -10647,11 +10659,11 @@ def main():
     _pkg_win._targets = ["$HIP/geo/defgeo.bgeo"]
     _pkg_win._fill_table()
     app.processEvents()
-    assert _pkg_win._table.item(0, 0).text().startswith("内置资源 · 1 条")
-    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 5).text()\
+    assert _sep_text(_pkg_win, 0).startswith("内置资源")
+    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 6).text()\
         .startswith("内置 · "), \
-        _pkg_win._table.item(_view_row(_pkg_win, 0), 5).text()
-    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 3).text() == \
+        _pkg_win._table.item(_view_row(_pkg_win, 0), 6).text()
+    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 4).text() == \
         "$HH/geo/defgeo.bgeo"
     _pkg_win._update_status()
     assert "内置 1 个" in _pkg_win._hint_label.text(), \
@@ -10948,13 +10960,13 @@ def main():
     _pkg_win._fill_table()
     # 只重建表格、没调 _update_status 时表头也必须已同步（截图脚本就这么用）
     assert _pkg_hdr.check_state == _PkgQt.Checked
-    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 5).text() == \
+    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 6).text() == \
         "$HIP 内 · 序列 2 帧", \
-        _pkg_win._table.item(_view_row(_pkg_win, 0), 5).text()
-    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 4).text() == \
+        _pkg_win._table.item(_view_row(_pkg_win, 0), 6).text()
+    assert _pkg_win._table.item(_view_row(_pkg_win, 0), 5).text() == \
         "$HIP/tex/images/untitled/" + _expr_tail
     assert "表达式" in _pkg_win._table.item(
-        _view_row(_pkg_win, 0), 4).toolTip()
+        _view_row(_pkg_win, 0), 5).toolTip()
     _pkg_win._update_status()
     assert _pkg_hdr.check_state == _PkgQt.Checked
     # 还原成 2 条 fixture、只勾第 2 行（与进入本段时一致，供后续断言使用）
@@ -12980,6 +12992,95 @@ def main():
     finally:
         shutil.rmtree(_droot2, ignore_errors=True)
     print("Package batch/discovery panels OK")
+
+    # ------------------------------------------------------------------
+    # SVG01 P0/P1（2026-12-09）：分类级全选/清空 + 分隔行选中数、属性列、
+    # 搜索过滤、工作模式切换。分类操作**不得误改其他分类**（规划稿用例）。
+    # ------------------------------------------------------------------
+    from PySide6.QtWidgets import QLabel as _QLabel2
+    from PySide6.QtWidgets import QPushButton as _QPB2
+
+    _pg_win = _pkg_window_mod.PackageProjectWindow(None)
+    _pg_seq = ["a.%04d.bgeo.sc" % f for f in range(1001, 1011)]
+    _pg_win._refs = [
+        _rref("/obj/geo1/fcA", "basedir", "D:/p/a.bgeo.sc", _pg_seq,
+              "$F", True, "output"),
+        _rref("/obj/geo1/fcB", "basedir", "D:/p/b.bgeo.sc",
+              ["b.1001.bgeo.sc"], "$F", True, "output"),
+        _rref("/obj/geo1/ps1", "basecolor_texture", "D:/p/t.exr",
+              ["t.exr"], "", False, "input"),
+        _rref("/obj/geo1/ps2", "basecolor_texture", "D:/p/u.exr",
+              ["u.exr"], "", False, "input"),
+    ]
+    _pg_win._hip_dir = "D:/p"
+    _pg_win._checked = {0, 1, 2, 3}
+    _pg_win._fill_table()
+    app.processEvents()
+
+    def _pg_sep_text(row):
+        holder = _pg_win._table.cellWidget(row, 0)
+        assert holder is not None, "分隔行应是 cell widget"
+        return " · ".join(l.text() for l in holder.findChildren(_QLabel2)
+                          if l.text())
+
+    # 分隔行：分类名 · N 项 · 选中 M · 体积 + 全选/清空按钮
+    _pg_sep_rows = [r for r, e in enumerate(_pg_win._row_map)
+                    if e[0] == "sep"]
+    assert len(_pg_sep_rows) == 2
+    for _row in _pg_sep_rows:
+        _holder = _pg_win._table.cellWidget(_row, 0)
+        _buttons = [b.text() for b in _holder.findChildren(_QPB2)]
+        assert _buttons == ["全选", "清空"], _buttons
+        assert "项 · 选中" in _pg_sep_text(_row)
+    assert _pg_sep_text(_pg_sep_rows[0]).startswith("缓存")
+
+    # 分类级清空：只影响本分类
+    _pg_win._set_group_checked("cache", False)
+    assert _pg_win._checked == {2, 3}, \
+        "分类清空不得误改其他分类: %s" % sorted(_pg_win._checked)
+    # 分类级全选
+    _pg_win._set_group_checked("cache", True)
+    assert _pg_win._checked == {0, 1, 2, 3}
+    # 统计随勾选更新
+    _pg_win._set_group_checked("cache", False)
+    _pg_win._fill_table()
+    app.processEvents()
+    assert "选中 0" in _pg_sep_text(_pg_sep_rows[0])
+    assert "选中 2" in _pg_sep_text(_pg_sep_rows[1])
+
+    # 属性列（形态 + 类型）
+    _pg_row0 = _pg_win._row_map.index(("ref", 0))
+    assert _pg_win._table.item(_pg_row0, 3).text() == "序列 · 10 帧 · .bgeo.sc"
+    _pg_row1 = _pg_win._row_map.index(("ref", 1))
+    assert _pg_win._table.item(_pg_row1, 3).text() == "序列 · 1 帧 · .bgeo.sc", \
+        "序列模板但磁盘仅 1 帧必须仍标序列"
+    _pg_row2 = _pg_win._row_map.index(("ref", 2))
+    assert _pg_win._table.item(_pg_row2, 3).text() == "单帧 · .exr"
+
+    # 搜索过滤：只过滤显示，不改勾选集合
+    _pg_win._checked = {0, 1, 2, 3}
+    _pg_win._search_edit.setText("fcA")
+    app.processEvents()
+    assert [e[1] for e in _pg_win._row_map if e[0] == "ref"] == [0]
+    assert _pg_win._checked == {0, 1, 2, 3}, "搜索不得改勾选集合"
+    _pg_win._search_edit.setText("")
+    app.processEvents()
+    assert len([e for e in _pg_win._row_map if e[0] == "ref"]) == 4
+
+    # 工作模式：手动选择下方案下拉禁用
+    assert _pg_win._mode_combo.currentData() == "manual"
+    assert not _pg_win._profile_combo.isEnabled(), \
+        "手动选择模式不应启用方案下拉"
+    _pg_win._mode_combo.setCurrentIndex(1)
+    assert _pg_win._profile_combo.isEnabled()
+    _pg_win._mode_combo.setCurrentIndex(0)
+    assert not _pg_win._profile_combo.isEnabled()
+
+    # 统计行
+    assert "个引用" in _pg_win._result_stats.text()
+    assert _pg_win._save_profile_btn.isEnabled()
+    _pg_win.deleteLater()
+    print("Package SVG01 group ops/search/attr OK")
 
     # ------------------------------------------------------------------
     # Package Project 增强（2026-11-19）：类型分类 / 默认包名 / 参数前缀 /
