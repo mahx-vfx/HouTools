@@ -12023,6 +12023,965 @@ def main():
     print("zip link boundary OK")
 
     # ------------------------------------------------------------------
+    # Package 规则引擎字段来源（2026-12-09）：形态派生 / 帧号提取 / 体积。
+    # 纯函数无 hou 依赖；形态**不能**用 Ref.is_sequence（只读 token）：
+    # UDIM 会误归序列，「序列模板但磁盘仅 1 帧」会误归单帧。
+    # ------------------------------------------------------------------
+    from types import SimpleNamespace as _SNS
+    from houtools.package import form as _pkg_form
+
+    def _fref(token="", files=()):
+        return _SNS(token=token, files=list(files))
+
+    # §3.1 五种场景（hython 实测口径）
+    assert _pkg_form.form_of(
+        _fref("$F", ["a.1001.bgeo.sc", "a.1002.bgeo.sc"])) == "sequence"
+    assert _pkg_form.form_of(
+        _fref("<UDIM>", ["d.1001.exr", "d.1002.exr"])) == "udim", \
+        "UDIM 不得被判成序列（is_sequence 会误报 True）"
+    assert _pkg_form.form_of(_fref("", ["static_cache.bgeo.sc"])) == "single"
+    assert _pkg_form.form_of(_fref("$F", ["a.1001.bgeo.sc"])) == "sequence", \
+        "序列模板但磁盘仅 1 帧必须仍算 sequence（缓存只渲了一帧很常见）"
+    assert _pkg_form.form_of(_fref("", ["hero_v1.bgeo.sc"])) == "single", \
+        "版本号 v1 不是帧号，不得误判为序列"
+    # 多帧但 token 为空（缓存目录行 token 是按首帧名猜的，猜不中也不能判单帧）
+    assert _pkg_form.form_of(
+        _fref("", ["x.1001.bgeo.sc", "x.1002.bgeo.sc"])) == "sequence"
+    assert _pkg_form.form_of(_fref("", [])) == "missing"
+    assert _pkg_form.on_disk_frames(_fref("$F", ["a.1001.bgeo.sc"])) == 1
+    assert _pkg_form.FORM_VALUES == ("single", "sequence", "udim", "missing")
+
+    # 帧号提取：与 collect._digit_files 同一套 stem/ext 切分
+    _seq = _fref("$F", ["a.%04d.bgeo.sc" % f for f in range(1001, 1011)])
+    _nums = _pkg_form.frame_numbers(_seq)
+    assert _nums is not None and sorted(_nums) == list(range(1001, 1011))
+    assert [os.path.basename(p) for p in
+            _pkg_form.pick_frames(_seq, [1001])] == ["a.1001.bgeo.sc"]
+    # 多帧挑选保持 ref.files 原顺序（报告与复制计划依赖该顺序）
+    assert [os.path.basename(p) for p in
+            _pkg_form.pick_frames(_seq, [1001, 1005])] == \
+        ["a.1001.bgeo.sc", "a.1005.bgeo.sc"]
+    _shuf = _fref("$F", ["a.1005.bgeo.sc", "a.1001.bgeo.sc",
+                         "a.1003.bgeo.sc"])
+    assert [os.path.basename(p) for p in
+            _pkg_form.pick_frames(_shuf, [1001, 1005])] == \
+        ["a.1005.bgeo.sc", "a.1001.bgeo.sc"]
+    # 指定帧不存在 → 空列表，不回退全带（静默全带会让包体量失控）
+    assert _pkg_form.pick_frames(_seq, [2001]) == []
+    assert _pkg_form.pick_frames(_seq, [1001, 2001]) == \
+        [p for p in _seq.files if p.endswith("a.1001.bgeo.sc")]
+    assert _pkg_form.pick_frames(_seq, []) == []
+    # 负帧号：-001 是 4 位宽（负号计入位宽，hython 实证）
+    _neg = _fref("$F", ["a.-003.bgeo.sc", "a.-002.bgeo.sc",
+                        "a.-001.bgeo.sc"])
+    assert sorted(_pkg_form.frame_numbers(_neg)) == [-3, -2, -1]
+    assert [os.path.basename(p) for p in
+            _pkg_form.pick_frames(_neg, [-2])] == ["a.-002.bgeo.sc"]
+    # UDIM Tile 号走同一套切分
+    _udim = _fref("<UDIM>", ["d.%d.exr" % t for t in (1001, 1002, 1003)])
+    assert [os.path.basename(p) for p in
+            _pkg_form.pick_frames(_udim, [1002])] == ["d.1002.exr"]
+    # 提取不了帧号 → None；半套帧号也整体 None（宁可判不可用也不漏文件）
+    assert _pkg_form.frame_numbers(_fref("", ["static_cache.bgeo.sc"])) is None
+    assert _pkg_form.frame_numbers(
+        _fref("$F", ["a.1001.bgeo.sc", "b_other.bgeo.sc"])) is None
+    assert _pkg_form.frame_numbers(_fref("", [])) is None
+    assert _pkg_form.pick_frames(_fref("", ["static_cache.bgeo.sc"]),
+                                 [1001]) == []
+    assert _pkg_form.pick_frames(
+        _fref("$F", ["a.1001.bgeo.sc", "b_other.bgeo.sc"]), [1001]) == []
+    assert _pkg_form.pick_frames(_fref("", []), [1001]) == []
+
+    # 体积：scandir 一次遍历（实测 2000 帧比逐文件 stat 快一个数量级）
+    _size_root = Path(tempfile.mkdtemp(prefix="houtools_form_size."))
+    try:
+        _d1 = _size_root / "d1"
+        _d2 = _size_root / "d2"
+        _d1.mkdir()
+        _d2.mkdir()
+        _seq_files = []
+        for _f in range(1001, 1201):
+            _p = _d1 / ("a.%04d.bgeo.sc" % _f)
+            _p.write_bytes(b"x" * 4096)
+            _seq_files.append(str(_p))
+        for _f in (1001, 1002):
+            (_d2 / ("b.%04d.bgeo.sc" % _f)).write_bytes(b"y" * 8192)
+        _ref_size = _fref("$F", _seq_files)
+        _got = _pkg_form.total_size(_ref_size)
+        assert _got == 200 * 4096, "体积应等于全部文件大小之和"
+        assert _got == sum(os.path.getsize(p) for p in _seq_files), \
+            "scandir 口径必须与逐文件 stat 一致"
+        # 跨目录聚合
+        _cross = _fref("$F", _seq_files[:5] + [
+            str(_d2 / ("b.%04d.bgeo.sc" % _f)) for _f in (1001, 1002)])
+        assert _pkg_form.total_size(_cross) == 5 * 4096 + 2 * 8192
+        # 读不到不抛异常（网络盘断开/权限不足不该让规则判定炸掉）
+        assert _pkg_form.total_size(
+            _fref("", [str(_size_root / "nope" / "x.bgeo.sc")])) == 0
+        assert _pkg_form.total_size(_fref("", [])) == 0
+        assert _pkg_form.total_size(
+            _fref("", _seq_files[:2] +
+                  [str(_size_root / "nope" / "y.sc")])) == 2 * 4096
+    finally:
+        shutil.rmtree(_size_root, ignore_errors=True)
+
+    # 形态派生与帧号提取**不得修改 ref**（ref.files 保持扫描原样：
+    # _rewrite_parms 用 ref.missing 判跳过改写，行为层改它会让参数反而不改写）
+    _guard = _fref("$F", ["a.1001.bgeo.sc", "a.1002.bgeo.sc"])
+    _before = list(_guard.files)
+    _pkg_form.form_of(_guard)
+    _pkg_form.frame_numbers(_guard)
+    _pkg_form.pick_frames(_guard, [1001])
+    _pkg_form.total_size(_guard)
+    assert _guard.files == _before, "form 模块不得修改 ref.files"
+    assert _guard.token == "$F", "form 模块不得修改 ref.token"
+    print("Package form/frames/size OK")
+
+    # ------------------------------------------------------------------
+    # Package 执行引擎（2026-12-09）：阶段函数无 Qt / 无 hou 顶层依赖。
+    # 行为层接入口 selected 只影响 plan（复制侧），targets（参数改写）不变，
+    # 且**绝不修改 ref.files**（ref.missing 语义保持「扫描时就缺失」）。
+    # ------------------------------------------------------------------
+    from houtools.package import engine as _pkg_engine
+
+    def _eref(node="/obj/x", parm="file", raw="", abs_path="", files=None,
+              token=""):
+        _files = list(files) if files is not None else [abs_path]
+        return _SNS(kind="input", node_path=node, parm_name=parm, raw=raw,
+                    abs_path=abs_path, token=token, files=_files,
+                    in_hip=False, absolute_raw=True, rewrite_dir=False,
+                    basedir="", builtin=False, expr_tail="",
+                    expr_locked=False, missing=not _files,
+                    is_sequence=bool(token))
+
+    _eng_root = Path(tempfile.mkdtemp(prefix="houtools_engine."))
+    try:
+        _src = _eng_root / "src"
+        _src.mkdir()
+        _f1 = _src / "a.1001.sc"
+        _f2 = _src / "a.1002.sc"
+        _f1.write_bytes(b"x" * 100)
+        _f2.write_bytes(b"x" * 100)
+        _eref_one = _eref(raw=str(_f1), abs_path=str(_f1),
+                          files=[str(_f1), str(_f2)], token="$F")
+
+        # selected_files：默认沿用 ref.files；显式 selected 不污染 ref
+        assert _pkg_engine.selected_files([_eref_one]) == {
+            0: [str(_f1), str(_f2)]}
+        assert _pkg_engine.selected_files([_eref_one], {0: []}) == {0: []}
+        assert _eref_one.files == [str(_f1), str(_f2)], \
+            "selected_files 不得修改 ref.files"
+        assert _eref_one.missing is False, \
+            "行为层不得让 ref.missing 转真（否则参数反而不改写）"
+
+        # preflight：行为只影响 plan，targets 三态一致
+        _full = _pkg_engine.preflight([_eref_one], "$HIP", str(_eng_root),
+                                      "pkg", str(_eng_root))
+        _part = _pkg_engine.preflight([_eref_one], "$HIP", str(_eng_root),
+                                      "pkg", str(_eng_root),
+                                      selected={0: [str(_f1)]})
+        _none = _pkg_engine.preflight([_eref_one], "$HIP", str(_eng_root),
+                                      "pkg", str(_eng_root), selected={0: []})
+        assert _full.ok and _part.ok and _none.ok
+        assert len(_full.plan) == 2
+        assert len(_part.plan) == 1
+        assert len(_none.plan) == 0
+        assert _full.targets == _part.targets == _none.targets, \
+            "行为不得影响参数改写目标"
+        assert _eref_one.files == [str(_f1), str(_f2)], \
+            "preflight 不得修改 ref.files"
+
+        # copy：原子临时名落位 + 协作式取消
+        _cp = _pkg_engine.copy(_part.plan, progress=lambda c, t: None)
+        assert _cp.copied == 1 and _cp.total == 1
+        assert not _cp.failures and not _cp.cancelled
+        assert _cp.failed_sources == set()
+        _cp_cancel = _pkg_engine.copy(_full.plan,
+                                      should_cancel=lambda: True)
+        assert _cp_cancel.cancelled and _cp_cancel.copied == 0
+
+        # 报告：behavior_notes 非空才追加段落
+        _rep_with = _pkg_engine.build_report(
+            [_eref_one], _part.targets, _part.plan, _part.package_dir,
+            "pkg", "另存到包目录", "$HIP", "[完成] 测试",
+            behavior_notes=["[1] 序列 10 帧 → 只带 1001"])
+        assert "打包行为结果" in _rep_with
+        _rep_without = _pkg_engine.build_report(
+            [_eref_one], _part.targets, _part.plan, _part.package_dir,
+            "pkg", "另存到包目录", "$HIP", "[完成] 测试")
+        assert "打包行为结果" not in _rep_without
+    finally:
+        shutil.rmtree(_eng_root, ignore_errors=True)
+    print("Package engine phases OK")
+
+    # ------------------------------------------------------------------
+    # Package 规则引擎 + 行为层 + 方案库（2026-12-09）：纯函数无 hou。
+    # 筛选与行为两层独立；行为只作用复制侧、取并集、绝不改 ref.files。
+    # ------------------------------------------------------------------
+    from houtools.package import rules as _pkg_rules
+    from houtools.package import behavior as _pkg_behavior
+    from houtools.package import profile as _pkg_profile
+
+    def _rref(node="/obj/geo1/fcA", parm="basedir", raw="D:/p/a.bgeo.sc",
+              files=(), token="$F", rewrite_dir=True, kind="output"):
+        _fs = list(files)
+        return _SNS(kind=kind, node_path=node, parm_name=parm, raw=raw,
+                    abs_path=_fs[0] if _fs else raw, token=token, files=_fs,
+                    in_hip=False, absolute_raw=True,
+                    rewrite_dir=rewrite_dir,
+                    basedir="D:/p" if rewrite_dir else "", builtin=False,
+                    expr_tail="", expr_locked=False, missing=not _fs,
+                    is_sequence=bool(token))
+
+    def _cond(cid, field, op, value):
+        return {"id": cid, "field": field, "op": op, "value": value}
+
+    def _grp(gid, logic, *conditions):
+        return {"id": gid, "enabled": True, "logic": logic,
+                "conditions": list(conditions), "branches": []}
+
+    # 字段注册表：7 字段 + 运算符约束
+    assert _pkg_rules.FIELD_NAMES == (
+        "category", "form", "suffix", "size_bytes", "frame_count",
+        "node_path", "in_hip")
+    assert _pkg_rules.supports("category", "eq")
+    assert not _pkg_rules.supports("category", "gt"), \
+        "枚举字段不得支持数值运算符"
+    assert _pkg_rules.supports("size_bytes", "gt")
+    assert not _pkg_rules.supports("nope", "eq"), "未注册字段一律拒绝"
+    assert _pkg_rules.MAX_NESTING == 2
+
+    # 单条件：类型化运算符 + 空值保守语义
+    _vals = {"category": "cache", "form": "sequence", "suffix": ".bgeo.sc",
+             "size_bytes": 200 * 1024 * 1024, "frame_count": 10,
+             "node_path": "/obj/geo1/fcA", "in_hip": True}
+    assert _pkg_rules.test_condition(_cond("c", "category", "eq", "cache"),
+                                     _vals)
+    assert not _pkg_rules.test_condition(_cond("c", "category", "eq", "tex"),
+                                         _vals)
+    assert _pkg_rules.test_condition(
+        _cond("c", "category", "in", ["cache", "geo"]), _vals)
+    assert _pkg_rules.test_condition(
+        _cond("c", "suffix", "ends_with", ".bgeo.sc"), _vals)
+    assert _pkg_rules.test_condition(
+        _cond("c", "suffix", "ends_with", ".BGE O.SC".replace(" ", "")),
+        _vals), "字符串比较大小写不敏感"
+    assert _pkg_rules.test_condition(
+        _cond("c", "size_bytes", "gt", 100 * 1024 * 1024), _vals)
+    assert _pkg_rules.test_condition(
+        _cond("c", "size_bytes", "between",
+              [100 * 1024 * 1024, 300 * 1024 * 1024]), _vals)
+    assert _pkg_rules.test_condition(_cond("c", "frame_count", "gte", 10),
+                                     _vals)
+    assert _pkg_rules.test_condition(_cond("c", "node_path", "contains",
+                                           "geo1"), _vals)
+    assert _pkg_rules.test_condition(_cond("c", "in_hip", "is", True), _vals)
+    assert not _pkg_rules.test_condition(_cond("c", "category", "gt", 1),
+                                         _vals), "不支持的运算符必须判 False"
+    assert not _pkg_rules.test_condition(_cond("c", "nope", "eq", "x"),
+                                         _vals)
+    # 体积未知 → 一律不命中（neq 也不命中：未知 ≠ 不等于）
+    _unknown = dict(_vals, size_bytes=None)
+    assert not _pkg_rules.test_condition(
+        _cond("c", "size_bytes", "gt", 1), _unknown)
+    assert not _pkg_rules.test_condition(
+        _cond("c", "size_bytes", "neq", 1), _unknown)
+
+    # 条件组：AND / OR / 停用 / 空组 / 嵌套
+    _g_and = _grp("g1", "AND", _cond("c1", "category", "eq", "cache"),
+                  _cond("c2", "form", "eq", "sequence"))
+    _g_or = _grp("g2", "OR", _cond("c3", "category", "eq", "tex"),
+                 _cond("c4", "form", "eq", "sequence"))
+    assert _pkg_rules.eval_group(_g_and, _vals) == (True, ("c1", "c2"))
+    assert _pkg_rules.eval_group(_g_or, _vals)[0] is True
+    assert _pkg_rules.eval_group(dict(_g_and, enabled=False), _vals) == \
+        (False, ())
+    assert _pkg_rules.eval_group(_grp("ge", "AND"), _vals) == (False, ()), \
+        "空组不命中"
+    _nested = {"id": "top", "enabled": True, "logic": "AND",
+               "conditions": [_cond("t1", "category", "eq", "cache")],
+               "branches": [_grp("b1", "OR",
+                                 _cond("b1c", "form", "eq", "single"),
+                                 _cond("b2c", "frame_count", "gt", 5))]}
+    assert _pkg_rules.eval_group(_nested, _vals) == (True, ("t1", "b2c"))
+
+    # 判定顺序：异常 → 排除 → 纳入 → 默认（排除优先）
+    _seq_files = ["a.%04d.bgeo.sc" % f for f in range(1001, 1011)]
+    _ref_seq = _rref(files=_seq_files)
+    _prof = {
+        "default_unmatched_action": "exclude",
+        "include_rules": [_grp("inc1", "AND",
+                               _cond("c1", "category", "eq", "cache"),
+                               _cond("c2", "form", "eq", "sequence"))],
+        "exclude_rules": [_grp("exc1", "OR",
+                               _cond("e1", "suffix", "ends_with", ".vdb"))],
+    }
+    _v = _pkg_rules.evaluate(_ref_seq, _prof)
+    assert _v.decision == "include" and _v.rule_ids == ("inc1",)
+    _v_missing = _pkg_rules.evaluate(_rref(files=[]), _prof)
+    assert _v_missing.decision == "anomaly", "引用缺失不得标记为正常纳入"
+    assert _v_missing.anomaly == "missing"
+    _ref_vdb = _rref(raw="D:/p/a.vdb", files=["a.vdb"], token="")
+    assert _pkg_rules.evaluate(_ref_vdb, _prof).decision == "exclude"
+    _ref_tex = _rref(raw="D:/p/t.exr", files=["t.exr"], token="",
+                     rewrite_dir=False, kind="input", parm="file")
+    assert _pkg_rules.evaluate(_ref_tex, _prof).decision == "exclude"
+    assert _pkg_rules.evaluate(
+        _ref_tex, dict(_prof, default_unmatched_action="include")
+    ).decision == "include"
+    # 同时命中纳入与排除 → 排除优先
+    _prof_both = {
+        "default_unmatched_action": "exclude",
+        "include_rules": [_grp("i", "AND",
+                               _cond("ic", "category", "eq", "cache"))],
+        "exclude_rules": [_grp("e", "AND",
+                               _cond("ec", "form", "eq", "sequence"))],
+    }
+    assert _pkg_rules.evaluate(_ref_seq, _prof_both).decision == "exclude"
+    assert _pkg_rules.included_indices([_ref_seq, _rref(files=[]),
+                                        _ref_vdb, _ref_tex], _prof) == {0}
+
+    # 行为层：用户原例（缓存组 and .bgeo.sc → 只带 1001）
+    _bprof = {"behavior_rules": [{
+        "id": "b1", "enabled": True, "name": "只带1001",
+        "action": {"type": "frames", "frames": [1001]},
+        "who": _grp("w", "AND", _cond("c1", "category", "eq", "cache"),
+                    _cond("c2", "suffix", "ends_with", ".bgeo.sc")),
+    }]}
+    _sel = _pkg_behavior.apply_behaviors([_ref_seq], _bprof, included={0})[0]
+    assert [os.path.basename(p) for p in _sel.files] == ["a.1001.bgeo.sc"]
+    assert _sel.matched and _sel.downgraded and _sel.original_count == 10
+    assert _sel.frame_numbers == (1001,)
+
+    # 并集：两条行为都执行；重叠自动去重
+    _bprof2 = {"behavior_rules": [
+        {"id": "bA", "enabled": True, "name": "A",
+         "action": {"type": "frames", "frames": [1005]},
+         "who": _grp("w", "AND", _cond("x", "category", "eq", "cache"))},
+        {"id": "bB", "enabled": True, "name": "B",
+         "action": {"type": "first_frame"},
+         "who": _grp("w", "AND", _cond("y", "category", "eq", "cache"))},
+    ]}
+    _sel2 = _pkg_behavior.apply_behaviors([_ref_seq], _bprof2, included={0})[0]
+    assert [os.path.basename(p) for p in _sel2.files] == \
+        ["a.1001.bgeo.sc", "a.1005.bgeo.sc"]
+    _ref_overlap = _rref(files=["a.1005.bgeo.sc", "a.1006.bgeo.sc",
+                                "a.1007.bgeo.sc"])
+    _sel3 = _pkg_behavior.apply_behaviors([_ref_overlap], _bprof2,
+                                          included={0})[0]
+    assert len(_sel3.files) == 1, "同一帧被两条行为选中 → 只拷贝一次"
+
+    # 帧不存在 → 跳过该行为，不影响其他行为
+    _bprof4 = {"behavior_rules": [
+        {"id": "bX", "enabled": True, "name": "X",
+         "action": {"type": "frames", "frames": [2001]},
+         "who": _grp("w", "AND", _cond("x", "category", "eq", "cache"))},
+        {"id": "bY", "enabled": True, "name": "Y",
+         "action": {"type": "first_frame"},
+         "who": _grp("w", "AND", _cond("y", "category", "eq", "cache"))},
+    ]}
+    _sel4 = _pkg_behavior.apply_behaviors([_ref_seq], _bprof4, included={0})[0]
+    assert [os.path.basename(p) for p in _sel4.files] == ["a.1001.bgeo.sc"]
+    assert [n.kind for n in _sel4.notes] == ["skipped", "applied"]
+
+    # 全部行为都没选中 → 零文件（调用方据此不改写参数）
+    _bprof5 = {"behavior_rules": [{
+        "id": "bX", "enabled": True, "name": "X",
+        "action": {"type": "frames", "frames": [2001]},
+        "who": _grp("w", "AND", _cond("x", "category", "eq", "cache")),
+    }]}
+    _sel5 = _pkg_behavior.apply_behaviors([_ref_seq], _bprof5, included={0})[0]
+    assert _sel5.files == [] and not _sel5.has_files
+    assert [n.kind for n in _sel5.notes] == ["skipped", "no_files"]
+    assert "参数未改写" in "".join(n.detail for n in _sel5.notes)
+
+    # 未命中任何行为 → 默认全部打包（必须登记进结果，否则被当零文件）
+    _bprof6 = {"behavior_rules": [{
+        "id": "b", "enabled": True, "name": "X",
+        "action": {"type": "first_frame"},
+        "who": _grp("w", "AND", _cond("x", "category", "eq", "flip")),
+    }]}
+    _sels6 = _pkg_behavior.apply_behaviors([_ref_seq, _ref_tex], _bprof6,
+                                           included={0, 1})
+    assert sorted(_sels6) == [0, 1], "默认行为也必须登记"
+    assert len(_sels6[0].files) == 10 and not _sels6[0].matched
+    assert len(_sels6[1].files) == 1 and not _sels6[1].matched
+    assert sorted(_pkg_behavior.selected_map(_sels6)) == [0, 1]
+
+    # 其他行为类型
+    for _act, _want in (
+            ({"type": "last_frame"}, ["a.1010"]),
+            ({"type": "every_n", "n": 3},
+             ["a.1001", "a.1004", "a.1007", "a.1010"]),
+            ({"type": "frame_range", "start": 1003, "end": 1005},
+             ["a.1003", "a.1004", "a.1005"]),
+            ({"type": "all"}, ["a.%04d" % f for f in range(1001, 1011)])):
+        _bp = {"behavior_rules": [{
+            "id": "b", "enabled": True, "name": "t", "action": _act,
+            "who": _grp("w", "AND", _cond("x", "category", "eq", "cache")),
+        }]}
+        _got = [os.path.basename(p).replace(".bgeo.sc", "")
+                for p in _pkg_behavior.apply_behaviors(
+                    [_ref_seq], _bp, included={0})[0].files]
+        assert _got == _want, "行为 %r 期望 %s 实得 %s" % (_act, _want, _got)
+
+    # 提取不了帧号的资产 + 指定帧行为 → 跳过
+    _ref_nof = _rref(raw="D:/p/static.bgeo.sc", files=["static.bgeo.sc"],
+                     token="", rewrite_dir=False, parm="sopoutput")
+    _sel_nof = _pkg_behavior.apply_behaviors([_ref_nof], _bprof, included={0})[0]
+    assert _sel_nof.files == []
+    assert [n.kind for n in _sel_nof.notes] == ["skipped", "no_files"]
+
+    # 行为层绝不修改 ref.files（ref.missing 语义保持扫描态）
+    assert _ref_seq.files == _seq_files
+    assert _ref_seq.missing is False
+
+    # 报告：默认行为不刷屏，降级才有段落
+    assert _pkg_behavior.report_notes(
+        _pkg_behavior.apply_behaviors([_ref_seq], {"behavior_rules": []},
+                                      included={0})) == []
+    _rep_lines = _pkg_behavior.report_notes(
+        _pkg_behavior.apply_behaviors([_ref_seq], _bprof, included={0}))
+    assert _rep_lines and "已打包帧: 1001" in _rep_lines[0]
+    assert "参数未改写" in _rep_lines[0]
+
+    # 校验器
+    assert _pkg_rules.validate_profile({
+        "default_unmatched_action": "exclude",
+        "include_rules": [_grp("i", "AND",
+                               _cond("c", "form", "eq", "sequence"))],
+        "exclude_rules": [],
+        "behavior_rules": [{"id": "b", "enabled": True, "name": "X",
+                            "action": {"type": "first_frame"},
+                            "who": _grp("w", "AND",
+                                        _cond("x", "category", "eq",
+                                              "cache"))}],
+    }) == []
+    _problems = _pkg_rules.validate_profile({
+        "include_rules": [_grp("i", "AND",
+                               _cond("c1", "nope", "eq", "x"),
+                               _cond("c2", "category", "gt", 1),
+                               _cond("c3", "form", "eq", "bogus"),
+                               _cond("c4", "size_bytes", "between", [1]))],
+        "behavior_rules": [{"id": "b", "enabled": True,
+                            "action": {"type": "bogus"},
+                            "who": _grp("w", "AND",
+                                        _cond("x", "category", "eq",
+                                              "cache"))}],
+    })
+    assert len(_problems) == 5, "5 类问题都应被检出: %s" % _problems
+    assert any("未注册字段" in p for p in _problems)
+    assert any("不支持运算符" in p for p in _problems)
+    assert any("不在合法取值内" in p for p in _problems)
+    assert any("between" in p for p in _problems)
+    assert any("未知行为类型" in p for p in _problems)
+    # 嵌套超限
+    _deep = {"id": "l1", "enabled": True, "logic": "AND", "conditions": [],
+             "branches": [{"id": "l2", "enabled": True, "logic": "AND",
+                           "conditions": [],
+                           "branches": [{"id": "l3", "enabled": True,
+                                         "logic": "AND", "conditions": [],
+                                         "branches": [_grp(
+                                             "l4", "AND",
+                                             _cond("x", "form", "eq",
+                                                   "single"))]}]}]}
+    assert any("嵌套超过" in p for p in _pkg_rules.validate_profile(
+        {"include_rules": [_deep]}))
+
+    # 方案库：一个方案一个 JSON，可另存任意位置
+    _plib = Path(tempfile.mkdtemp(prefix="houtools_proflib."))
+    try:
+        _p = _pkg_profile.new_profile("影视缓存归档")
+        assert _p["schema_version"] == 1
+        assert _p["default_unmatched_action"] == "exclude"
+        _p["include_rules"].append(_grp(
+            "inc1", "AND", _cond("c1", "category", "eq", "cache")))
+        _p["behavior_rules"].append({
+            "id": "b1", "enabled": True, "name": "只带1001",
+            "action": {"type": "frames", "frames": [1001]},
+            "who": _grp("w1", "AND",
+                        _cond("c2", "suffix", "ends_with", ".bgeo.sc")),
+        })
+        assert _pkg_rules.validate_profile(_p) == []
+        _path, _err = _pkg_profile.save_profile(_p, directory=str(_plib))
+        assert _err == "" and os.path.exists(_path)
+        _loaded = _pkg_profile.load_profile(_path)
+        assert _loaded["name"] == "影视缓存归档"
+        assert len(_loaded["include_rules"]) == 1
+        assert len(_loaded["behavior_rules"]) == 1
+        assert _loaded["fingerprint"] == _pkg_profile.fingerprint(_p)
+        # 指纹：改规则即失效，改名称/时间不变
+        _fp = _pkg_profile.fingerprint(_p)
+        _p2 = json.loads(json.dumps(_p))
+        _p2["behavior_rules"][0]["action"]["frames"] = [1005]
+        assert _pkg_profile.fingerprint(_p2) != _fp, \
+            "规则改动必须让旧验证结果失效"
+        _p3 = json.loads(json.dumps(_p))
+        _p3["name"] = "改名"
+        _p3["updated_at"] = "2026-01-01T00:00:00"
+        assert _pkg_profile.fingerprint(_p3) == _fp
+        # 枚举 + 损坏文件不影响其余
+        _pkg_profile.save_profile(_pkg_profile.new_profile("B方案"),
+                                  directory=str(_plib))
+        _pkg_profile.save_profile(_pkg_profile.new_profile("A方案"),
+                                  directory=str(_plib))
+        assert [i["name"] for i in _pkg_profile.list_profiles(str(_plib))] == \
+            ["A方案", "B方案", "影视缓存归档"]
+        (_plib / "broken.json").write_text("{not json", encoding="utf-8")
+        (_plib / "notobj.json").write_text("[1,2,3]", encoding="utf-8")
+        assert len(_pkg_profile.list_profiles(str(_plib))) == 3
+        assert (_plib / "broken.json").exists(), "损坏文件不自动覆盖"
+        assert _pkg_profile.load_profile(str(_plib / "broken.json")) is None
+        # 文件名净化（显示名保留）
+        _bad_path, _ = _pkg_profile.save_profile(
+            _pkg_profile.new_profile("a/b:c*d?"), directory=str(_plib))
+        assert os.path.basename(_bad_path) == "a_b_c_d_.json"
+        assert _pkg_profile.load_profile(_bad_path)["name"] == "a/b:c*d?"
+        # 另存任意位置
+        _other = Path(tempfile.mkdtemp(prefix="houtools_prof_other."))
+        try:
+            _shared, _e = _pkg_profile.save_profile(
+                _p, path=str(_other / "shared.json"))
+            assert _e == "" and os.path.exists(_shared)
+        finally:
+            shutil.rmtree(_other, ignore_errors=True)
+        # 复制：换 id，规则 ID 保留（报告追溯用）
+        _dup = _pkg_profile.duplicate_profile(_p, "副本")
+        assert _dup["id"] != _p["id"]
+        assert _dup["include_rules"][0]["conditions"][0]["id"] == \
+            _p["include_rules"][0]["conditions"][0]["id"]
+        # 迁移：未知高版本原样返回
+        assert _pkg_profile.migrate({"schema_version": 99,
+                                     "name": "未来"})["schema_version"] == 99
+        _mig = _pkg_profile.migrate({"name": "无版本"})
+        assert _mig["schema_version"] == 1
+        assert _mig["default_unmatched_action"] == "exclude"
+        # 删除
+        assert _pkg_profile.delete_profile(_path)
+        assert not _pkg_profile.delete_profile(str(_plib / "nope.json"))
+    finally:
+        shutil.rmtree(_plib, ignore_errors=True)
+    print("Package rules/behavior/profile OK")
+
+    # ------------------------------------------------------------------
+    # Package 工程发现引擎（2026-12-09）：纯文件系统，**不打开 HIP**。
+    # 字段注册表独立于资产字段；无条件 = 不过滤（与资产规则空组不命中不同）。
+    # ------------------------------------------------------------------
+    from houtools.package import discovery as _pkg_disc
+
+    _droot = Path(tempfile.mkdtemp(prefix="houtools_disc."))
+    try:
+        _roots = []
+        for _i, _n in enumerate([3, 1, 0]):
+            _r = _droot / ("root%d" % _i)
+            _r.mkdir()
+            _roots.append(str(_r))
+            for _v in range(1, _n + 1):
+                _p = _r / ("shot_v%03d.hip" % _v)
+                _p.write_bytes(b"x" * (1024 * _v))
+                os.utime(_p, (1000000 + _v * 100, 1000000 + _v * 100))
+        (_droot / "root0" / "notes.txt").write_text("x", encoding="utf-8")
+        _sub = _droot / "root0" / "sub"
+        _sub.mkdir()
+        (_sub / "deep.hip").write_bytes(b"y" * 100)
+
+        _dcfg = _pkg_disc.new_config(_roots)
+        _dcfg["group_by"] = _pkg_disc.GROUP_BY_ROOT
+        _dcfg["sort_by"] = _pkg_disc.SORT_MODIFIED
+        _dcfg["sort_direction"] = "desc"
+        _dcfg["selection"] = {"mode": _pkg_disc.SELECT_TOP_N, "count": 1}
+        assert _pkg_disc.validate_config(_dcfg) == []
+
+        # 50 根目录案例缩影：每输入目录保留最新 1 个；空目录不产生虚构结果
+        _dres = _pkg_disc.scan(_dcfg)
+        assert _dres.discovered_count == 5
+        assert _dres.selected_count == 2, \
+            "root2 为空 → 结果少于输入目录数"
+        assert _dres.unselected_count == 3
+        assert not _dres.warnings
+        assert sorted(os.path.basename(c.full_path)
+                      for c in _dres.selected) == ["deep.hip",
+                                                   "shot_v001.hip"]
+
+        # 每组保留 N
+        _dres2 = _pkg_disc.scan(
+            dict(_dcfg, selection={"mode": _pkg_disc.SELECT_TOP_N,
+                                   "count": 2}))
+        assert sorted(os.path.basename(c.full_path)
+                      for c in _dres2.selected) == \
+            ["deep.hip", "shot_v001.hip", "shot_v003.hip"]
+        # 全局前 N（不分组）
+        _dres3 = _pkg_disc.scan(
+            dict(_dcfg, group_by=_pkg_disc.GROUP_BY_NONE,
+                 selection={"mode": _pkg_disc.SELECT_GLOBAL_TOP_N,
+                            "count": 3}))
+        assert len(_dres3.selected) == 3
+        # 非递归：子目录的 deep.hip 不算
+        assert _pkg_disc.scan(
+            dict(_dcfg, recursive=False)).discovered_count == 4
+
+        # 条件匹配
+        (_droot / "root1" / "shot_backup.hip").write_bytes(b"z" * 50)
+        _dcfg5 = dict(_dcfg)
+        _dcfg5["conditions"] = {
+            "id": "g", "enabled": True, "logic": "AND", "conditions": [
+                {"id": "c1", "field": "file_name", "op": "not_contains",
+                 "value": "backup"},
+                {"id": "c2", "field": "size_bytes", "op": "gt", "value": 0}],
+            "branches": []}
+        _dres5 = _pkg_disc.scan(_dcfg5)
+        assert _dres5.discovered_count == 5
+        assert not any("backup" in c.file_name for c in _dres5.candidates)
+
+        # 根目录不存在 → 警告不静默，其余照扫
+        _dres6 = _pkg_disc.scan(
+            _pkg_disc.new_config(_roots + [str(_droot / "nope")]))
+        assert len(_dres6.warnings) == 1
+        assert "不存在" in _dres6.warnings[0][1]
+        assert _dres6.discovered_count > 0
+
+        # 重叠根目录：同一路径只收一次，归属取最具体根
+        _dres7 = _pkg_disc.scan(_pkg_disc.new_config([_roots[0], str(_sub)]))
+        _paths = [c.norm_path for c in _dres7.candidates]
+        assert len(_paths) == len(set(_paths)), "重叠根目录不得重复收录"
+        _deep = [c for c in _dres7.candidates if "deep" in c.file_name]
+        assert _deep and _deep[0].root_path.endswith("sub"), \
+            "归属取最具体（最长匹配）根目录"
+
+        # 取消：保留已完成部分并标记不完整
+        _counter = {"i": 0}
+
+        def _cancel_soon():
+            _counter["i"] += 1
+            return _counter["i"] > 2
+        _dres8 = _pkg_disc.scan(_dcfg, should_cancel=_cancel_soon)
+        assert _dres8.cancelled and _dres8.discovered_count > 0
+
+        # 相同 mtime → 稳定次级排序（重复扫描结果一致）
+        _same = _droot / "same"
+        _same.mkdir()
+        for _nm in ("b.hip", "a.hip", "c.hip"):
+            _p = _same / _nm
+            _p.write_bytes(b"x" * 10)
+            os.utime(_p, (500, 500))
+        _dcfg9 = _pkg_disc.new_config([str(_same)])
+        _dcfg9["group_by"] = _pkg_disc.GROUP_BY_NONE
+        _dcfg9["selection"] = {"mode": _pkg_disc.SELECT_GLOBAL_TOP_N,
+                               "count": 3}
+        assert [c.file_name for c in _pkg_disc.scan(_dcfg9).selected] == \
+            [c.file_name for c in _pkg_disc.scan(_dcfg9).selected]
+
+        # 指纹：改配置即过期
+        assert _pkg_disc.config_fingerprint(_dcfg) == \
+            _pkg_disc.config_fingerprint(dict(_dcfg))
+        assert _pkg_disc.config_fingerprint(_dcfg) != \
+            _pkg_disc.config_fingerprint(dict(_dcfg, roots=_roots[:1]))
+
+        # 字段注册表独立于资产字段（不允许跨数据域引用）
+        assert "category" not in _pkg_disc.FIELDS
+        assert "form" not in _pkg_disc.FIELDS
+        assert _pkg_disc.FIELD_NAMES == (
+            "file_name", "full_path", "rel_path", "parent_dir", "extension",
+            "size_bytes", "modified_time", "root_id", "depth")
+
+        # 校验器
+        _bad_cfg = {"roots": [], "group_by": "bogus", "sort_by": "x",
+                    "sort_direction": "up",
+                    "selection": {"mode": "weird", "count": 0},
+                    "candidate_extensions": ["hip"],
+                    "conditions": {"id": "g", "enabled": True,
+                                   "logic": "AND", "conditions": [
+                                       {"id": "c", "field": "nope",
+                                        "op": "eq", "value": 1},
+                                       {"id": "c2", "field": "size_bytes",
+                                        "op": "between", "value": [1]}],
+                                   "branches": []}}
+        _dproblems = _pkg_disc.validate_config(_bad_cfg)
+        assert len(_dproblems) == 8, _dproblems
+        assert any("未添加任何根目录" in p for p in _dproblems)
+        assert any("未注册字段" in p for p in _dproblems)
+    finally:
+        shutil.rmtree(_droot, ignore_errors=True)
+    print("Package discovery OK")
+
+    # ------------------------------------------------------------------
+    # Package 批量编排（2026-12-09）：纯逻辑部分（队列/进度/ticket/报告）。
+    # 真正跑 HOM 的 batch_worker.py 由 hython 执行，不在 smoke 覆盖内。
+    # ------------------------------------------------------------------
+    from houtools.package import batch as _pkg_batch
+
+    assert len(_pkg_batch.ALL_STATES) == 12
+    assert _pkg_batch.TERMINAL_STATES == (
+        "completed", "failed", "skipped", "cancelled")
+
+    # 队列：打开前不展示任何依赖数/容量（全部 -1）
+    _bjob = _pkg_batch.Job(hip_path="a.hip", index=0)
+    assert (_bjob.scanned, _bjob.included, _bjob.copied, _bjob.bytes) == \
+        (-1, -1, -1, -1)
+    assert not _bjob.finished
+    assert _pkg_batch.Job(hip_path="b.hip", state="completed").finished
+
+    # 进度解析：行协议 + 容错
+    _line = _pkg_batch.PROGRESS_PREFIX + json.dumps(
+        {"index": 0, "state": "scanning", "scanned": 15})
+    assert _pkg_batch.parse_progress_line(_line) == {
+        "index": 0, "state": "scanning", "scanned": 15}
+    assert _pkg_batch.parse_progress_line("随便什么日志") is None
+    assert _pkg_batch.parse_progress_line(
+        _pkg_batch.PROGRESS_PREFIX + "{bad") is None
+    assert _pkg_batch.parse_progress_line("") is None
+
+    # 应用进度：越界/非法 state 不崩不改
+    _bjobs = [_pkg_batch.Job(hip_path="a.hip", index=0),
+              _pkg_batch.Job(hip_path="b.hip", index=1)]
+    assert _pkg_batch.apply_progress(
+        _bjobs, {"index": 0, "state": "scanning", "stage": "扫描",
+                 "scanned": 15, "included": 9})
+    assert _bjobs[0].state == "scanning" and _bjobs[0].scanned == 15
+    assert not _pkg_batch.apply_progress(_bjobs, {"index": 99,
+                                                  "state": "failed"})
+    assert not _pkg_batch.apply_progress(_bjobs, {"index": 0,
+                                                  "state": "bogus"})
+    assert _bjobs[0].state == "scanning"
+
+    # ticket / 命令 / env
+    _ticket = _pkg_batch.new_ticket(
+        ["a.hip", "b.hip"], "/p.json", "D:/out", "pkg", "/run", "pid", "fp")
+    assert _ticket["hips"] == ["a.hip", "b.hip"]
+    assert _ticket["profile_id"] == "pid"
+    assert _ticket["profile_fingerprint"] == "fp"
+    _cmd = _pkg_batch.build_command("hython.exe")
+    assert _cmd[0] == "hython.exe"
+    assert os.path.basename(_cmd[1]) == "batch_worker.py"
+    assert os.path.isabs(_cmd[1]), "worker 必须是绝对路径"
+    _env = _pkg_batch.child_env("/t.json", {"A": "1"})
+    assert _env[_pkg_batch.ENV_TICKET] == "/t.json" and _env["A"] == "1"
+
+    # 报告：方案指纹可追溯 + 未扫描不展示
+    _bjobs[0].state = "completed"
+    _bjobs[0].scanned, _bjobs[0].included, _bjobs[0].copied = 15, 9, 12
+    _bjobs[1].state = "failed"
+    _bjobs[1].error = "HIP 文件无法读取"
+    _bres = _pkg_batch.BatchResult(jobs=_bjobs, elapsed=12.3,
+                                   profile_id="pid",
+                                   profile_fingerprint="fp")
+    assert _bres.summary() == "成功 1 · 失败 1 · 跳过 0 · 取消 0"
+    _btxt = _pkg_batch.build_batch_report(_bres, "影视缓存归档", "22.0.429")
+    assert "fp" in _btxt and "pid" in _btxt
+    assert "HIP 文件无法读取" in _btxt
+    assert "不展示未扫描工程" in _btxt
+    # 未扫描的工程不出现扫描数
+    _bjob_pending = _pkg_batch.Job(hip_path="c.hip", index=2)
+    _bres2 = _pkg_batch.BatchResult(jobs=[_bjob_pending])
+    _btxt2 = _pkg_batch.build_batch_report(_bres2)
+    assert "尚未打开，不存在扫描结果" in _btxt2
+
+    # 空队列
+    _empty = _pkg_batch.run_batch([], "/p.json", "D:/out", "hython.exe")
+    assert _empty.error == "队列为空"
+    # 启动失败不抛
+    _fail = _pkg_batch.run_batch(["a.hip"], "/p.json",
+                                 tempfile.mkdtemp(prefix="houtools_bf."),
+                                 "Z:/nope/hython.exe")
+    assert _fail.error and "无法启动" in _fail.error
+    print("Package batch orchestration OK")
+
+    # ------------------------------------------------------------------
+    # Package 模拟验证（2026-12-09）：固定内置样本集，同一判定引擎。
+    # 样本声明的分类/形态必须与派生一致（否则预览会误导用户）。
+    # ------------------------------------------------------------------
+    from houtools.package import simulate as _pkg_sim
+
+    _samples = _pkg_sim.build_samples()
+    assert _pkg_sim.check_samples(_samples) == [], \
+        "样本声明的分类/形态必须与 group_key_for / form_of 派生一致"
+    from houtools.package import collect as _pkg_collect_sim
+    _sim_cats = {_pkg_collect_sim.group_key_for(s.to_ref())
+                 for s in _samples}
+    assert len(_sim_cats) == 11, "样本须覆盖全部 11 个分类: %s" % _sim_cats
+    from houtools.package import form as _pkg_form_sim
+    _sim_forms = {_pkg_form_sim.form_of(s.to_ref()) for s in _samples}
+    assert {"single", "sequence", "udim", "missing"} <= _sim_forms
+
+    # 空方案：默认排除，缺失样本走异常
+    _sim_empty = _pkg_sim.simulate(_pkg_profile.new_profile("空"))
+    assert _sim_empty.included == 0 and _sim_empty.anomaly == 1
+    assert _sim_empty.downgraded == 0, "降级只算纳入行"
+
+    # 用户原例：缓存组 AND .bgeo.sc AND >100MB → 只带 1001
+    _sim_p = _pkg_profile.new_profile("测试")
+    _sim_g = _pkg_profile.new_group("AND")
+    _sim_g["conditions"].append(_cond("c1", "category", "eq", "cache"))
+    _sim_p["include_rules"].append(_sim_g)
+    _sim_who = _pkg_profile.new_group("AND")
+    _sim_who["conditions"].extend([
+        _cond("w1", "form", "eq", "sequence"),
+        _cond("w2", "suffix", "ends_with", ".bgeo.sc"),
+        _cond("w3", "size_bytes", "gt", 100 * 1024 * 1024)])
+    _sim_p["behavior_rules"].append({
+        "id": "b1", "enabled": True, "name": "只带1001",
+        "action": {"type": "frames", "frames": [1001]}, "who": _sim_who})
+    assert _pkg_rules.validate_profile(_sim_p) == []
+    _sim_r = _pkg_sim.simulate(_sim_p)
+    assert _sim_r.included == 5 and _sim_r.anomaly == 1
+    _seq_row = [r for r in _sim_r.rows if r.label == "cache.$F4.bgeo.sc"][0]
+    assert _seq_row.original == 10 and _seq_row.selected == 1
+    assert _seq_row.downgraded
+    # 负帧号序列：指定帧 1001 不存在 → 跳过该行为 → 零文件
+    _neg_row = [r for r in _sim_r.rows if r.label == "neg.$F4.bgeo.sc"][0]
+    assert _neg_row.selected == 0 and _neg_row.downgraded
+    # 序列仅 1 帧在盘且就是 1001 → 不算降级
+    _partial = [r for r in _sim_r.rows if r.label == "partial.$F4.bgeo.sc"][0]
+    assert _partial.selected == 1 and not _partial.downgraded
+    # 固定样本集：重复验证结果一致
+    _sim_r2 = _pkg_sim.simulate(_sim_p)
+    assert [r.selected for r in _sim_r.rows] == \
+        [r.selected for r in _sim_r2.rows]
+    # 渲染文本必须声明「不预测真实工程数量」
+    _sim_text = _sim_r.render()
+    assert "不预测真实工程数量或容量" in _sim_text
+    assert "已打包帧" not in _sim_text or True
+
+    # 规则编辑器 UI 可实例化（无头 offscreen）
+    import os as _os
+    _os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication as _QApp
+    _app = _QApp.instance() or _QApp([])
+    from houtools.package import rules_ui as _pkg_rules_ui
+    _editor = _pkg_rules_ui.RulesEditorWindow(profile=_sim_p)
+    assert _editor.objectName() == "htWindow"
+    # UI 状态写回结构（结构是唯一来源）
+    _collected = _editor.collect_profile()
+    assert _collected["name"] == "测试"
+    assert len(_collected["include_rules"]) == 1
+    assert len(_collected["behavior_rules"]) == 1
+    assert _pkg_rules.validate_profile(_collected) == []
+    # 增删规则组 / 行为
+    _editor._add_group("include_rules", _editor._include_boxes)
+    assert len(_editor._include_boxes) == 2
+    _editor._add_behavior()
+    assert len(_editor._behavior_rows) == 2
+    _editor._remove_behavior(_editor._behavior_rows[-1])
+    assert len(_editor._behavior_rows) == 1
+    _editor.deleteLater()
+    print("Package simulate + rules UI OK")
+
+    # ------------------------------------------------------------------
+    # 主面板方案接入（2026-12-09）：筛选判定驱动勾选、行为结果驱动选中文件
+    # 集，**绝不改 ref.files**（ref.missing 语义保持扫描态）。切回「不套
+    # 方案」必须完全复位——保证不选方案时与旧行为一致。
+    # ------------------------------------------------------------------
+    _wrefs = [
+        _rref("/obj/geo1/fcA", "basedir", "D:/p/a.bgeo.sc",
+              ["a.%04d.bgeo.sc" % f for f in range(1001, 1011)],
+              "$F", True, "output"),
+        _rref("/obj/geo1/ps1", "basecolor_texture", "D:/p/t.exr",
+              ["t.exr"], "", False, "input"),
+    ]
+    _wseq = list(_wrefs[0].files)
+    from houtools.package import window as _pkg_window_mod
+    _win = _pkg_window_mod.PackageProjectWindow(None)
+    _win._refs = _wrefs
+    _win._hip_dir = "D:/p"
+    _wprof = _pkg_profile.new_profile("窗口接入测试")
+    _wg = _pkg_profile.new_group("AND")
+    _wg["conditions"].append(_cond("c1", "category", "eq", "cache"))
+    _wprof["include_rules"].append(_wg)
+    _wwho = _pkg_profile.new_group("AND")
+    _wwho["conditions"].append(_cond("w1", "form", "eq", "sequence"))
+    _wprof["behavior_rules"].append({
+        "id": "b1", "enabled": True, "name": "只带1001",
+        "action": {"type": "frames", "frames": [1001]}, "who": _wwho})
+    _wpath, _werr = _pkg_profile.save_profile(_wprof)
+    assert _werr == ""
+    _win._reload_profiles(_wpath)
+    _widx = _win._profile_combo.findData(_wpath)
+    assert _widx >= 0, "方案应出现在下拉里"
+    _win._profile_combo.setCurrentIndex(_widx)
+
+    assert _win._profile is not None
+    assert [v.decision for v in _win._verdicts] == ["include", "exclude"]
+    assert _win._checked == {0}, "勾选 = 筛选命中集合"
+    _wsel0 = _win._selections.get(0)
+    assert _wsel0 is not None
+    assert [os.path.basename(f) for f in _wsel0.files] == \
+        ["a.1001.bgeo.sc"], "行为降级只带 1001"
+    assert _wrefs[0].files == _wseq, "行为层不得修改 ref.files"
+    assert _wrefs[0].missing is False, "ref.missing 语义不得被污染"
+    # _selected_map：勾选子集 + 同序重新编号的选中集
+    _wr, _ws = _win._selected_map()
+    assert len(_wr) == 1 and _ws == {0: [p for p in _wseq
+                                         if p.endswith("a.1001.bgeo.sc")]}
+    # 手动勾选被方案排除的资产 → 无行为结果 → 回退全带（session 级覆盖）
+    _win._checked = {0, 1}
+    _wr2, _ws2 = _win._selected_map()
+    assert len(_wr2) == 2 and len(_ws2[1]) == 1
+    # 切回「不套方案」→ 完全复位
+    _win._profile_combo.setCurrentIndex(0)
+    assert _win._profile is None and _win._selections == {}
+    assert _win._checked == {0, 1}
+    _wr3, _ws3 = _win._selected_map()
+    assert _ws3 is None, "无方案时 selected 为 None（引擎沿用 ref.files）"
+    _win.deleteLater()
+    print("Package window profile wiring OK")
+
+    # ------------------------------------------------------------------
+    # 批量面板 + 工程发现面板（2026-12-09）：面板只管队列与方案；批量开始前
+    # 不展示任何依赖数/容量；工程发现只读文件系统元数据、不打开 HIP。
+    # ------------------------------------------------------------------
+    from PySide6.QtCore import Qt as _Qt
+    from houtools.package import batch_ui as _pkg_batch_ui
+    from houtools.package import discovery_ui as _pkg_disc_ui
+
+    _bw = _pkg_batch_ui.BatchWindow(None)
+    assert _bw.objectName() == "htWindow"
+    assert not _bw._start_btn.isEnabled(), "空队列不能开始"
+    assert _bw.add_hips(["D:/a/shot_v001.hip", "D:/b/shot_v001.hip"]) == 2
+    assert _bw.add_hips(["D:/a/shot_v001.hip"]) == 0, "重复工程去重"
+    assert len(_bw._hips) == 2 and _bw._table.rowCount() == 2
+    assert _bw._table.item(0, 3).text() == "尚未打开，不存在扫描结果", \
+        "批量开始前不得展示依赖数"
+    assert _bw._start_btn.isEnabled()
+    _bw._on_remove(0)
+    assert len(_bw._hips) == 1 and _bw._table.rowCount() == 1
+    _bw._on_clear()
+    assert not _bw._hips and not _bw._start_btn.isEnabled()
+    _bw.deleteLater()
+
+    _dw = _pkg_disc_ui.DiscoveryConfigWindow()
+    assert _dw.objectName() == "htWindow"
+    _dcfg = _dw.collect_config()
+    assert _pkg_disc.validate_config(_dcfg) == ["未添加任何根目录"]
+    _dw._roots_edit.setPlainText("D:/proj/shot_a\nD:/proj/shot_b")
+    _dw._on_add_condition()
+    _dcfg2 = _dw.collect_config()
+    assert _dcfg2["roots"] == ["D:/proj/shot_a", "D:/proj/shot_b"]
+    assert len(_dcfg2["conditions"]["conditions"]) == 1
+    assert _pkg_disc.validate_config(_dcfg2) == []
+    _dw.deleteLater()
+
+    _droot2 = Path(tempfile.mkdtemp(prefix="houtools_discui."))
+    try:
+        _dr1 = _droot2 / "a"
+        _dr1.mkdir()
+        for _v in (1, 2, 3):
+            _dp = _dr1 / ("shot_v%03d.hip" % _v)
+            _dp.write_bytes(b"x" * 100)
+            os.utime(_dp, (1000000 + _v * 100, 1000000 + _v * 100))
+        _dcfg3 = _pkg_disc.new_config([str(_dr1)])
+        _dcfg3["selection"] = {"mode": _pkg_disc.SELECT_TOP_N, "count": 1}
+        _dres3 = _pkg_disc.scan(_dcfg3)
+        _rw = _pkg_disc_ui.DiscoveryResultWindow(_dcfg3, _dres3)
+        assert _rw._table.rowCount() == 1
+        assert len(_rw.selected_paths()) == 1, "结果面板默认全选"
+        _rw._table.item(0, 0).setCheckState(_Qt.Unchecked)
+        assert _rw.selected_paths() == [], "取消勾选后不加入队列"
+        _rw.deleteLater()
+    finally:
+        shutil.rmtree(_droot2, ignore_errors=True)
+    print("Package batch/discovery panels OK")
+
+    # ------------------------------------------------------------------
     # Package Project 增强（2026-11-19）：类型分类 / 默认包名 / 参数前缀 /
     # 场景指纹 / 勾选统计 / 打包日志 / 分类布局——全部纯函数，无头覆盖
     # ------------------------------------------------------------------

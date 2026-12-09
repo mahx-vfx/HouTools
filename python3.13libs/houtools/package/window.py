@@ -57,7 +57,9 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from houtools.package import collect, paths
+from houtools.package import (
+    behavior, collect, engine, paths, profile as profile_store, rules,
+)
 from houtools.ui import (
     components, dialogs, fonts as tool_fonts, notify, qss, qtcompat, reveal,
     taskbar, theme,
@@ -617,6 +619,16 @@ class PackageProjectWindow(QWidget):
         self._initial_focus_retries = 0
         # 场景指纹：new/open 工程后窗口复用，指纹变化时清空上一工程残留
         self._scene_sig = None
+        # 资产方案（筛选规则 + 行为规则）与它的判定结果（2026-12-09 接入）：
+        #   _profile    当前选中的方案（None = 不套方案，全部按默认走）
+        #   _verdicts   与 _refs 同序的筛选判定（Verdict）
+        #   _selections {ref_index: AssetSelection} 行为执行结果
+        # 行为只作用复制侧：选中文件集由 _selections 派生，**不改 ref.files**
+        # （ref.missing 语义保持「扫描时就缺失」，改它会让参数反而不改写）。
+        self._profile = None
+        self._profile_path = ""
+        self._verdicts = []
+        self._selections = {}
         # 勾选列批量操作：鼠标按下时记录选区快照（点框会改变 selection）
         self._check_batch_rows = set()
         # 切换工程轮询（parent=本窗口，随窗口销毁；1.2s 一拍，空闲才检查）
@@ -842,6 +854,22 @@ class PackageProjectWindow(QWidget):
         top.addWidget(self._pkg_edit)
         top.addStretch()
         top.addSpacing(8)
+        # 资产方案（2026-12-09）：筛选规则 + 行为规则。选「（不套方案）」时
+        # 全部按默认走（等价于旧行为），保证不选方案时零变化。
+        top.addWidget(QLabel("资产方案"))
+        self._profile_combo = QComboBox()
+        self._profile_combo.setMinimumWidth(180)
+        self._profile_combo.setToolTip(
+            "资产打包方案：筛选规则决定哪些资产进包，行为规则决定命中资产\n"
+            "带多少帧（如序列帧只打包 1001）。选「（不套方案）」则全部按\n"
+            "默认行为（全部打包）走。方案在「规则…」里编辑。")
+        self._profile_combo.currentIndexChanged.connect(self._on_profile_changed)
+        top.addWidget(self._profile_combo)
+        self._rules_btn = QPushButton("规则…")
+        self._rules_btn.setToolTip("打开资产规则编辑器（筛选规则 + 行为规则 + 模拟验证）")
+        self._rules_btn.clicked.connect(self._on_open_rules)
+        top.addWidget(self._rules_btn)
+        top.addSpacing(8)
         self._scan_btn = QPushButton("扫描")
         self._scan_btn.setToolTip(
             "收集用户手动填过的文件引用与已落盘的缓存，缺失的也会列出来。\n"
@@ -1009,6 +1037,117 @@ class PackageProjectWindow(QWidget):
         close_btn.clicked.connect(self.close)
         btn_row.addWidget(close_btn)
         layout.addLayout(btn_row)
+
+        self._reload_profiles()
+
+    # ------------------------------------------------------------------
+    # 资产方案
+    # ------------------------------------------------------------------
+    def _reload_profiles(self, select_path=""):
+        """重新枚举方案库填充下拉。``select_path`` 指定要选中的方案文件。"""
+        if not hasattr(self, "_profile_combo"):
+            return
+        self._profile_combo.blockSignals(True)
+        self._profile_combo.clear()
+        self._profile_combo.addItem("（不套方案）", "")
+        target = 0
+        for item in profile_store.list_profiles():
+            self._profile_combo.addItem(item["name"], item["path"])
+            if select_path and item["path"] == select_path:
+                target = self._profile_combo.count() - 1
+        self._profile_combo.setCurrentIndex(target)
+        self._profile_combo.blockSignals(False)
+        self._on_profile_changed()
+
+    def _on_profile_changed(self, *_args):
+        """切换方案：重算筛选判定与行为结果，勾选集合按判定重置。"""
+        path = self._profile_combo.currentData() or ""
+        data = profile_store.load_profile(path) if path else None
+        if path and data is None:
+            self._set_hint("方案读取失败：{}".format(path), error=True)
+            self._profile = None
+            self._profile_path = ""
+        else:
+            self._profile = data
+            self._profile_path = path if data is not None else ""
+        self._apply_profile()
+
+    def _on_open_rules(self):
+        """打开资产规则编辑器；保存后刷新方案列表并选中它。"""
+        from houtools.package.rules_ui import RulesEditorWindow
+        from houtools.ui import window_manager
+
+        def _factory():
+            window = RulesEditorWindow(
+                profile=self._profile,
+                on_saved=lambda data, path: self._reload_profiles(path))
+            return window
+
+        parent = self.window() if self._embedded else None
+        window_manager.open_window("package_rules", lambda: _factory())
+
+    def _apply_profile(self):
+        """按当前方案重算判定与行为结果。
+
+        无方案时清空判定，勾选回到默认集合（内置资源不勾），行为结果为空
+        ——等价于旧行为，保证不选方案时零变化。
+        """
+        if not self._refs:
+            self._verdicts = []
+            self._selections = {}
+            return
+        if self._profile is None:
+            self._verdicts = []
+            self._selections = {}
+            self._checked = collect.default_checked_indices(self._refs)
+        else:
+            self._verdicts = rules.evaluate_all(
+                self._refs, self._profile, self._hip_dir)
+            included = {i for i, v in enumerate(self._verdicts)
+                        if v.included}
+            self._selections = behavior.apply_behaviors(
+                self._refs, self._profile, included, self._hip_dir)
+            # 勾选 = 筛选命中集合；用户仍可手动覆盖（session 级，不改方案）
+            self._checked = set(included)
+        self._refresh_targets()
+        self._update_status()
+        if self._refs:
+            self._log_profile_result()
+
+    def _log_profile_result(self):
+        """把方案判定与行为降级写进结果面板（无方案时不刷屏）。"""
+        if self._profile is None:
+            return
+        included = sum(1 for v in self._verdicts if v.included)
+        anomaly = sum(1 for v in self._verdicts
+                      if v.decision == rules.DECISION_ANOMALY)
+        self._log("[信息] 方案「{}」：命中 {} / {} 个资产{}".format(
+            self._profile.get("name", ""), included, len(self._refs),
+            "，异常 {} 个".format(anomaly) if anomaly else ""))
+        for note in behavior.report_notes(self._selections):
+            self._log("    " + note.replace("\n", "\n    "))
+
+    def _selected_map(self):
+        """当前勾选资产的选中文件集（喂给 engine 的 ``selected``）。
+
+        返回 ``(refs, selected)``：``refs`` 是勾选的引用（保持数据行序），
+        ``selected`` 与它同序重新编号；**无方案时 selected 为 None**——引擎
+        沿用 ``ref.files``，行为零变化。
+
+        手动勾选了方案排除的资产时，该资产没有行为结果 → 回退全带（行为
+        只对命中资产生效，勾选是 session 级覆盖）。
+        """
+        indices = sorted(self._checked)
+        refs = [self._refs[i] for i in indices]
+        if self._profile is None:
+            return refs, None
+        selected = {}
+        for position, index in enumerate(indices):
+            selection = self._selections.get(index)
+            selected[position] = list(selection.files) \
+                if selection is not None \
+                else list(getattr(self._refs[index], "files", None) or [])
+        return refs, selected
 
     # ------------------------------------------------------------------
     # 包目录
@@ -1234,10 +1373,16 @@ class PackageProjectWindow(QWidget):
             stats[key] = stats.get(key, 0) + count
         self._refs = list(refs or [])
         # 默认勾选全部，唯独「内置资源」组不勾（Houdini 安装目录里的
-        # 资源农场本来就有，2026-12-08 用户定稿；可手动勾选）
+        # 资源农场本来就有，2026-12-08 用户定稿；可手动勾选）。
+        # 有方案时 _apply_profile 会按判定覆盖勾选集合。
         self._checked = collect.default_checked_indices(self._refs)
-        self._refresh_targets()
-        self._update_status()
+        if self._profile is not None:
+            self._apply_profile()     # 内部已 refresh_targets + update_status
+        else:
+            self._verdicts = []
+            self._selections = {}
+            self._refresh_targets()
+            self._update_status()
         self._report_scan(stats)
 
     def _session_matches(self, session):
@@ -1299,10 +1444,21 @@ class PackageProjectWindow(QWidget):
         # 落点，勾选与否都要给）。打包门控与 _on_apply 不用这份结果——
         # 冲突按勾选集合单独重算（_selected_conflicts，报告 P2-01）：
         # 全量冲突会让未勾选的问题行也把整次打包堵死，勾选形同虚设。
-        self._targets, self._plan, self._layout_notes, _conflicts = \
-            collect.build_layout(
-                self._refs, prefix, base, self._pkg_name(), self._hip_dir,
-                by_category=True)
+        # 有方案时 plan 反映行为过滤后的选中文件集（体积统计才对得上），
+        # targets 不受影响（行为只作用复制侧）。
+        selected = None
+        if self._profile is not None and self._selections:
+            selected = {}
+            for index in range(len(self._refs)):
+                selection = self._selections.get(index)
+                selected[index] = list(selection.files) \
+                    if selection is not None \
+                    else list(getattr(self._refs[index], "files", None) or [])
+        pre = engine.preflight(
+            self._refs, prefix, base, self._pkg_name(), self._hip_dir,
+            by_category=True, selected=selected)
+        self._targets, self._plan = list(pre.targets), dict(pre.plan)
+        self._layout_notes = list(pre.notes)
         self._fill_table()
 
     def _build_row_map(self):
@@ -1588,16 +1744,17 @@ class PackageProjectWindow(QWidget):
         """只按勾选引用重算布局冲突（报告 P2-01）。
 
         冲突门控与勾选语义一致：未勾选的问题行（缓存文件越出 basedir、
-        同源多目标等）不得阻断其余引用的打包。build_layout 是纯路径计算、
-        无文件系统 IO，勾选每次变更重算成本可忽略。
+        同源多目标等）不得阻断其余引用的打包。engine.preflight 是纯路径
+        计算、无文件系统 IO，勾选每次变更重算成本可忽略。
         """
-        refs = self._selected_refs()
+        refs, selected = self._selected_map()
         if not refs:
             return []
-        _targets, _plan, _notes, conflicts = collect.build_layout(
+        pre = engine.preflight(
             refs, self._target_prefix(), self._base_dir(),
-            self._pkg_name(), self._hip_dir, by_category=True)
-        return conflicts
+            self._pkg_name(), self._hip_dir, by_category=True,
+            selected=selected)
+        return pre.conflicts
 
     def _update_status(self):
         refs = self._selected_refs()
@@ -1796,7 +1953,7 @@ class PackageProjectWindow(QWidget):
             self._log("[失败] 包根目录不可用：{} = {!r}（{}）".format(
                 name, value, reason))
             return
-        refs = self._selected_refs()
+        refs, selected = self._selected_map()
         if not refs:
             self._set_hint("没有勾选的引用。", error=True)
             return
@@ -1809,9 +1966,13 @@ class PackageProjectWindow(QWidget):
         # 整次打包。布局按同一集合生成：targets 与 refs 天然同序一一对应
         # （改写按 zip(refs, targets) 消费）、plan 只含勾选引用的文件；
         # 包根/包名变化后按当前值重算，复制目标与参数改写目标来自同一份
-        # 映射（报告 P1-01）
-        all_targets, plan, _notes, conflicts = collect.build_layout(
-            refs, prefix, base, pkg, self._hip_dir, by_category=True)
+        # 映射（报告 P1-01）。有方案时 plan 反映行为过滤后的选中文件集，
+        # **targets 不变**（行为只作用复制侧，参数照旧改写）。
+        pre = engine.preflight(
+            refs, prefix, base, pkg, self._hip_dir, by_category=True,
+            selected=selected)
+        all_targets, plan, _notes, conflicts = (
+            pre.targets, pre.plan, pre.notes, pre.conflicts)
         if conflicts:
             self._log_view.clear()
             self._log("[失败] 打包布局有冲突，已中止（未复制/改写任何文件）：")
@@ -1872,6 +2033,7 @@ class PackageProjectWindow(QWidget):
         self._pack_session = None
         source_hip = "" if hou.hipFile.isNewFile() else hou.hipFile.path()
         self._apply_ctx = {"refs": refs, "targets": targets,
+                           "selected": selected,
                            "missing": missing, "total": len(plan),
                            "base": base, "pkg": pkg,
                            "package_dir": package_dir,
@@ -1911,21 +2073,34 @@ class PackageProjectWindow(QWidget):
         self._log("[信息] 复制完成 {}/{}".format(copied, total))
         failed_sources = {source for source, _reason in failures}
 
-        rewritten, rewrite_failures, skipped, expr_reclaimed = \
-            self._rewrite_parms(refs, targets, failed_sources)
+        # 改写 / 内嵌 / 另存统一走 engine（无 Qt，批量与单工程共用同一套
+        # 判定）。selected 是行为过滤后的选中文件集：空集 → 不改写参数。
+        selected = ctx.get("selected")
+        rewrite_result = engine.rewrite(
+            refs, targets, failed_sources, selected=selected)
+        rewritten = rewrite_result.rewritten
+        rewrite_failures = rewrite_result.failures
+        skipped = rewrite_result.skipped
+        expr_reclaimed = rewrite_result.expr_reclaimed
         for text in rewrite_failures:
             self._log("[失败] 改写 {}".format(text))
         for node_path in expr_reclaimed:
             self._log("[信息] {} 的 sopoutput 是表达式接管：已恢复默认表达式"
                       "并改走 file（filemethod=1），包内路径已写入".format(
                           node_path))
+        for ref in rewrite_result.no_files:
+            # 行为后零文件：参数不改写（保留原路径），包内无该资产文件
+            self._log("[信息] {}:{} 未选中任何文件（行为降级/指定帧不存在），"
+                      "参数未改写".format(ref.node_path, ref.parm_name))
 
         # HDA 定义内嵌（2026-12-08 用户定稿）：HDA 文件复制进包只是带走
         # 了文件，hip 里没有"从哪加载"的参数可改写——跨机器打开时定义
         # 加载不到，资产仍是丢失态。把定义内嵌进打包 hip（Embedded），
         # 打开打包工程不再依赖原 .hda 文件；包内 hda/ 目录的文件保留，
         # 作为继续编辑的源文件。
-        embedded, embed_failures = self._embed_hda_definitions(refs)
+        embed_result = engine.embed_hda(refs, selected=selected)
+        embedded, embed_failures = (embed_result.embedded,
+                                    embed_result.failures)
         for text in embed_failures:
             self._log("[失败] 嵌入 HDA 定义 {}".format(text))
         if embedded:
@@ -1934,12 +2109,16 @@ class PackageProjectWindow(QWidget):
         elif any(not ref.parm_name for ref in refs):
             self._log("[失败] 嵌入 HDA 定义 0 个（有 HDA 行但全部失败）")
 
-        saved_path, save_error = self._save_scene(
+        saved_path, save_error = engine.save_scene(
             ctx.get("base", ""), ctx.get("pkg", ""))
         if save_error:
             self._log("[失败] 保存工程：{}".format(save_error))
         elif saved_path:
             self._log("[完成] 工程已保存：{}".format(saved_path))
+            # 另存把会话切到包内 hip：同步场景指纹，否则 _scene_poll 会把
+            # 这次打包内部的 save-as 误判成「用户切换工程」，清空列表并
+            # 作废 _pack_session（紧接着的自动压缩就不可用了）。
+            self._scene_sig = self._current_scene_sig()
 
         missing = ctx.get("missing", [])
         ok = not (failures or rewrite_failures or save_error or missing)
@@ -2018,7 +2197,8 @@ class PackageProjectWindow(QWidget):
         """把打包明细写到包目录内的 package_log.txt（失败不影响打包结果）。
 
         日志随包目录一起存在，zip 生成时会被一并归档；写入失败只在结果面板
-        记一条，不改变打包成功/失败的判定。
+        记一条，不改变打包成功/失败的判定。行为降级段落（设计文档 §9）由
+        ``engine.build_report`` 追加——接手人看报告就懂包为什么不完整。
         """
         package_dir = ctx.get("package_dir", "")
         if not package_dir or not os.path.isdir(package_dir):
@@ -2027,167 +2207,51 @@ class PackageProjectWindow(QWidget):
             import hou
             from datetime import datetime
             stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            text = collect.build_package_log(
-                refs=refs, plan=ctx.get("plan", {}), targets=targets,
-                stats="[{}] {}".format("完成" if self._pack_session else "失败",
-                                       summary),
+            text = engine.build_report(
+                refs=refs, targets=targets, plan=ctx.get("plan", {}),
                 package_dir=package_dir, package_name=ctx.get("pkg", ""),
                 mode_text=ctx.get("mode_text", ""), prefix=ctx.get("prefix", ""),
+                stats="[{}] {}".format("完成" if self._pack_session else "失败",
+                                       summary),
                 failures=failures, notes=ctx.get("notes", []),
-                houdini_version=hou.applicationVersionString())
+                houdini_version=hou.applicationVersionString(),
+                behavior_notes=self._behavior_report_lines(ctx))
             text = stamp + " 由开源工具 HouTools · Package Project 打包生成\n" + text
             log_path = os.path.join(package_dir, "package_log.txt")
-            with open(log_path, "w", encoding="utf-8") as handle:
-                handle.write(text)
-            self._log("[信息] 打包日志已写入：{}".format(log_path))
+            error = engine.write_report(log_path, text)
+            if error:
+                self._log("[失败] 写打包日志失败：{}".format(error))
+            else:
+                self._log("[信息] 打包日志已写入：{}".format(log_path))
         except OSError as exc:
             self._log("[失败] 写打包日志失败：{}".format(exc))
 
-    def _reclaim_sopoutput(self, node, sop, target):
-        """表达式接管的 sopoutput 收回标准机制（2026-12-07 用户拍板）。
+    def _behavior_report_lines(self, ctx):
+        """本次打包涉及的行为记录行（按 ctx 的 refs 重新编号）。
 
-        ``parm.set()`` 不覆盖已有表达式（paste_bbox 实测），所以顺序是：
-        先 ``revertToDefaults()`` 恢复官方默认表达式（内部按 filemethod
-        分支）→ ``filemethod`` 置 1（直接模式）→ 整条包内路径（含 $F
-        模板）写进 ``file``——参数重新归 Houdini 原生机制管，逐帧语义
-        保留。返回 (ok, 错误文本)。
-
-        置信检查：revert 后 ``isAtDefault()`` 仍为假 = 没恢复成功（自
-        定义表达式还在生效，后面写 file/filemethod 都是无用功），按失败
-        如实上报，不虚报改写成功。
+        ``_selections`` 按数据行号索引，``ctx["refs"]`` 是勾选子集——这里按
+        节点路径 + 参数名反查，保证报告里的行为段落与实际打包的资产对应。
         """
-        fm = node.parm("filemethod")
-        file_p = node.parm("file")
-        if fm is None or file_p is None:
-            return False, "节点缺少 filemethod/file 参数，无法收回标准机制"
-        try:
-            sop.revertToDefaults()
-        except Exception as exc:
-            return False, "sopoutput 恢复默认表达式失败（{}）".format(exc)
-        try:
-            if not sop.isAtDefault():
-                return False, "sopoutput 恢复默认后仍非默认状态（表达式未还原）"
-        except Exception:
-            pass
-        try:
-            fm.set(1)
-            file_p.set(target)
-        except Exception as exc:
-            return False, "写 filemethod/file 失败（{}）".format(exc)
-        return True, ""
-
-    def _rewrite_parms(self, refs, targets, failed_sources):
-        import hou
-
-        rewritten = 0
-        failures = []
-        skipped = 0
-        expr_reclaimed = []
-        with hou.undos.group("HouTools: 打包工程"):
-            for ref, target in zip(refs, targets):
-                if ref.missing or (failed_sources & set(ref.files)):
-                    skipped += 1
+        if not self._selections:
+            return []
+        keys = {(getattr(ref, "node_path", ""),
+                 getattr(ref, "parm_name", ""))
+                for ref in ctx.get("refs", [])}
+        picked = {}
+        for index, selection in self._selections.items():
+            for note in selection.notes:
+                if (note.node_path, note.parm_name) not in keys:
                     continue
-                if not ref.parm_name:
-                    continue        # HDA 定义文件行：无参数可改写（仅复制）
-                node = hou.node(ref.node_path)
-                parm = node.parm(ref.parm_name) if node is not None else None
-                if parm is None:
-                    failures.append("{}:{}（节点或参数已不存在）".format(
-                        ref.node_path, ref.parm_name))
-                    continue
-                if getattr(ref, "expr_locked", False) and \
-                        ref.parm_name == "sopoutput":
-                    ok, err = self._reclaim_sopoutput(node, parm, target)
-                    if ok:
-                        rewritten += 1
-                        expr_reclaimed.append(ref.node_path)
-                    else:
-                        failures.append("{}:{}（{}）".format(
-                            ref.node_path, ref.parm_name, err))
-                    continue
-                try:
-                    driven = bool(parm.keyframes())
-                except Exception:
-                    driven = False
-                if driven:
-                    # 非接管通道的参数若在扫描→落写之间变成表达式驱动：
-                    # parm.set() 不覆盖已有表达式，按失败如实记录
-                    failures.append("{}:{}（落写时已是表达式驱动，未改写）"
-                                    .format(ref.node_path, ref.parm_name))
-                    continue
-                try:
-                    parm.set(target)
-                    rewritten += 1
-                except Exception as exc:          # 逐条记录，批次继续
-                    failures.append("{}:{}（{}）".format(
-                        ref.node_path, ref.parm_name, exc))
-        return rewritten, failures, skipped, expr_reclaimed
-
-    def _embed_hda_definitions(self, refs):
-        """把勾选的 HDA 定义内嵌进打包 hip（仅 parm_name 为空的 HDA 文件行）。
-
-        ``definition.copyToHDAFile("Embedded")`` 把定义写进当前会话的 hip，
-        随后的另存让定义随打包 hip 自带，跨机器打开不再依赖原 .hda 文件；
-        ``definitionsInFile("Embedded")`` + ``setIsPreferred(True)`` 让实例
-        优先解析到内嵌定义（SideFX 官方论坛确认的做法）。与复制相互独立：
-        即使 .hda 复制失败，内嵌仍能保住工程的可打开性。
-        """
-        import hou
-
-        embedded, failures = [], []
-        for ref in refs:
-            if ref.parm_name:
-                continue            # 只有 HDA 定义文件行没有参数
-            node = hou.node(ref.node_path)
-            defn = node.type().definition() if node is not None else None
-            if defn is None:
-                failures.append("{}（节点或定义已不存在）".format(
-                    ref.node_path))
-                continue
-            try:
-                defn.copyToHDAFile("Embedded")
-            except Exception as exc:
-                failures.append("{}（{}）".format(ref.raw, exc))
-                continue
-            try:
-                for definition in hou.hda.definitionsInFile("Embedded"):
-                    definition.setIsPreferred(True)
-            except Exception:
-                pass                # 首选定义设置失败不阻断：内嵌已完成
-            embedded.append(ref.raw)
-        return embedded, failures
-
-    def _save_scene(self, base, pkg):
-        """另存到包目录（唯一生成方式）；返回 (保存后的路径, 错误文本)。
-
-        保留**原工程文件名**（2026-12-07 用户拍板：包目录本身已把副本与
-        原工程隔开，文件名不再加 _packed 后缀；扩展名也按原文保留，
-        .hiplc/.hipnc 不被改写成 .hip）。
-
-        另存会把会话切到 `<包>/<原文件名>`（hipFile.path 变化），
-        必须同步 `_scene_sig`：否则 `_scene_poll` 会把这次打包内部产生的
-        save-as 误判成「用户切换工程」，清空列表 + 作废 `_pack_session`，
-        导致紧接着的「打包+zip」自动压缩不可用。
-        """
-        import hou
-
-        try:
-            hip_path = hou.hipFile.path()
-            # 保留原文件名与扩展名（2026-12-07 用户拍板）：包目录本身已经
-            # 把打包副本与原工程隔开，文件名不再加 _packed 后缀；.hiplc/
-            # .hipnc 等扩展名不被改写成 .hip
-            name = os.path.basename(
-                (hip_path or "").replace("\\", "/")) or "untitled.hip"
-            target = os.path.join(base, pkg, name)
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            hou.hipFile.save(file_name=target, save_to_recent_files=False)
-            self._scene_sig = self._current_scene_sig()
-            return target, None
-        except Exception as exc:                  # 原因回结果面板展示
-            # 失败反馈不打控制台：结果面板已含原因（houtools 日志器 DEBUG
-            # 级、任何 log 都刷控制台——同 copy_output_path 的用户拍板）
-            return "", str(exc)
+                picked.setdefault((note.node_path, note.parm_name),
+                                  []).append(note)
+        lines = []
+        for notes in picked.values():
+            for note in notes:
+                if note.kind == "default" and not any(
+                        n.kind in ("applied", "no_files") for n in notes):
+                    continue        # 默认全部打包且未降级：不占报告篇幅
+                lines.append(note.render())
+        return lines
 
     # ------------------------------------------------------------------
     def _project_name(self):

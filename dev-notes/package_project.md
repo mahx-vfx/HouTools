@@ -604,3 +604,123 @@ zip 标志时直接打开；「打包+zip」等 `_on_zip_done()` 压缩成功后
   - 表头三态复选框：状态随勾选集合同步（含只重建表格的路径）、`QTest` 真实鼠标点击切换（含点别的列不触发）、指示器矩形与行内勾选框同一套几何。
 - `tests/test_theme_tokens.py`：窗口不得写裸 hex。
 - 页面/手册同步：`tests/test_about_sync.py`。
+
+## 规则引擎与批量模式（2026-12-09 重构升级）
+
+设计文档：`C:/Users/mahx_/Downloads/打包工具规划/HouTools_Package重构_规则引擎与批量模式设计.md`
+（14 节，冲突时以该文档为准，覆盖原规划稿的规则模型与批量路线）。
+
+### 新增模块
+
+| 模块 | 职责 | 依赖 |
+|---|---|---|
+| `package/form.py` | 形态派生 / 帧号提取 / 体积 | 零 hou、零 Qt |
+| `package/engine.py` | 打包执行阶段函数 | 无 Qt，`import hou` 全在函数内 |
+| `package/rules.py` | 字段注册表 + 条件组判定 | 纯函数 |
+| `package/behavior.py` | 行为规则层 | 纯函数 |
+| `package/profile.py` | 方案库（一个方案一个 JSON） | 无 hou、无 Qt |
+| `package/discovery.py` | 工程发现（**不打开 HIP**） | 纯文件系统 |
+| `package/batch.py` | 批量编排（队列/ticket/报告） | 无 hou、无 Qt |
+| `package/batch_worker.py` | hython 子进程 | 在 hython 内执行 |
+| `package/simulate.py` | 固定样本集模拟验证 | 纯函数 |
+| `package/rules_ui.py` | 规则编辑器窗口 | PySide6 |
+
+### 形态派生：不能用 `Ref.is_sequence`
+
+`is_sequence` 只读 `token`。实测 5 种场景：
+
+| 场景 | token | files | is_sequence | 正确形态 |
+|---|---|---|---|---|
+| 多帧 filecache | `$F` | 10 | True | sequence |
+| UDIM 贴图 | `<UDIM>` | 3 | True | **udim**（误报序列） |
+| 单帧无帧号 | `''` | 1 | False | single |
+| **序列模板但磁盘仅 1 帧** | `$F` | 1 | True | **sequence**（不能判 single） |
+| `hero_v1.bgeo.sc` 版本号 | `''` | 1 | False | single（未误判） |
+
+`form_of` 判定顺序：UDIM token → 多文件（**即使 token 为空**，缓存目录行 token 是按首帧名猜的）→ 单文件+token → 单文件 → missing。
+
+### 帧号提取
+
+用与 `collect._digit_files` **相同的 stem/ext 切分**（`_FRAME_NAME_RE` 取首文件 stem+ext，再 `^stem(-?[0-9]+)ext$` 逐文件匹配）。**任一文件匹配不上整体返回 `None`**——半套帧号会让「只打包 1001」静默漏文件。负帧号已被 `-?` 覆盖。
+
+`form.py` 独立编译正则而非 import `collect._FRAME_NAME_RE`（collect 顶层依赖 `tools.open_cache_folder`，form 要零依赖可无头测试）——**两处口径必须同步，改一处要改另一处**。
+
+### 体积：必须 scandir
+
+实测 2000 帧：`getsize` 逐个 0.132s / `os.stat` 逐个 0.132s / **`os.scandir` 一次遍历 0.005s**（差 26 倍，三者结果一致）。实现按目录分组 scandir，读不到目录不抛异常（网络盘断开不该让规则判定炸掉）。不缓存——scandir 已够快，缓存要处理文件改动失效。
+
+### 行为层三条硬规则
+
+1. **只作用在复制侧**——产出独立的「选中文件集」，`targets` 不变。**绝不改 `ref.files`**：`_rewrite_parms` 用 `ref.missing`（= `not self.files`）判跳过改写，改它会让参数反而不改写，包变成「参数指向原路径 + 包内无文件」，比现状更糟。
+2. **多条行为取并集，不排他**——重复文件按路径去重（`build_layout` 的 `add_plan` 靠 `plan[source]` 字典天然去重）。
+3. **异常不静默**——帧不存在 / 零文件都产出报告行。批量无人值守时日志是唯一可观测渠道。
+
+**参数改写的前置条件 = 最终复制文件集非空**（不是 `ref.missing`）。行为把 10 帧过滤成 0 帧时参数不改写。
+
+**默认行为必须登记进结果**：`apply_behaviors` 早期版本对未命中任何规则的资产 `continue` 掉，导致 `selected_map` 缺项、`engine.preflight` 当零文件处理、参数反而不改写——默认「全部打包」变成「不打包」。已修。
+
+### 批量：单 hython 进程循环（spike 实测 H22.0.429）
+
+- 损坏 / 不存在 / 截断 hip **全部抛可捕获 `OperationFailed`，进程存活**，后续工程正常加载。
+- 进程启动 **~6.8s/次**。48 工程若每工程一进程，光启动白等 ~5.4 分钟。
+- 真实扫描器 `gather`→`resolve`→`build_layout` 无头全链路跑通。
+- HDA 内嵌 + 跨会话：全新进程打开、原 `.hda` 已删，定义 `src: Embedded` 存活。
+- 进度回传 stdout 行协议（`HTPROGRESS {json}`）+ 追加式 `progress.jsonl` 双通道都可用。
+- `hou.undos.group` 在 hython 可用。
+
+**每个工程独立包目录**：`output_root` 共用会让后一个工程覆盖前一个的包（实测 proj_b 覆盖了 proj_a 的 `package_log.txt`）。同名 hip（不同目录的 `shot_v001.hip`）同样会撞，所以用 `{序号}_{工程名}` 前缀保证唯一。
+
+**GUI / hython 行为分歧（必须处理）**：表达式驱动参数 `parm.set()` 在 hython **不抛异常**、`eval` 立刻返回新值、另存重开后值仍是静态值，但 `keyframes()` 仍为 1、`unexpandedString()` 仍抛。**「改写成功」不能只看 set 没抛异常**——必须保留 `keyframes()` 检查与 `_reclaim_sopoutput` 收回通道。
+
+**无头验证的边界**（`recipelib.md` 教训）：spike 结论只对批量路线有效，不能反推单工程窗口的 GUI 行为。
+
+### 模拟验证
+
+固定内置样本集（19 个，覆盖全部 11 个分类 + 形态边界），**同一判定引擎**。样本的 `category` / `form` 声明值必须与 `group_key_for` / `form_of` 派生一致——`check_samples()` 自检，不一致会让「示例数据」误导用户（早期版本 4 个样本声明与派生劈叉）。
+
+**模拟必须传 `values_map`**：否则行为条件里的体积字段会对虚拟路径 scandir（读不到 → 0），体积条件永远不命中。
+
+**降级数只算纳入行**：排除/异常行的 `selected` 恒为 0，计入降级会把「被排除」误报成「被行为降级」。
+
+### 方案存储
+
+**不走 `core.settings.JsonStore`**：它路径硬编码 `SETTINGS_DIR / filename`（`core/settings.py:72`）且是「单文件多键 + 脏键合并」模型；方案库是「一个方案一个文件」的集合。自建目录 + 原子写（临时文件 + `os.replace`）。损坏文件**不自动覆盖**（方案可能含大量规则劳动），让用户自己看到原文件。
+
+指纹 `fingerprint()` 只取影响判定的字段（默认策略 + 三类规则），`sort_keys` 保证同内容同指纹；**列表不排序**（行为按顺序执行）。
+
+### 测试
+
+`tests/smoke_test.py` 新增段落：`Package form/frames/size OK` / `Package engine phases OK` / `Package rules/behavior/profile OK` / `Package discovery OK` / `Package batch orchestration OK` / `Package simulate + rules UI OK`。现有 109 处 package 断言全程全绿——新增字段全部带默认值（smoke 直接构造 `Ref`）。
+
+### 主面板方案接入（2026-12-09 续）
+
+`window.py` 已改用 `engine`（删除 `_reclaim_sopoutput` / `_rewrite_parms` /
+`_embed_hda_definitions` / `_save_scene` 四个方法，共 146 行——它们逐字迁进了
+`engine.py`，保留两份必然分叉）。新增：
+
+- 顶部「资产方案」下拉 + 「规则…」按钮；`（不套方案）` = 旧行为，零变化。
+- `_apply_profile()`：筛选判定驱动 `_checked`，行为结果进 `_selections`。
+- `_selected_map()` → `(refs, selected)`：**无方案时 selected 为 None**（引擎
+  沿用 `ref.files`）；手动勾选了方案排除的资产时无行为结果 → 回退全带
+  （勾选是 session 级覆盖）。
+- `_refresh_targets` / `_selected_conflicts` / `_on_apply` 全部改用
+  `engine.preflight`；`_on_copy_done` 改用 `engine.rewrite` / `embed_hda` /
+  `save_scene` / `build_report`。
+- `_behavior_report_lines(ctx)`：按节点路径 + 参数名从 `_selections` 反查
+  （`_selections` 按数据行号索引，`ctx["refs"]` 是勾选子集，不能直接按序号取）。
+
+**参数改写前置条件**已按设计落地：`engine.rewrite` 看「最终复制文件集非空」，
+零文件资产进 `no_files` 列表并在面板记「参数未改写」。
+
+### 批量 / 工程发现面板（2026-12-09 续）
+
+`batch_ui.py` / `discovery_ui.py`。批量面板只管方案、队列、状态、开始；
+工程筛选在独立窗口。菜单：`Package Rules...` / `Package Batch...`（主菜单，
+标签英文）。
+
+**批量面板线程模型**：`threading.Thread` 跑 `batch.run_batch`，`queue.Queue`
++ `QTimer(200ms)` 回主线程更新表格——**不阻塞 GUI 主线程**（AGENTS 铁律）。
+`stop_event` 协作式取消；`is_close_deferred()` + `closeEvent` 实现延迟关闭。
+
+**hython 自动定位**：`$HFS/bin/hython.exe` → `C:/D: Program Files/Side
+Effects Software/Houdini */bin/hython.exe`。

@@ -64,6 +64,25 @@ _houtools_dispatcher.run("package_project")
         ]]></scriptCode>
       </scriptItem>
 
+      <!-- 资产打包规则：筛选规则（进不进包）+ 行为规则（带多少帧）+ 模拟验证。
+           与 Package Project 同组——规则是打包的策略来源。 -->
+      <scriptItem id="houtools.package_rules">
+        <label>Package Rules...</label>
+        <scriptCode><![CDATA[
+import houtools.dev.dispatcher as _houtools_dispatcher
+_houtools_dispatcher.run("package_rules")
+        ]]></scriptCode>
+      </scriptItem>
+
+      <!-- 批量工程打包：单个 hython 子进程循环全部工程（无人值守）。 -->
+      <scriptItem id="houtools.package_batch">
+        <label>Package Batch...</label>
+        <scriptCode><![CDATA[
+import houtools.dev.dispatcher as _houtools_dispatcher
+_houtools_dispatcher.run("package_batch")
+        ]]></scriptCode>
+      </scriptItem>
+
       <separatorItem/>
 
       <!-- 设置窗口:配置目录展示 + 快捷键设置(原 Paste Hotkey Settings

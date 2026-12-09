@@ -1496,6 +1496,32 @@ body.ds{ font-size:15px; }
 
   <h3 id="package-project-h3-6">执行结果与统计<a class="h3-anchor" href="#package-project-h3-6" aria-label="链接到此小节">#</a></h3>
   <p><strong>执行结果面板</strong>:完成 / 失败两态,逐条列出复制失败(源路径 + 原因)、改写失败(节点:参数 + 原因)、保存失败与跳过计数。跳过统计按原因分列:「已禁用节点」「锁定 HDA 内部」「表达式驱动」「未识别后缀」「未开启读取缓存」「未落盘输出」,被排除的都能对上原因。</p>
+
+  <h3 id="package-project-h3-rules">资产打包规则(独立窗口)<a class="h3-anchor" href="#package-project-h3-rules" aria-label="链接到此小节">#</a></h3>
+  <p>入口:<code>HouTools → Package Rules...</code>。规则分<strong>两层,完全独立</strong>:</p>
+  <ul>
+    <li><strong>筛选规则</strong>决定哪些资产进包。判定顺序固定:引用缺失 → 异常(不标记为正常纳入);排除规则命中任一 → 排除(<strong>排除优先</strong>);纳入规则命中 → 纳入;都未命中 → 方案默认策略(推荐「默认排除」)。</li>
+    <li><strong>行为规则</strong>决定命中资产带多少帧。总前置条件是「被资产方案命中」——行为规则不参与筛选。每条规则 = <code>行为</code>(做什么)+ <code>谁执行</code>(条件组)。</li>
+    <li><strong>多条行为取并集</strong>,不排他:同一资产命中多条就全部执行,重复文件自动跳过(只拷贝一次)。不存在「谁赢」的问题。</li>
+    <li><strong>行为只作用在复制侧</strong>,不改任何节点参数。参数仍写 <code>$F4</code> 模板,包内只有被选中的帧——别人打开包定位到对应帧即可查看缓存结果。行为结果写进 <code>package_log.txt</code>,接手人看报告就懂。</li>
+    <li>行为后<strong>一个文件都没选中</strong> → 不复制 + <strong>不改写参数</strong> + 记日志(参数改写的前置条件是「最终复制文件集非空」)。指定帧不存在 → 跳过该行为,不影响其他行为,记日志。</li>
+  </ul>
+  <p><strong>行为类型</strong>:全部帧(默认) / 只打包指定帧 / 只打包首帧 / 只打包末帧 / 每隔 N 帧取一帧 / 帧范围。UDIM 同理作用于 Tile 号。</p>
+  <p><strong>条件字段</strong>(筛选与行为共用一套注册表):分类、形态、后缀、体积、帧数、节点路径、位于 <code>$HIP</code> 内。<strong>形态</strong>是派生字段(单帧 / 序列帧 / UDIM),不能用 <code>is_sequence</code>——UDIM 会被误归序列,「序列模板但磁盘只有 1 帧」会被误归单帧。字段不支持的运算符不会被提供。</p>
+  <p><strong>模拟验证</strong>用固定内置样本集(覆盖全部 11 个分类与形态边界),<strong>同一判定引擎</strong>跑规则,面板持续显示「模拟数据」标识——模拟结果只回答「这些示例资产按当前规则会如何判定」,<strong>不预测真实工程数量或容量</strong>。真实反馈回路是「应用到当前工程」。</p>
+  <p><strong>方案存储</strong>:一个方案一个 JSON 文件(筛选规则 + 行为规则是一个整体),默认存配置目录的 <code>Package_Profiles/</code>,可另存到任意位置分享。规则内容有稳定指纹,规则一改旧验证结果即失效。</p>
+
+  <h3 id="package-project-h3-batch">批量工程打包<a class="h3-anchor" href="#package-project-h3-batch" aria-label="链接到此小节">#</a></h3>
+  <p>入口:<code>HouTools → Package Batch...</code>。批量面板<strong>保持简洁</strong>——只管理资产方案、工程队列、任务状态与开始操作;复杂筛选在独立的「工程筛选」窗口完成。</p>
+  <ul>
+    <li><strong>单个 hython 子进程循环全部工程</strong>。实测损坏 / 不存在 / 截断的 HIP 都抛可捕获异常、进程存活、后续工程正常加载;进程启动约 7 秒,48 个工程只付一次(逐工程起进程要白等约 5 分钟)。</li>
+    <li><strong>批量开始前不展示任何依赖数与容量</strong>——每个工程打开并扫描后才产生真实数字。</li>
+    <li><strong>每个工程独立包目录</strong>(序号 + 工程名前缀),同名 HIP 不会互相覆盖。</li>
+    <li><strong>失败记录并继续</strong>:单个工程失败不中止队列,已完成工程不因后续失败而回滚。逐工程独立日志与 <code>package_log.txt</code>。</li>
+    <li>批量<strong>必须选资产方案</strong>(无人值守不能靠手动勾选),且<strong>不提供人工覆盖</strong>。</li>
+    <li>无人值守下<strong>报告是唯一可观测渠道</strong>:行为降级、帧不存在、零文件未改写参数都写进日志。</li>
+  </ul>
+  <p><strong>工程筛选</strong>(面板内「工程筛选…」):<strong>只读文件系统元数据,不打开 HIP</strong>——不能判断工程内部是否有某节点、贴图或缓存。流水线:扫描范围 → 候选发现 → 条件匹配 → 分组排序 → 每组保留 N 个。根目录不存在 / 无权限会记为警告<strong>不静默忽略</strong>;重叠根目录按规范化路径去重、归属取最具体根;相同修改时间用规范化路径稳定次级排序,保证重复扫描结果一致。</p>
 </div>
 </section>
 <section id="hdr-library" class="ds-sec">
