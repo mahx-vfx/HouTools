@@ -25,4 +25,5 @@ def run():
     except Exception as exc:
         log.debug("主窗口不可用: %s", exc)
 
-    window_manager.open_window(TOOL_ID, lambda: BatchWindow(parent))
+    window_manager.open_window(
+        TOOL_ID, lambda: BatchWindow(parent=parent))

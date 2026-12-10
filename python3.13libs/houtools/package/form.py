@@ -30,6 +30,14 @@ FORM_MISSING = "missing"
 
 FORM_VALUES = (FORM_SINGLE, FORM_SEQUENCE, FORM_UDIM, FORM_MISSING)
 
+# 键 → 中文显示标签（UI 下拉/表格用；存储与校验仍是键）
+FORM_LABELS = {
+    FORM_SINGLE: "单帧",
+    FORM_SEQUENCE: "序列帧",
+    FORM_UDIM: "UDIM",
+    FORM_MISSING: "缺失",
+}
+
 # 帧文件名切分：与 collect._FRAME_NAME_RE 同款（<主体><数字><.扩展名链>）。
 # 数字段带可选负号：Houdini $F4 写负帧是 -001，负号计入 4 位宽（hython 实证）。
 # 负号若留在 stem 里，帧模板反推会把 $F4 算成 $F3（2026-12-07 用户实测）。

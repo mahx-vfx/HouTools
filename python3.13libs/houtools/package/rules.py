@@ -69,19 +69,22 @@ _BOOL_OPS = (OP_IS, OP_IS_NOT)
 # ----------------------------------------------------------------------
 # type: "enum" / "string" / "number" / "bool"
 # source: 取值函数名（见 field_values）
-# choices: enum 的合法取值（UI 下拉用）
+# choices: enum 的合法取值（**键**，校验与存储唯一来源）
+# choice_labels: enum 键 → 中文显示标签（UI 下拉/表格用；存储仍是键）
 FIELDS = {
     "category": {
         "type": "enum",
         "ops": _ENUM_OPS,
         "label": "分类",
         "choices": tuple(key for key, _label in collect.DISPLAY_GROUPS),
+        "choice_labels": dict(collect.DISPLAY_GROUPS),
     },
     "form": {
         "type": "enum",
         "ops": _ENUM_OPS,
         "label": "形态",
         "choices": form.FORM_VALUES,
+        "choice_labels": form.FORM_LABELS,
     },
     "suffix": {
         "type": "string",
@@ -113,6 +116,11 @@ FIELDS = {
 FIELD_NAMES = tuple(FIELDS)
 
 MAX_NESTING = 2       # 条件组嵌套上限（初版）
+
+
+def _is_number(value):
+    """数值判定（bool 是 int 子类，先排除）。"""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def field_spec(name):
@@ -445,18 +453,43 @@ def validate_profile(profile):
                         "{}.条件[{}]: 字段 {!r} 不支持运算符 {!r}".format(
                             label, ci, name, op))
                     continue
-                if spec["type"] == "enum" and op in (OP_EQ, OP_NEQ):
+                if spec["type"] == "enum":
                     value = condition.get("value")
-                    if value not in spec["choices"]:
+                    if op in (OP_EQ, OP_NEQ):
+                        if value not in spec["choices"]:
+                            problems.append(
+                                "{}.条件[{}]: 字段 {!r} 的值 {!r} 不在合法取值内"
+                                .format(label, ci, name, value))
+                    elif op in (OP_IN, OP_NOT_IN):
+                        if not isinstance(value, (list, tuple)) or not value:
+                            problems.append(
+                                "{}.条件[{}]: 属于/不属于需要值列表".format(
+                                    label, ci))
+                        else:
+                            bad = [v for v in value
+                                   if v not in spec["choices"]]
+                            if bad:
+                                problems.append(
+                                    "{}.条件[{}]: 字段 {!r} 的值 {!r} 不在合法"
+                                    "取值内".format(label, ci, name, bad))
+                elif spec["type"] == "number":
+                    value = condition.get("value")
+                    if op == OP_BETWEEN:
+                        if not isinstance(value, (list, tuple)) \
+                                or len(value) != 2 \
+                                or not all(_is_number(v) for v in value):
+                            problems.append(
+                                "{}.条件[{}]: 介于需要 [低, 高] 两个数值"
+                                .format(label, ci))
+                    elif not _is_number(value):
                         problems.append(
-                            "{}.条件[{}]: 字段 {!r} 的值 {!r} 不在合法取值内"
+                            "{}.条件[{}]: 字段 {!r} 的值必须是数值，当前 {!r}"
                             .format(label, ci, name, value))
-                if op == OP_BETWEEN:
-                    value = condition.get("value")
-                    if not isinstance(value, (list, tuple)) or len(value) != 2:
+                elif spec["type"] == "bool":
+                    if not isinstance(condition.get("value"), bool):
                         problems.append(
-                            "{}.条件[{}]: between 需要 [低, 高] 两个值".format(
-                                label, ci))
+                            "{}.条件[{}]: 字段 {!r} 的值必须是 是/否".format(
+                                label, ci, name))
             _check_groups(group.get("branches"),
                           "{}.分支".format(label), depth + 1)
 

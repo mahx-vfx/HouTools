@@ -316,6 +316,18 @@ class GhostButton(QtWidgets.QPushButton):
         self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
 
 
+def pill_style(color=None):
+    """Pill 样式串（``Pill`` 与运行期需要换色的场景共用）。"""
+    if color:
+        qc = QtGui.QColor(color)
+        return ("QLabel#htPill {{ background: rgba({r},{g},{b},0.14);"
+                " color: {c}; border-radius: 999px; padding: 1px 9px; }}"
+                .format(r=qc.red(), g=qc.green(), b=qc.blue(), c=color))
+    return ("QLabel#htPill {{ background: rgba(255,255,255,0.06);"
+            " color: {c}; border-radius: 999px; padding: 1px 9px; }}"
+            .format(c=theme.color("TEXT_3")))
+
+
 class Pill(QtWidgets.QLabel):
     """胶囊标签：11px / 999 圆角；语义色用 14% 透明底 + 同色文字。"""
 
@@ -327,18 +339,30 @@ class Pill(QtWidgets.QLabel):
         self.setFont(f)
         fonts.apply_role(self, fonts.ROLE_MONO if mono else fonts.ROLE_UI)
         self.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        if color:
-            qc = QtGui.QColor(color)
-            self.setStyleSheet(
-                "QLabel#htPill {{ background: rgba({r},{g},{b},0.14);"
-                " color: {c}; border-radius: 999px; padding: 1px 9px; }}"
-                .format(r=qc.red(), g=qc.green(), b=qc.blue(),
-                        c=color))
-        else:
-            self.setStyleSheet(
-                "QLabel#htPill {{ background: rgba(255,255,255,0.06);"
-                " color: {c}; border-radius: 999px; padding: 1px 9px; }}"
-                .format(c=theme.color("TEXT_3")))
+        self.setStyleSheet(pill_style(color))
+
+
+class StatCard(QtWidgets.QFrame):
+    """数字卡片：大号数值 + 小号说明（统计行用，样式见 ``qss.panel_qss``）。"""
+
+    def __init__(self, caption, value="0", parent=None):
+        super().__init__(parent)
+        self.setObjectName("htStatCard")
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(14, 9, 14, 8)
+        lay.setSpacing(1)
+        self._value = QtWidgets.QLabel(str(value))
+        self._value.setObjectName("htStatValue")
+        self._caption = QtWidgets.QLabel(caption)
+        self._caption.setObjectName("htStatCaption")
+        lay.addWidget(self._value)
+        lay.addWidget(self._caption)
+
+    def set_value(self, value):
+        self._value.setText(str(value))
+
+    def value(self):
+        return self._value.text()
 
 
 class StatusDot(QtWidgets.QWidget):

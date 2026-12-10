@@ -1,10 +1,18 @@
-"""批量工程打包面板（设计文档 §10）。
+"""批量工程打包面板（设计文档 §10，SVG05/06）。
 
 批量面板**保持简洁**：只管理资产方案、工程来源/队列、任务状态与开始操作。
 复杂筛选在独立配置窗口（``discovery_ui``）完成。
 
+- 队列表带**选择列**（默认全选，勾选决定本次批量提交哪些工程）+ 工程来源
+  下拉（按来源过滤）+ 搜索框（只过滤显示，不改勾选集合）。
+- 执行进度块（SVG06）：整体进度条 + 「第 i / N 个工程」+ 状态计数。
+- **暂停队列**：工程边界暂停——``batch_worker`` 在每个 HIP 之间轮询
+  ``run_dir/pause.flag``，GUI 只写/删标志文件，不打断正在跑的工程
+  （协作式，与取消同边界）。
+
 **批量开始前只展示工程文件信息**——每个工程的扫描数/纳入数/复制数在打开
-前恒为「—」，不展示未经真实扫描产生的依赖数量或容量。
+前恒为「尚未打开，不存在扫描结果」，不展示未经真实扫描产生的依赖数量或
+容量。
 
 样式走 ``ui/theme.py`` token + ``ui/qss.py``，不写裸 hex。
 """
@@ -12,13 +20,15 @@
 from __future__ import annotations
 
 import os
+import queue
 import threading
+import time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem,
-    QVBoxLayout, QWidget,
+    QLineEdit, QPlainTextEdit, QPushButton, QProgressBar, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from houtools.core.log import get_logger
@@ -29,6 +39,9 @@ from houtools.ui import components, dialogs, fonts, notify, qss
 log = get_logger("package.batch_ui")
 
 TOOL_ID = "package_batch"
+
+SOURCE_MANUAL = "手动添加"
+SOURCE_DISCOVERY = "工程筛选结果"
 
 
 def _find_hython():
@@ -54,35 +67,69 @@ def _find_hython():
     return ""
 
 
+def _build_qss():
+    """窗口 QSS = 基础表 + 配置面板公共片段 + 表格强化（Reload 后解析）。"""
+    extra = qss.panel_qss() + qss.render("""
+QTableWidget {
+    background-color: {FIELD};
+    alternate-background-color: {INK_900};
+    color: {TEXT_2};
+    gridline-color: {LINE};
+    border: 1px solid {LINE};
+    border-radius: 8px;
+    selection-background-color: {ACCENT_SOFT};
+    selection-color: {TEXT};
+}
+QHeaderView::section {
+    background-color: {INK_850};
+    color: {TEXT_3};
+    border: none;
+    border-right: 1px solid {LINE};
+    border-bottom: 1px solid {LINE};
+    padding: 5px 8px;
+}
+QTableCornerButton::section {
+    background-color: {INK_850};
+    border: none;
+}
+""")
+    return qss.window_qss(extra)
+
+
 class BatchWindow(QWidget):
     """批量工程打包主面板。"""
 
     def __init__(self, parent=None):
         super().__init__(parent, Qt.Window)
         self.setObjectName("htWindow")
-        components.apply_window_surface(self, qss_builder=qss.window_qss)
+        components.apply_window_surface(self, qss_builder=_build_qss)
         fonts.apply(self)
         self.setWindowTitle("批量工程打包")
-        self.setMinimumSize(980, 640)
-        self.resize(1180, 780)
+        self.setMinimumSize(1040, 640)
+        self.resize(1280, 780)
 
         self._hips = []
-        self._jobs = []
-        self._stop_event = None
-        self._running = False
+        self._sources = []           # 每个工程的来源（与 _hips 对齐）
+        self._selected = set()       # 勾选的 hip 索引（默认全选）
+        self._jobs = []              # 本次提交的 Job（与 _active_rows 对齐）
+        self._active_rows = []       # 提交顺序 → hip 索引
         self._result = None
+        self._running = False
+        self._stop_event = None
+        self._run_dir = ""
+        self._pause_flag = ""
+        self._filling = False
         self._build_ui()
 
     # ------------------------------------------------------------------
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(12)
+        root.setContentsMargins(14, 14, 14, 14)
+        root.setSpacing(10)
 
         title = QLabel("批量工程打包")
         title.setObjectName("htDialogTitle")
         root.addWidget(title)
-
         hint = QLabel(
             "批量面板只管理工程队列和打包方案；复杂筛选在独立配置窗口完成。"
             "每个 HIP 打开后才扫描其真实依赖。")
@@ -90,7 +137,7 @@ class BatchWindow(QWidget):
         hint.setWordWrap(True)
         root.addWidget(hint)
 
-        # 方案与来源
+        # 方案与来源（SVG05）
         top = QFrame()
         top.setObjectName("htCard")
         top_layout = QVBoxLayout(top)
@@ -101,78 +148,160 @@ class BatchWindow(QWidget):
         row.setSpacing(8)
         row.addWidget(QLabel("资产打包方案"))
         self._profile_combo = QComboBox()
-        self._profile_combo.setMinimumWidth(220)
+        self._profile_combo.setMinimumWidth(200)
         row.addWidget(self._profile_combo)
-        row.addSpacing(16)
-        row.addWidget(QLabel("输出目录"))
-        self._output_edit = QLineEdit()
-        self._output_edit.setPlaceholderText("批量产物根目录（每个工程独立子目录）")
-        row.addWidget(self._output_edit, 1)
-        browse = QPushButton("浏览…")
-        browse.clicked.connect(self._on_browse_output)
-        row.addWidget(browse)
+        row.addSpacing(8)
+        row.addWidget(QLabel("工程来源"))
+        self._source_combo = QComboBox()
+        self._source_combo.setMinimumWidth(200)
+        self._source_combo.currentIndexChanged.connect(self._apply_filter)
+        row.addWidget(self._source_combo)
+        row.addStretch(1)
+        discover = QPushButton("工程筛选…")
+        discover.setToolTip("打开工程筛选配置窗口，扫描真实文件系统发现 HIP")
+        discover.clicked.connect(self._on_open_discovery)
+        row.addWidget(discover)
+        add_hip = QPushButton("＋ 添加 HIP 工程")
+        add_hip.clicked.connect(self._on_add_hips)
+        row.addWidget(add_hip)
+        clear = QPushButton("清空队列")
+        clear.clicked.connect(self._on_clear)
+        row.addWidget(clear)
         top_layout.addLayout(row)
 
         row2 = QHBoxLayout()
         row2.setSpacing(8)
+        row2.addWidget(QLabel("输出目录"))
+        self._output_edit = QLineEdit()
+        self._output_edit.setPlaceholderText("批量产物根目录（每个工程独立子目录）")
+        row2.addWidget(self._output_edit, 2)
+        browse = QPushButton("浏览…")
+        browse.clicked.connect(self._on_browse_output)
+        row2.addWidget(browse)
         row2.addWidget(QLabel("包名"))
         self._pkg_edit = QLineEdit("ht_package")
-        self._pkg_edit.setFixedWidth(160)
+        self._pkg_edit.setFixedWidth(120)
         row2.addWidget(self._pkg_edit)
         row2.addWidget(QLabel("hython"))
         self._hython_edit = QLineEdit(_find_hython())
         self._hython_edit.setPlaceholderText("hython.exe 绝对路径")
         row2.addWidget(self._hython_edit, 1)
         top_layout.addLayout(row2)
-
-        row3 = QHBoxLayout()
-        row3.setSpacing(8)
-        discover = QPushButton("工程筛选…")
-        discover.setToolTip("打开工程筛选配置窗口，扫描真实文件系统发现 HIP")
-        discover.clicked.connect(self._on_open_discovery)
-        row3.addWidget(discover)
-        add_hip = QPushButton("＋ 添加 HIP 工程")
-        add_hip.clicked.connect(self._on_add_hips)
-        row3.addWidget(add_hip)
-        clear = QPushButton("清空队列")
-        clear.clicked.connect(self._on_clear)
-        row3.addWidget(clear)
-        row3.addStretch()
-        self._count_label = QLabel("")
-        self._count_label.setObjectName("htHint")
-        row3.addWidget(self._count_label)
-        top_layout.addLayout(row3)
         root.addWidget(top)
 
-        # 队列
-        self._table = QTableWidget(0, 6, self)
+        # 队列头：标题 + 计数 + 搜索
+        queue_head = QHBoxLayout()
+        queue_head.setSpacing(8)
+        queue_head.addWidget(components.SectionHeader("待打包工程"))
+        self._total_hint = QLabel("")
+        self._total_hint.setObjectName("htHint")
+        queue_head.addWidget(self._total_hint)
+        queue_head.addStretch(1)
+        self._search = QLineEdit()
+        self._search.setPlaceholderText("搜索工程名称")
+        self._search.setClearButtonEnabled(True)
+        self._search.setFixedWidth(220)
+        self._search.textChanged.connect(self._apply_filter)
+        queue_head.addWidget(self._search)
+        root.addLayout(queue_head)
+
+        # 队列表（选择 | 工程文件 | 输出位置 | 阶段 | 结果 | 任务状态 | 操作）
+        self._table = QTableWidget(0, 7, self)
         self._table.setHorizontalHeaderLabels(
-            ["工程文件", "输出位置", "阶段", "扫描 / 判定 / 打包结果",
-             "任务状态", "操作"])
+            ["选择", "工程文件", "输出位置", "阶段",
+             "扫描 / 判定 / 打包结果", "任务状态", "操作"])
         self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self._table.setAlternatingRowColors(True)
+        self._table.itemChanged.connect(self._on_item_changed)
         header = self._table.horizontalHeader()
-        header.setStretchLastSection(True)
+        header.setSectionResizeMode(0, QHeaderView.Fixed)
+        header.setSectionResizeMode(1, QHeaderView.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.Interactive)
+        header.setSectionResizeMode(3, QHeaderView.Interactive)
+        header.setSectionResizeMode(4, QHeaderView.Stretch)
+        header.setSectionResizeMode(5, QHeaderView.Interactive)
+        header.setSectionResizeMode(6, QHeaderView.Interactive)
+        self._table.setColumnWidth(0, 46)
+        self._table.setColumnWidth(2, 200)
+        self._table.setColumnWidth(3, 110)
+        self._table.setColumnWidth(4, 240)
+        self._table.setColumnWidth(5, 90)
+        self._table.setColumnWidth(6, 64)
         root.addWidget(self._table, 1)
 
-        # 日志
-        log_row = QHBoxLayout()
-        log_row.addWidget(QLabel("当前工程日志"))
-        log_row.addStretch()
-        root.addLayout(log_row)
+        self._filter_hint = QLabel("")
+        self._filter_hint.setObjectName("htHint")
+        root.addWidget(self._filter_hint)
+
+        # 执行进度（SVG06）
+        progress_card = QFrame()
+        progress_card.setObjectName("htCard")
+        progress_layout = QVBoxLayout(progress_card)
+        progress_layout.setContentsMargins(12, 10, 12, 10)
+        progress_layout.setSpacing(6)
+        prow = QHBoxLayout()
+        prow.setSpacing(8)
+        ptitle = QLabel("整体进度")
+        ptitle.setObjectName("htCardTitle")
+        prow.addWidget(ptitle)
+        self._progress = QProgressBar()
+        self._progress.setRange(0, 100)
+        self._progress.setValue(0)
+        self._progress.setFormat("")     # 百分比由右侧标签显示，不重复
+        prow.addWidget(self._progress, 1)
+        self._progress_pct = QLabel("0%")
+        self._progress_pct.setObjectName("htHint")
+        prow.addWidget(self._progress_pct)
+        progress_layout.addLayout(prow)
+        prow2 = QHBoxLayout()
+        prow2.setSpacing(8)
+        self._progress_pos = QLabel("第 0 / 0 个工程")
+        self._progress_pos.setObjectName("htHint")
+        prow2.addWidget(self._progress_pos)
+        prow2.addStretch(1)
+        self._progress_counts = QLabel(
+            "已完成 0 · 正在处理 0 · 待处理 0 · 失败 0")
+        self._progress_counts.setObjectName("htHint")
+        prow2.addWidget(self._progress_counts)
+        progress_layout.addLayout(prow2)
+        root.addWidget(progress_card)
+
+        # 日志头 + 失败详情 / 暂停
+        log_head = QHBoxLayout()
+        log_head.setSpacing(8)
+        log_head.addWidget(components.SectionHeader("当前工程日志"))
+        log_head.addStretch(1)
+        self._fail_btn = QPushButton("查看失败详情")
+        self._fail_btn.clicked.connect(self._on_fail_detail)
+        log_head.addWidget(self._fail_btn)
+        self._pause_btn = QPushButton("暂停队列")
+        self._pause_btn.setEnabled(False)
+        self._pause_btn.clicked.connect(self._on_pause)
+        log_head.addWidget(self._pause_btn)
+        root.addLayout(log_head)
         self._log_view = QPlainTextEdit()
         self._log_view.setObjectName("htMono")
         self._log_view.setReadOnly(True)
-        self._log_view.setMaximumHeight(140)
+        self._log_view.setMaximumHeight(120)
         self._log_view.setPlaceholderText("批量开始后在这里显示逐工程进度")
         root.addWidget(self._log_view)
 
         # 底部
         bottom = QHBoxLayout()
+        bottom.setSpacing(8)
+        left_col = QVBoxLayout()
+        left_col.setSpacing(0)
+        self._sel_label = QLabel("已选择 0 个工程")
+        self._sel_label.setObjectName("htHint")
+        left_col.addWidget(self._sel_label)
+        self._profile_echo = QLabel("")
+        self._profile_echo.setObjectName("htHint")
+        left_col.addWidget(self._profile_echo)
+        bottom.addLayout(left_col, 1)
         self._status = QLabel("")
         self._status.setObjectName("htHint")
         bottom.addWidget(self._status)
-        bottom.addStretch()
         self._stop_btn = QPushButton("停止队列")
         self._stop_btn.setEnabled(False)
         self._stop_btn.clicked.connect(self._on_stop)
@@ -191,7 +320,8 @@ class BatchWindow(QWidget):
         root.addWidget(note)
 
         self._reload_profiles()
-        self._update_count()
+        self._refresh_sources()
+        self._update_counts()
 
     # ------------------------------------------------------------------
     def _reload_profiles(self, select_path=""):
@@ -205,11 +335,66 @@ class BatchWindow(QWidget):
                 target = self._profile_combo.count() - 1
         self._profile_combo.setCurrentIndex(target)
         self._profile_combo.blockSignals(False)
+        self._refresh_profile_echo()
 
-    def _update_count(self):
-        self._count_label.setText("待打包 {} 个工程".format(len(self._hips)))
-        self._start_btn.setEnabled(bool(self._hips) and not self._running)
+    def _refresh_profile_echo(self, *_args):
+        name = self._profile_combo.currentText()
+        self._profile_echo.setText(
+            "资产方案：{}".format(name) if name else "")
 
+    def _refresh_sources(self):
+        """工程来源下拉（全部来源 + 按来源过滤，SVG05）。"""
+        current = self._source_combo.currentData() or ""
+        self._source_combo.blockSignals(True)
+        self._source_combo.clear()
+        self._source_combo.addItem("全部来源（{} 个工程）".format(
+            len(self._hips)), "")
+        counts = {}
+        for source in self._sources:
+            counts[source] = counts.get(source, 0) + 1
+        for source in sorted(counts):
+            self._source_combo.addItem(
+                "{} · {} 个工程".format(source, counts[source]), source)
+        index = self._source_combo.findData(current)
+        self._source_combo.setCurrentIndex(max(index, 0))
+        self._source_combo.blockSignals(False)
+
+    def _update_counts(self):
+        self._total_hint.setText("{} 个工程".format(len(self._hips)))
+        self._sel_label.setText(
+            "已选择 {} 个工程".format(len(self._selected)))
+        self._start_btn.setEnabled(
+            bool(self._hips) and bool(self._selected) and not self._running)
+
+    def _apply_filter(self, *_args):
+        """搜索 + 来源过滤：只隐藏显示行，不改勾选集合（SVG05「显示 N / M」）。"""
+        needle = self._search.text().strip().lower()
+        source_filter = self._source_combo.currentData() or ""
+        visible = 0
+        for row, path in enumerate(self._hips):
+            match_text = os.path.basename(path).lower()
+            match = needle in match_text or needle in path.lower()
+            match_source = not source_filter or \
+                (row < len(self._sources) and
+                 self._sources[row] == source_filter)
+            show = match and match_source
+            self._table.setRowHidden(row, not show)
+            if show:
+                visible += 1
+        self._filter_hint.setText("显示 {} / {} 个工程".format(
+            visible, len(self._hips)))
+
+    def _on_item_changed(self, item):
+        if self._filling or item.column() != 0:
+            return
+        row = item.row()
+        if item.checkState() == Qt.Checked:
+            self._selected.add(row)
+        else:
+            self._selected.discard(row)
+        self._update_counts()
+
+    # ------------------------------------------------------------------
     def _on_browse_output(self):
         directory = QFileDialog.getExistingDirectory(self, "选择批量产物根目录")
         if directory:
@@ -225,7 +410,9 @@ class BatchWindow(QWidget):
                 window_manager.open_window(
                     "package_discovery_result",
                     lambda: DiscoveryResultWindow(
-                        config, result, on_queued=self.add_hips))
+                        config, result,
+                        on_queued=lambda paths, cfg: self.add_hips(
+                            paths, cfg, source=SOURCE_DISCOVERY)))
             return DiscoveryConfigWindow(on_scanned=_on_scanned)
 
         window_manager.open_window("package_discovery", _factory)
@@ -237,7 +424,7 @@ class BatchWindow(QWidget):
         if paths:
             self.add_hips(paths)
 
-    def add_hips(self, paths, _config=None):
+    def add_hips(self, paths, _config=None, source=SOURCE_MANUAL):
         """加入队列（去重）。工程发现结果与手动添加走同一入口。"""
         seen = {os.path.normcase(os.path.normpath(p)) for p in self._hips}
         added = 0
@@ -247,47 +434,74 @@ class BatchWindow(QWidget):
                 continue
             seen.add(norm)
             self._hips.append(path)
+            self._sources.append(source)
+            self._selected.add(len(self._hips) - 1)
             added += 1
         if added:
             self._fill_table()
-            self._update_count()
+            self._refresh_sources()
+            self._update_counts()
         return added
 
     def _on_clear(self):
         if self._running:
             return
         self._hips = []
+        self._sources = []
+        self._selected = set()
         self._jobs = []
+        self._active_rows = []
         self._result = None
         self._fill_table()
-        self._update_count()
+        self._refresh_sources()
+        self._update_counts()
         self._log_view.clear()
 
     def _fill_table(self):
-        self._table.setRowCount(len(self._hips))
-        for row, path in enumerate(self._hips):
-            self._table.setItem(row, 0, QTableWidgetItem(
-                os.path.basename(path)))
-            self._table.setItem(row, 1, QTableWidgetItem("—"))
-            self._table.setItem(row, 2, QTableWidgetItem("等待处理"))
-            self._table.setItem(row, 3, QTableWidgetItem(
-                "尚未打开，不存在扫描结果"))
-            self._table.setItem(row, 4, QTableWidgetItem("等待打包"))
-            remove = QPushButton("移除")
-            remove.clicked.connect(
-                lambda _checked=False, r=row: self._on_remove(r))
-            self._table.setCellWidget(row, 5, remove)
+        self._filling = True
+        try:
+            self._table.setRowCount(len(self._hips))
+            for row, path in enumerate(self._hips):
+                check = QTableWidgetItem("")
+                check.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
+                check.setCheckState(
+                    Qt.Checked if row in self._selected else Qt.Unchecked)
+                self._table.setItem(row, 0, check)
+                self._table.setItem(row, 1, QTableWidgetItem(
+                    os.path.basename(path)))
+                self._table.setItem(row, 2, QTableWidgetItem("—"))
+                self._table.setItem(row, 3, QTableWidgetItem("等待处理"))
+                self._table.setItem(row, 4, QTableWidgetItem(
+                    "尚未打开，不存在扫描结果"))
+                self._table.setItem(row, 5, QTableWidgetItem("等待打包"))
+                remove = QPushButton("移除")
+                remove.clicked.connect(
+                    lambda _checked=False, r=row: self._on_remove(r))
+                self._table.setCellWidget(row, 6, remove)
+        finally:
+            self._filling = False
+        self._apply_filter()
 
     def _on_remove(self, row):
         if self._running or row >= len(self._hips):
             return
         self._hips.pop(row)
+        self._sources.pop(row)
+        # 勾选集合按行号平移（row 之后各前移一位）
+        self._selected = {index - 1 if index > row else index
+                          for index in self._selected
+                          if index != row}
         self._fill_table()
-        self._update_count()
+        self._refresh_sources()
+        self._update_counts()
 
     # ------------------------------------------------------------------
     def _on_start(self):
         if self._running or not self._hips:
+            return
+        if not self._selected:
+            dialogs.warn(self, "批量工程打包",
+                         "请勾选要打包的工程（选择列）。")
             return
         output = self._output_edit.text().strip()
         if not output or not os.path.isdir(output):
@@ -306,23 +520,41 @@ class BatchWindow(QWidget):
                          "（无人值守不能靠手动勾选）。")
             return
 
+        # 勾选子集按队列顺序提交；run_dir 由 GUI 预生成（暂停标志文件要落这里）
+        self._active_rows = [row for row in sorted(self._selected)
+                             if row < len(self._hips)]
+        active_hips = [self._hips[row] for row in self._active_rows]
+        self._run_dir = os.path.join(
+            output, "_batch_runs", time.strftime("%Y%m%d_%H%M%S"))
+        self._pause_flag = os.path.join(self._run_dir, "pause.flag")
+        try:
+            os.makedirs(self._run_dir, exist_ok=True)
+        except OSError as exc:
+            dialogs.warn(self, "批量工程打包",
+                         "无法创建运行目录：{}".format(exc))
+            return
+
         self._running = True
         self._stop_event = threading.Event()
         self._start_btn.setEnabled(False)
         self._stop_btn.setEnabled(True)
+        self._pause_btn.setEnabled(True)
         self._status.setText("正在启动 hython…")
         self._log_view.clear()
+        self._refresh_profile_echo()
 
-        self._jobs = [_batch.Job(hip_path=p, index=i)
-                      for i, p in enumerate(self._hips)]
+        self._jobs = [_batch.Job(hip_path=path, index=i)
+                      for i, path in enumerate(active_hips)]
         self._result = None
+        self._refresh_progress()
 
         def _worker():
             try:
                 result = _batch.run_batch(
-                    self._hips, profile_path, output, hython,
+                    active_hips, profile_path, output, hython,
                     package_name=self._pkg_edit.text().strip()
                     or "ht_package",
+                    run_dir=self._run_dir,
                     on_progress=lambda jobs, data: self._poll_queue.put(
                         ("progress", data)),
                     stop_event=self._stop_event)
@@ -331,7 +563,6 @@ class BatchWindow(QWidget):
                 log.debug("批量线程异常: %s", exc)
                 self._poll_queue.put(("error", str(exc)))
 
-        import queue
         self._poll_queue = queue.Queue()
         self._thread = threading.Thread(target=_worker, daemon=True)
         self._thread.start()
@@ -341,7 +572,6 @@ class BatchWindow(QWidget):
         self._timer.start()
 
     def _drain_queue(self):
-        import queue
         while True:
             try:
                 kind, payload = self._poll_queue.get_nowait()
@@ -362,25 +592,113 @@ class BatchWindow(QWidget):
             return
         job = self._jobs[index]
         _batch.apply_progress(self._jobs, data)
-        row = index
-        self._table.setItem(row, 2, QTableWidgetItem(
-            data.get("stage") or _batch.STATE_LABELS.get(job.state, "")))
+        row = self._active_rows[index] \
+            if index < len(self._active_rows) else index
+        stage = data.get("stage") or _batch.STATE_LABELS.get(job.state, "")
+        self._table.setItem(row, 3, QTableWidgetItem(stage))
         if job.scanned >= 0:
             text = "扫描 {} · 纳入 {} · 复制 {}".format(
                 job.scanned, max(job.included, 0), max(job.copied, 0))
         else:
             text = "尚未打开，不存在扫描结果"
-        self._table.setItem(row, 3, QTableWidgetItem(text))
-        self._table.setItem(row, 4, QTableWidgetItem(
+        if job.error:
+            text = job.error
+        self._table.setItem(row, 4, QTableWidgetItem(text))
+        self._table.setItem(row, 5, QTableWidgetItem(
             _batch.STATE_LABELS.get(job.state, job.state)))
-        stage = data.get("stage") or ""
         detail = data.get("detail") or ""
         self._log("[{}] {} {}{}".format(
-            index + 1, os.path.basename(job.hip_path), stage,
+            row + 1, os.path.basename(job.hip_path), stage,
             " · " + detail if detail else ""))
+        self._refresh_progress()
+
+    def _refresh_progress(self):
+        total = len(self._jobs)
+        counts = {"completed": 0, "active": 0, "pending": 0,
+                  "failed": 0, "skipped": 0, "cancelled": 0}
+        for job in self._jobs:
+            if job.state == _batch.STATE_COMPLETED:
+                counts["completed"] += 1
+            elif job.state == _batch.STATE_FAILED:
+                counts["failed"] += 1
+            elif job.state == _batch.STATE_SKIPPED:
+                counts["skipped"] += 1
+            elif job.state == _batch.STATE_CANCELLED:
+                counts["cancelled"] += 1
+            elif job.finished:
+                counts["skipped"] += 1
+            elif job.state == _batch.STATE_PENDING:
+                counts["pending"] += 1
+            else:
+                counts["active"] += 1
+        done = counts["completed"] + counts["failed"] + counts["skipped"] \
+            + counts["cancelled"]
+        percent = int(done * 100 / total) if total else 0
+        self._progress.setValue(percent)
+        self._progress_pct.setText("{}%".format(percent))
+        self._progress_pos.setText("第 {} / {} 个工程".format(
+            min(done + 1, total) if total else 0, total))
+        parts = [
+            "已完成 {}".format(counts["completed"]),
+            "正在处理 {}".format(counts["active"]),
+            "待处理 {}".format(counts["pending"]),
+            "失败 {}".format(counts["failed"]),
+        ]
+        if counts["skipped"]:
+            parts.append("已跳过 {}".format(counts["skipped"]))
+        if counts["cancelled"]:
+            parts.append("已取消 {}".format(counts["cancelled"]))
+        self._progress_counts.setText(" · ".join(parts))
 
     def _log(self, text):
         self._log_view.appendPlainText(text)
+
+    def _on_fail_detail(self):
+        """失败详情对话框（SVG06「查看失败详情」）。"""
+        failed = [job for job in self._jobs if job.state ==
+                  _batch.STATE_FAILED or job.error]
+        if not self._jobs:
+            dialogs.info(self, "失败详情", "尚未开始批量打包。")
+            return
+        if not failed:
+            dialogs.info(self, "失败详情", "本次批量没有失败工程。")
+            return
+        lines = []
+        for job in failed:
+            lines.append("· {}".format(job.hip_path))
+            lines.append("  原因：{}".format(
+                job.error or job.detail or _batch.STATE_LABELS.get(
+                    job.state, job.state)))
+            if job.log_path:
+                lines.append("  日志：{}".format(job.log_path))
+            if job.report_path:
+                lines.append("  报告：{}".format(job.report_path))
+        dialogs.info(self, "失败详情", "\n".join(lines))
+
+    def _on_pause(self):
+        """暂停/继续队列：工程边界生效（写/删 pause.flag，batch_worker 轮询）。"""
+        if not self._running or not self._pause_flag:
+            return
+        if os.path.isfile(self._pause_flag):
+            try:
+                os.remove(self._pause_flag)
+            except OSError as exc:
+                log.debug("移除暂停标志失败: %s", exc)
+            self._pause_btn.setText("暂停队列")
+            self._status.setText("队列继续。")
+            self._log("[信息] 队列继续。")
+        else:
+            try:
+                with open(self._pause_flag, "w", encoding="utf-8") as handle:
+                    handle.write("")
+            except OSError as exc:
+                log.debug("写暂停标志失败: %s", exc)
+                self._status.setText("暂停失败：无法写标志文件。")
+                return
+            self._pause_btn.setText("继续队列")
+            self._status.setText(
+                "已请求暂停：当前工程完成后，队列在下一个工程边界暂停。")
+            self._log("[信息] 已请求暂停：下一个工程边界生效。")
 
     def _on_done(self, result):
         self._finish()
@@ -416,8 +734,16 @@ class BatchWindow(QWidget):
         self._running = False
         if getattr(self, "_timer", None) is not None:
             self._timer.stop()
+        if self._pause_flag and os.path.isfile(self._pause_flag):
+            try:
+                os.remove(self._pause_flag)
+            except OSError:
+                pass
         self._stop_btn.setEnabled(False)
-        self._update_count()
+        self._pause_btn.setEnabled(False)
+        self._pause_btn.setText("暂停队列")
+        self._update_counts()
+        self._refresh_progress()
 
     def _on_stop(self):
         if self._stop_event is not None:

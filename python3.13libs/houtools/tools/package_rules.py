@@ -28,4 +28,4 @@ def run():
         log.debug("主窗口不可用: %s", exc)
 
     window_manager.open_window(
-        TOOL_ID, lambda: RulesEditorWindow(parent))
+        TOOL_ID, lambda: RulesEditorWindow(parent=parent))

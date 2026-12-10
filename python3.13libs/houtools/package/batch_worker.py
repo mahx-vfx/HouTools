@@ -68,6 +68,21 @@ def _emit(index, state, **fields):
             pass
 
 
+def _wait_if_paused(run_dir, poll_s=1.0, _sleep=time.sleep, _exists=None):
+    """工程边界暂停（协作式，与取消同边界）。
+
+    ``run_dir/pause.flag`` 存在 → 在此等待；GUI（batch_ui）只写/删标志文件，
+    不打断正在跑的工程。返回是否发生过暂停（测试与日志用）。
+    """
+    exists = os.path.isfile if _exists is None else _exists
+    flag = os.path.join(run_dir, "pause.flag")
+    if not exists(flag):
+        return False
+    while exists(flag):
+        _sleep(poll_s)
+    return True
+
+
 def _process_one(index, hip_path, ticket, profile, run_dir):
     """处理一个工程，返回 job dict。**不抛异常**——单个工程失败不影响队列。"""
     import hou
@@ -280,6 +295,7 @@ def main():
     hips = ticket.get("hips") or []
     jobs = []
     for index, hip_path in enumerate(hips):
+        _wait_if_paused(run_dir)
         jobs.append(_process_one(index, hip_path, ticket, profile, run_dir))
 
     _batch._atomic_write_json(

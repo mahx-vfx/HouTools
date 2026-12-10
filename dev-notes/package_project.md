@@ -688,6 +688,17 @@ zip 标志时直接打开；「打包+zip」等 `_on_zip_done()` 压缩成功后
 
 指纹 `fingerprint()` 只取影响判定的字段（默认策略 + 三类规则），`sort_keys` 保证同内容同指纹；**列表不排序**（行为按顺序执行）。
 
+### 枚举键与显示标签分离（2026-12-10）
+
+枚举字段（`category` / `form`）**存储与校验只认键**（`cache`/`single`…），UI 显示走 `rules.FIELDS[*]["choice_labels"]`（category ← `collect.DISPLAY_GROUPS`，form ← `form.FORM_LABELS`）。改显示标签不动判定；新增枚举值必须同时登记 choices 与 choice_labels。「属于/不属于」多值输入支持中文标签，UI `collect` 时归一化回键（`by_label` 反查）。
+
+### 条件值异型防御（2026-12-10）
+
+条件值可能来自**字段切换的残留**（字符串条件切到数字字段）或**手改的方案 JSON**（between 写成字符串对）——曾经直接进 `int(... / scale)` 崩编辑器（真机 TypeError 'str'/'int'）。现行两层防线：
+
+1. `rules_ui._coerce_num`：数字分支（单值/介于）一律先收敛成 int，转不动落 0；
+2. `rules.validate_profile` 按字段类型校验值（enum 键 / 数值 / bool / between 数值对 / 属于需要值列表），坏值报校验问题（「介于需要 [低, 高] 两个数值」），保存与模拟前都会拦。
+
 ### 测试
 
 `tests/smoke_test.py` 新增段落：`Package form/frames/size OK` / `Package engine phases OK` / `Package rules/behavior/profile OK` / `Package discovery OK` / `Package batch orchestration OK` / `Package simulate + rules UI OK`。现有 109 处 package 断言全程全绿——新增字段全部带默认值（smoke 直接构造 `Ref`）。

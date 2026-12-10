@@ -14,6 +14,7 @@ from houtools.ui import theme
 _ICONS = Path(__file__).resolve().parent.parent / "icons"
 _CHECK_OFF_ICON = (_ICONS / "check_off_28.png").as_posix()
 _CHECK_ON_ICON = (_ICONS / "check_on_28.png").as_posix()
+_CHEVRON_DOWN_ICON = (_ICONS / "chevron_down.svg").as_posix()
 
 # ``{TOKEN}`` 占位符（大写+数字/下划线）：``render()`` 只替换这类字段，
 # CSS 样式块的花括号原样保留
@@ -24,6 +25,7 @@ def _tokens():
     tokens = dict(theme.TOKENS)
     tokens["CHECK_OFF_ICON"] = _CHECK_OFF_ICON
     tokens["CHECK_ON_ICON"] = _CHECK_ON_ICON
+    tokens["CHEVRON_DOWN"] = _CHEVRON_DOWN_ICON
     return tokens
 
 
@@ -60,6 +62,7 @@ def render_with(tokens, template):
     mapping = dict(tokens)
     mapping.setdefault("CHECK_OFF_ICON", _CHECK_OFF_ICON)
     mapping.setdefault("CHECK_ON_ICON", _CHECK_ON_ICON)
+    mapping.setdefault("CHEVRON_DOWN", _CHEVRON_DOWN_ICON)
 
     def _sub(match):
         name = match.group(1)
@@ -170,7 +173,7 @@ QPushButton#configDeleteBtn:pressed {{
     background-color: {ACCENT_SOFT_STRONG};
 }}
 
-QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox, QKeySequenceEdit {{
+QLineEdit, QSpinBox, QDoubleSpinBox, QKeySequenceEdit {{
     background-color: {FIELD};
     color: {TEXT};
     border: 1px solid {LINE};
@@ -180,6 +183,35 @@ QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox, QKeySequenceEdit {{
     font-size: 12px;
     selection-background-color: {INFO};
     selection-color: {ON_ACCENT};
+}}
+/* 下拉必须与输入框一眼可辨（用户反馈：像输入框会误导）：亮一档底色 +
+   常驻下箭头；QLineEdit 保持深色 = 「在这里输入」。 */
+QComboBox {{
+    background-color: {INK_850};
+    color: {TEXT};
+    border: 1px solid {LINE};
+    border-radius: 4px;
+    padding: 4px 26px 4px 8px;
+    min-height: 28px;
+    font-size: 12px;
+}}
+QComboBox:hover {{
+    background-color: {INK_800};
+    border-color: {LINE_STRONG};
+}}
+QComboBox:focus {{
+    border: 2px solid {INFO};
+    padding: 3px 25px 3px 7px;
+}}
+QComboBox::drop-down {{
+    border: none;
+    width: 24px;
+    background: transparent;
+}}
+QComboBox::down-arrow {{
+    image: url({CHEVRON_DOWN});
+    width: 12px;
+    height: 12px;
 }}
 QTextEdit, QPlainTextEdit, QTextBrowser {{
     selection-background-color: {INFO};
@@ -499,4 +531,74 @@ def status_qss():
 QLabel[htTextRole="success"] {{ color: {SUCCESS_TEXT}; }}
 QLabel[htTextRole="warning"] {{ color: {WARNING_TEXT}; }}
 QLabel[htTextRole="error"]   {{ color: {ERROR_TEXT}; }}
+""")
+
+
+def panel_qss():
+    """配置面板公共片段：卡片 / 区块小标题 / 条件组 / 数字卡片 / 行内删除钮。
+
+    打包规则编辑器、工程发现、批量面板共用（``window_qss(panel_qss())``）。
+    徽章直接用 ``components.Pill``（自带 token 配色），这里不重复定义。
+    """
+    return _fmt("""
+QFrame#htCard {{
+    background-color: {INK_900};
+    border: 1px solid {LINE};
+    border-radius: 8px;
+}}
+QLabel#htDialogTitle {{
+    color: {TEXT};
+    font-size: 15px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#htHint {{
+    color: {TEXT_3};
+    font-size: 11px;
+    background: transparent;
+}}
+QLabel#htCardTitle {{
+    color: {TEXT_2};
+    font-weight: 500;
+    background: transparent;
+}}
+QLabel#htMono {{
+    font-family: "Consolas", "Courier New", monospace;
+}}
+QPlainTextEdit#htMono {{
+    font-family: "Consolas", "Courier New", monospace;
+    background-color: {FIELD};
+    color: {TEXT_2};
+    border: 1px solid {LINE};
+    border-radius: 6px;
+}}
+QFrame#htRuleGroup, QFrame#htBehaviorRow {{
+    background-color: {INK_850};
+    border: 1px solid {LINE};
+    border-radius: 6px;
+}}
+QFrame#htStatCard {{
+    background-color: {FIELD};
+    border: 1px solid {LINE};
+    border-radius: 8px;
+}}
+QLabel#htStatValue {{
+    color: {TEXT};
+    font-size: 19px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#htStatCaption {{
+    color: {TEXT_3};
+    font-size: 11px;
+    background: transparent;
+}}
+QPushButton#htRowClose {{
+    border: none;
+    background: transparent;
+    color: {TEXT_3};
+    font-weight: 600;
+    padding: 0;
+}}
+QPushButton#htRowClose:hover {{ color: {ERROR_TEXT}; }}
 """)

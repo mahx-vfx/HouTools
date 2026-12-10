@@ -12485,7 +12485,7 @@ def main():
     assert any("未注册字段" in p for p in _problems)
     assert any("不支持运算符" in p for p in _problems)
     assert any("不在合法取值内" in p for p in _problems)
-    assert any("between" in p for p in _problems)
+    assert any("介于需要" in p for p in _problems)
     assert any("未知行为类型" in p for p in _problems)
     # 嵌套超限
     _deep = {"id": "l1", "enabled": True, "logic": "AND", "conditions": [],
@@ -12868,13 +12868,63 @@ def main():
     assert len(_collected["include_rules"]) == 1
     assert len(_collected["behavior_rules"]) == 1
     assert _pkg_rules.validate_profile(_collected) == []
-    # 增删规则组 / 行为
+    # SVG02：左右分栏 + 数字卡片 + 模拟表格 + 指纹徽章
+    assert _editor._sim_table.columnCount() == 4
+    assert _editor._card_total.value() == "—", "初始未模拟显示占位"
+    assert _editor._state_badge.text() == "待验证"
+    _editor._on_simulate()
+    assert _editor._sim_table.rowCount() == 19, "固定样本集 19 个"
+    assert _editor._sim_table.item(0, 1).text() == "缓存 · 单帧", \
+        "枚举键经 choice_labels 显示中文标签（存储仍是键）"
+    assert _editor._card_total.value() == "19"
+    assert _editor._card_included.value() != "—"
+    assert _editor._card_excluded.value() != "—"
+    assert _editor._state_badge.text() == "已验证", "验证通过徽章转已验证"
+    # 增删规则组 / 行为（改动后徽章转「已过期」；重置后回「待验证」）
     _editor._add_group("include_rules", _editor._include_boxes)
     assert len(_editor._include_boxes) == 2
+    assert _editor._state_badge.text() == "已过期", \
+        "规则改动后已有模拟结果标记过期"
     _editor._add_behavior()
     assert len(_editor._behavior_rows) == 2
     _editor._remove_behavior(_editor._behavior_rows[-1])
     assert len(_editor._behavior_rows) == 1
+    _editor._on_reset_sim()
+    assert _editor._sim_table.rowCount() == 0
+    assert _editor._card_total.value() == "—"
+    assert _editor._state_badge.text() == "待验证"
+    # 异型存储值不得炸编辑器（字段切换残留 / 手改方案 JSON）：数字分支收敛
+    _odd_row = _pkg_rules_ui._ConditionRow(
+        {"id": "cx", "field": "size_bytes", "op": "eq", "value": "缓存"},
+        lambda _r: None, None)
+    assert _odd_row.collect()["value"] == 0, "字符串值经数字框收敛为 0"
+    _odd_row.deleteLater()
+    _odd_pair = _pkg_rules_ui._ConditionRow(
+        {"id": "cy", "field": "size_bytes", "op": "between",
+         "value": ["1048576", "2097152"]},
+        lambda _r: None, None)
+    assert _odd_pair.collect()["value"] == [1048576, 2097152], \
+        "手改 JSON 的字符串对经 MB 框归一化回字节"
+    _odd_pair.deleteLater()
+    # 属于/不属于：中文标签输入归一化回键（存储/校验只认键）
+    _in_row = _pkg_rules_ui._ConditionRow(
+        {"id": "cz", "field": "category", "op": "in", "value": ["cache"]},
+        lambda _r: None, None)
+    _in_w = _in_row._value_layout.itemAt(0).widget()
+    _in_w.setEditText("缓存, 几何")
+    assert _in_row.collect()["value"] == ["cache", "geo"], \
+        "中文标签输入归一化回枚举键"
+    _in_row.deleteLater()
+    # 校验层：坏值报友好问题（不崩、不静默）
+    _bad_prof = _pkg_profile.new_profile("坏值")
+    _bad_grp = _pkg_profile.new_group("AND")
+    _bad_grp["conditions"].append({"id": "c9", "field": "size_bytes",
+                                   "op": "between", "value": ["a", "b"]})
+    _bad_prof["include_rules"].append(_bad_grp)
+    assert _pkg_rules.validate_profile(_bad_prof), \
+        "between 非数值必须产生校验问题"
+    _bad_grp["conditions"][0]["value"] = [1, 2]
+    assert _pkg_rules.validate_profile(_bad_prof) == []
     _editor.deleteLater()
     print("Package simulate + rules UI OK")
 
@@ -12951,25 +13001,97 @@ def main():
     assert _bw.add_hips(["D:/a/shot_v001.hip", "D:/b/shot_v001.hip"]) == 2
     assert _bw.add_hips(["D:/a/shot_v001.hip"]) == 0, "重复工程去重"
     assert len(_bw._hips) == 2 and _bw._table.rowCount() == 2
-    assert _bw._table.item(0, 3).text() == "尚未打开，不存在扫描结果", \
+    # SVG05：选择列默认全选；批量开始前不得展示依赖数（不虚构预扫描能力）
+    assert len(_bw._selected) == 2, "勾选默认全选"
+    assert _bw._table.item(0, 3).text() == "等待处理"
+    assert _bw._table.item(0, 4).text() == "尚未打开，不存在扫描结果", \
         "批量开始前不得展示依赖数"
     assert _bw._start_btn.isEnabled()
+    # 搜索 / 来源过滤只隐藏显示行，不改勾选集合（SVG05「显示 N / M」）
+    _bw._search.setText("shot_v001")
+    assert not _bw._table.isRowHidden(0)
+    _bw._search.setText("这个名字不存在")
+    assert _bw._table.isRowHidden(0) and _bw._table.isRowHidden(1)
+    assert len(_bw._selected) == 2, "过滤不改勾选集合"
+    assert _bw._filter_hint.text() == "显示 0 / 2 个工程"
+    _bw._search.setText("")
+    # 勾选集合决定本次提交（全部取消 → 不能开始）
+    _bw._table.item(0, 0).setCheckState(_Qt.Unchecked)
+    assert len(_bw._selected) == 1
+    assert "已选择 1 个工程" in _bw._sel_label.text()
+    _bw._table.item(1, 0).setCheckState(_Qt.Unchecked)
+    assert not _bw._start_btn.isEnabled(), "没有勾选工程不能开始"
+    _bw._table.item(0, 0).setCheckState(_Qt.Checked)
     _bw._on_remove(0)
     assert len(_bw._hips) == 1 and _bw._table.rowCount() == 1
     _bw._on_clear()
     assert not _bw._hips and not _bw._start_btn.isEnabled()
+    # SVG06：暂停 = 工程边界协作式（batch_worker 轮询 run_dir/pause.flag）
+    from houtools.package import batch_worker as _pkg_batch_worker
+    _pdir = Path(tempfile.mkdtemp(prefix="houtools_pause."))
+    assert _pkg_batch_worker._wait_if_paused(str(_pdir)) is False, \
+        "无标志文件立即通过"
+    _pflag = _pdir / "pause.flag"
+    _pflag.write_text("", encoding="utf-8")
+    _pticks = []
+
+    def _fake_sleep(_seconds):
+        _pticks.append(1)
+        _pflag.unlink()
+
+    assert _pkg_batch_worker._wait_if_paused(str(_pdir), _sleep=_fake_sleep)
+    assert _pticks, "标志存在时应在工程边界等待"
+    shutil.rmtree(_pdir, ignore_errors=True)
     _bw.deleteLater()
+
+    # 菜单入口（tools 包装器）走 window_manager 单例，且必须 **关键字传参**：
+    # RulesEditorWindow 签名是 (profile, on_saved, parent)，位置传参会把
+    # parent 当成 profile 去 deepcopy（QWidget 不可 pickle）——真机崩溃路径。
+    # headless 的 parent 恒为 None 测不出该回归，所以假 hou 的
+    # qt.mainWindow() 返回真实 QWidget：一旦改回位置传参，deepcopy 当场炸。
+    import types as _types
+    from houtools.tools import package_batch as _pkg_batch_tool
+    from houtools.tools import package_rules as _pkg_rules_tool
+    from houtools.ui import window_manager as _ht_wm
+    from PySide6.QtWidgets import QWidget as _QWMenu
+    _fake_main = _QWMenu()
+    _fake_hou_menu = _types.ModuleType("hou")
+    _fake_hou_menu.qt = _types.SimpleNamespace(mainWindow=lambda: _fake_main)
+    _saved_hou_mod = sys.modules.get("hou")
+    sys.modules["hou"] = _fake_hou_menu
+    try:
+        _pkg_rules_tool.run()
+        _pkg_batch_tool.run()
+        _menu_rules = _ht_wm._windows.get("package_rules")
+        _menu_batch = _ht_wm._windows.get("package_batch")
+        assert _menu_rules is not None and _menu_batch is not None, \
+            "菜单入口应在 window_manager 登记"
+        assert _menu_rules._profile is not None, \
+            "parent 不得被误传进 profile 形参（deepcopy 崩溃）"
+        assert not _menu_batch._running
+    finally:
+        if _saved_hou_mod is None:
+            sys.modules.pop("hou", None)
+        else:
+            sys.modules["hou"] = _saved_hou_mod
+        _fake_main.deleteLater()
+    assert _ht_wm.close_all(), "菜单窗口应可无头关闭"
 
     _dw = _pkg_disc_ui.DiscoveryConfigWindow()
     assert _dw.objectName() == "htWindow"
     _dcfg = _dw.collect_config()
     assert _pkg_disc.validate_config(_dcfg) == ["未添加任何根目录"]
-    _dw._roots_edit.setPlainText("D:/proj/shot_a\nD:/proj/shot_b")
+    # SVG03：根目录列表化（每行 × 删除 + 去重 + 「已添加 N 个目录」）
+    _dw.set_roots(["D:/proj/shot_a", "D:/proj/shot_b"])
+    assert _dw._add_root("D:/proj/shot_a") is False, "重复根目录去重"
+    assert len(_dw._roots) == 2
+    assert _dw._roots_count.text() == "已添加 2 个目录"
     _dw._on_add_condition()
     _dcfg2 = _dw.collect_config()
     assert _dcfg2["roots"] == ["D:/proj/shot_a", "D:/proj/shot_b"]
     assert len(_dcfg2["conditions"]["conditions"]) == 1
     assert _pkg_disc.validate_config(_dcfg2) == []
+    assert _dw._filter_desc.text(), "动态筛选逻辑说明非空"
     _dw.deleteLater()
 
     _droot2 = Path(tempfile.mkdtemp(prefix="houtools_discui."))
