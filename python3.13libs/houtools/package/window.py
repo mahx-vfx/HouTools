@@ -1245,10 +1245,23 @@ class PackageProjectWindow(QWidget):
         from houtools.package.rules_ui import RulesEditorWindow
         from houtools.ui import window_manager
 
+        # 编辑器已开时 open_window 只会弹旧窗口、新草案被静默丢弃——
+        # 先征询：重载草案会丢弃编辑器里未保存的修改
+        if window_manager.has_window("package_rules"):
+            if not dialogs.question(
+                    self, "保存为方案",
+                    "规则编辑器已打开，重新载入草案会丢弃其中未保存的修改。"
+                    "继续？"):
+                return
+            window_manager.close_window("package_rules")
+
+        parent = self.window() if self._embedded else None
+
         def _factory():
             return RulesEditorWindow(
                 profile=draft,
-                on_saved=lambda data, path: self._reload_profiles(path))
+                on_saved=lambda data, path: self._reload_profiles(path),
+                parent=parent)
 
         window_manager.open_window("package_rules", _factory)
         self._log("[信息] 已按当前勾选（{} 项 / {} 个分类组合）生成规则草案，"
@@ -1262,10 +1275,10 @@ class PackageProjectWindow(QWidget):
         def _factory():
             window = RulesEditorWindow(
                 profile=self._profile,
-                on_saved=lambda data, path: self._reload_profiles(path))
+                on_saved=lambda data, path: self._reload_profiles(path),
+                parent=self.window() if self._embedded else None)
             return window
 
-        parent = self.window() if self._embedded else None
         window_manager.open_window("package_rules", lambda: _factory())
 
     def _apply_profile(self):

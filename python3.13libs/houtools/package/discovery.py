@@ -19,10 +19,15 @@
 
 from __future__ import annotations
 
+import copy
+import json
 import os
+import re
+import threading
 import time
 from dataclasses import dataclass, field
 
+from houtools.core.constants import SETTINGS_DIR
 from houtools.core.log import get_logger
 
 log = get_logger("package.discovery")
@@ -184,6 +189,122 @@ def config_fingerprint(config):
     text = json.dumps(payload, sort_keys=True, ensure_ascii=False,
                       separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+# ----------------------------------------------------------------------
+# 工程筛选方案存储（一个方案一个 JSON；独立于资产方案库 Package_Profiles）
+# ----------------------------------------------------------------------
+DISCOVERY_SCHEMA_VERSION = 1
+PROFILE_DIR_NAME = "Discovery_Profiles"
+
+_BAD_NAME_RE = re.compile(r'[\\/:*?"<>|]')
+_DEFAULT_PROFILE_DIR = None
+_PROFILE_DIR_LOCK = threading.Lock()
+
+
+def default_profile_dir():
+    """工程筛选方案库默认目录（懒取，不在 import 期碰文件系统）。"""
+    global _DEFAULT_PROFILE_DIR
+    with _PROFILE_DIR_LOCK:
+        if _DEFAULT_PROFILE_DIR is None:
+            _DEFAULT_PROFILE_DIR = str(SETTINGS_DIR / PROFILE_DIR_NAME)
+        return _DEFAULT_PROFILE_DIR
+
+
+def _sanitize_name(name):
+    """方案名 → 合法文件名片段（显示保留原名）。"""
+    cleaned = _BAD_NAME_RE.sub("_", str(name or "").strip())
+    cleaned = cleaned.strip(". ")
+    return cleaned[:64] or "discovery"
+
+
+def profile_path(name, directory=None):
+    """方案名 → 文件路径。"""
+    base = directory or default_profile_dir()
+    return os.path.join(base, _sanitize_name(name) + ".json")
+
+
+def _atomic_write(path, data):
+    """临时文件 + ``os.replace`` 原子写；失败抛 OSError 由调用方处理。"""
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    tmp = "{}.~tmp{}_{}".format(path, os.getpid(), threading.get_ident())
+    try:
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def save_config_profile(config, path=None, directory=None, name=None):
+    """落盘，返回 ``(路径, 错误文本)``；成功时错误文本为空串。
+
+    自动刷新 ``updated_at`` 与配置指纹。写盘失败不抛——调用方拿错误文本
+    决定 UI 反馈（异常逃出 Qt 槽会零反馈）。
+    """
+    data = copy.deepcopy(config)
+    if name:
+        data["name"] = name
+    data["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    data["schema_version"] = DISCOVERY_SCHEMA_VERSION
+    data["fingerprint"] = config_fingerprint(data)
+    target = path or profile_path(data.get("name", ""), directory)
+    try:
+        _atomic_write(target, data)
+    except OSError as exc:
+        log.debug("保存工程筛选方案失败 %s: %s", target, exc)
+        return target, str(exc)
+    return target, ""
+
+
+def load_config_profile(path):
+    """读一个方案；缺失/损坏/顶层非对象一律 ``None``。
+
+    不留底改名——方案文件是用户资产，损坏时**不自动覆盖**（与
+    ``profile.load_profile`` 同一策略）。
+    """
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as exc:
+        log.debug("读取工程筛选方案失败 %s: %s", path, exc)
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def list_config_profiles(directory=None):
+    """枚举方案库，返回 ``[{"name", "path", "config"}]``（按名称排序）。
+
+    单个文件损坏不影响其余（跳过 + 记 debug）。
+    """
+    base = directory or default_profile_dir()
+    if not os.path.isdir(base):
+        return []
+    items = []
+    try:
+        names = sorted(os.listdir(base))
+    except OSError as exc:
+        log.debug("枚举工程筛选方案库失败 %s: %s", base, exc)
+        return []
+    for filename in names:
+        if not filename.lower().endswith(".json") or ".~tmp" in filename:
+            continue
+        path = os.path.join(base, filename)
+        data = load_config_profile(path)
+        if data is None:
+            continue
+        items.append({
+            "name": data.get("name") or os.path.splitext(filename)[0],
+            "path": path,
+            "config": data,
+        })
+    return items
 
 
 # ----------------------------------------------------------------------

@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import queue
 import threading
@@ -159,13 +160,18 @@ def _keep_text(config):
 def _echo_text(config):
     """配置回显行（结果面板「扫描摘要」卡片，SVG04）。"""
     roots = config.get("roots") or []
+    if len(roots) == 1:
+        scope = "1 个输入目录"
+    elif roots:
+        scope = "{} 个输入目录".format(len(roots))
+    else:
+        scope = "0 个输入目录"
     recursive = "递归扫描" if config.get("recursive", True) else "只扫当前层"
     sort_text = _SORT_LABELS.get(config.get("sort_by"), "修改日期")
     direction = "降序（最新优先）" \
         if config.get("sort_direction", "desc") == "desc" else "升序"
     return "{} · {} · {}{} · {}".format(
-        "多个输入目录" if len(roots) != 1 else "1 个输入目录",
-        recursive, sort_text, direction, _keep_text(config))
+        scope, recursive, sort_text, direction, _keep_text(config))
 
 
 def _build_qss():
@@ -185,7 +191,7 @@ class DiscoveryConfigWindow(QWidget):
         self.setMinimumSize(1000, 600)
         self.resize(1240, 720)
 
-        self._config = config if config is not None \
+        self._config = copy.deepcopy(config) if config is not None \
             else _discovery.new_config()
         self._on_scanned = on_scanned
         self._rows = []
@@ -195,7 +201,8 @@ class DiscoveryConfigWindow(QWidget):
         self._poll_queue = None
         self._timer = None
         self._build_ui()
-        self._load_config()
+        self._load_config(self._config)
+        self._reload_profiles()
 
     # ------------------------------------------------------------------
     def _build_ui(self):
@@ -214,6 +221,19 @@ class DiscoveryConfigWindow(QWidget):
         hint.setObjectName("htHint")
         title_col.addWidget(hint)
         top.addLayout(title_col, 1)
+        top.addWidget(QLabel("方案"))
+        self._profile_combo = QComboBox()
+        self._profile_combo.setMinimumWidth(170)
+        self._profile_combo.currentIndexChanged.connect(self._on_load_profile)
+        top.addWidget(self._profile_combo)
+        save_btn = QPushButton("保存方案")
+        save_btn.clicked.connect(self._on_save_profile)
+        top.addWidget(save_btn)
+        # SVG03：加载/保存过方案后显示 Project Profile 徽章
+        self._project_pill = components.Pill("Project Profile",
+                                             theme.color("INFO"))
+        self._project_pill.hide()
+        top.addWidget(self._project_pill)
         top.addWidget(components.Pill("真实文件系统", theme.color("INFO")))
         root.addLayout(top)
 
@@ -392,10 +412,70 @@ class DiscoveryConfigWindow(QWidget):
         splitter.addWidget(right)
         splitter.setStretchFactor(0, 4)
         splitter.setStretchFactor(1, 8)
+        splitter.setSizes([420, 820])
         root.addWidget(splitter, 1)
 
-    def _load_config(self):
+    def _reload_profiles(self, select_path=""):
+        """刷新方案下拉（工程筛选方案独立于资产方案，存 Discovery_Profiles/）。"""
+        self._profile_combo.blockSignals(True)
+        self._profile_combo.clear()
+        self._profile_combo.addItem("（未保存草稿）", "")
+        target = 0
+        for item in _discovery.list_config_profiles():
+            self._profile_combo.addItem(item["name"], item["path"])
+            if select_path and item["path"] == select_path:
+                target = self._profile_combo.count() - 1
+        self._profile_combo.setCurrentIndex(target)
+        self._profile_combo.blockSignals(False)
+
+    def _on_save_profile(self):
+        """保存方案（SVG03）：结构化 dict 落一个 JSON，独立于资产方案。"""
+        config = self.collect_config()
+        problems = _discovery.validate_config(config)
+        if problems:
+            dialogs.warn(self, "保存方案", "\n".join(
+                "· " + p for p in problems[:12]))
+            return
+        default_name = self._config.get("name") or "工程筛选方案"
+        name, ok = dialogs.prompt_text(self, "保存方案", "方案名称",
+                                       text=default_name)
+        if not ok or not name.strip():
+            return
+        path, error = _discovery.save_config_profile(
+            config, name=name.strip())
+        if error:
+            dialogs.warn(self, "保存方案", "保存失败：{}".format(error))
+            return
+        self._config = config
+        self._config["name"] = name.strip()
+        self._reload_profiles(select_path=path)
+        self._project_pill.show()
+        self._status.setText("已保存：{}".format(path))
+
+    def _on_load_profile(self, *_args):
+        """从下拉加载已存方案（重填整个配置窗）。"""
+        path = self._profile_combo.currentData() or ""
+        if not path:
+            return
+        data = _discovery.load_config_profile(path)
+        if data is None:
+            dialogs.warn(self, "加载方案", "方案文件缺失或损坏：{}".format(path))
+            self._reload_profiles()
+            return
+        self._load_config(data)
+        self._project_pill.show()
+        self._status.setText(
+            "已加载方案「{}」；修改后需重新扫描。".format(data.get("name", "")))
+
+    def _load_config(self, config):
+        """用配置结构重填整个配置窗（构造/加载方案共用；先清空既有状态）。"""
+        self._config = copy.deepcopy(config) if config is not None \
+            else _discovery.new_config()
         config = self._config
+        # 清空既有行（加载方案覆盖当前草稿）
+        self.set_roots([])
+        for row in list(self._rows):
+            self._remove_condition(row)
         self.set_roots(list(config.get("roots") or []))
         self._recursive.setChecked(bool(config.get("recursive", True)))
         self._skip_hidden.setChecked(bool(config.get("skip_hidden", False)))

@@ -189,6 +189,10 @@ class _ConditionRow(QWidget):
                 for choice in choices:
                     widget.addItem(labels.get(choice, choice), choice)
                 index = widget.findData(value)
+                if index < 0 and value:
+                    # 手改 JSON 的未知值原样保留展示（校验层会报），不静默改写
+                    widget.addItem("{}（未注册）".format(value), value)
+                    index = widget.count() - 1
                 widget.setCurrentIndex(index if index >= 0 else 0)
             widget.currentIndexChanged.connect(self._mark_changed)
             widget.editTextChanged.connect(self._mark_changed)
@@ -807,6 +811,7 @@ class RulesEditorWindow(QWidget):
         splitter.addWidget(right)
         splitter.setStretchFactor(0, 11)
         splitter.setStretchFactor(1, 9)
+        splitter.setSizes([700, 560])
         root.addWidget(splitter, 1)
 
     # ------------------------------------------------------------------

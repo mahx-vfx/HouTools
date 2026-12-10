@@ -13069,6 +13069,9 @@ def main():
         assert _menu_rules._profile is not None, \
             "parent 不得被误传进 profile 形参（deepcopy 崩溃）"
         assert not _menu_batch._running
+        assert _ht_wm.has_window("package_rules")
+        assert _ht_wm.close_window("package_rules"), "无延迟协议窗口可关"
+        assert not _ht_wm.has_window("package_rules")
     finally:
         if _saved_hou_mod is None:
             sys.modules.pop("hou", None)
@@ -13092,6 +13095,29 @@ def main():
     assert len(_dcfg2["conditions"]["conditions"]) == 1
     assert _pkg_disc.validate_config(_dcfg2) == []
     assert _dw._filter_desc.text(), "动态筛选逻辑说明非空"
+    # P3 收尾：工程筛选方案存储（独立于资产方案，一个方案一个 JSON）
+    assert _dw._profile_combo.count() >= 1, "方案下拉含草稿项"
+    _dcfg_save = _dw.collect_config()
+    _dcfg_save["roots"] = ["D:/proj/shot_a"]
+    _dsave_path, _dsave_err = _pkg_disc.save_config_profile(
+        _dcfg_save, name="演示工程筛选")
+    assert _dsave_err == "", _dsave_err
+    _dsave_items = _pkg_disc.list_config_profiles()
+    assert any(item["name"] == "演示工程筛选" for item in _dsave_items), \
+        "枚举应含新保存的方案"
+    _dsave_loaded = _pkg_disc.load_config_profile(_dsave_path)
+    assert _dsave_loaded is not None
+    assert _dsave_loaded["roots"] == ["D:/proj/shot_a"]
+    assert _dsave_loaded["fingerprint"] == _pkg_disc.config_fingerprint(
+        _dsave_loaded), "配置指纹应可复算且一致"
+    # UI 加载回路：下拉选中已存方案 → 重填配置窗 + Project Profile 徽章
+    _dw._reload_profiles(select_path=_dsave_path)
+    assert _dw._profile_combo.findData(_dsave_path) >= 0
+    _dw._on_load_profile()
+    assert _dw._roots == ["D:/proj/shot_a"], "加载方案重填根目录列表"
+    assert not _dw._project_pill.isHidden(), "加载后显示 Project Profile 徽章"
+    _dw._on_clear_roots()
+    assert _dw._roots == [], "清空根目录不影响已存方案"
     _dw.deleteLater()
 
     _droot2 = Path(tempfile.mkdtemp(prefix="houtools_discui."))

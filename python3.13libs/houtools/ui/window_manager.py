@@ -56,6 +56,34 @@ def open_window(tool_id, factory):
     return window
 
 
+def has_window(tool_id):
+    """登记表里是否有该窗口（含 C++ 侧已析构的——open_window 会自愈重建）。"""
+    return tool_id in _windows
+
+
+def close_window(tool_id):
+    """关闭并移除指定登记窗口；不存在返回 False。
+
+    声明了延迟关闭且正在延迟的窗口（``is_close_deferred()`` 为真，如批量
+    运行中）**不强删**——直接 deleteLater 会析构运行中的线程（Qt6
+    qFatal）。调用方拿 False 自行决定提示或改期。
+    """
+    window = _windows.get(tool_id)
+    if window is None:
+        return False
+    try:
+        deferred = getattr(window, "is_close_deferred", None)
+        if callable(deferred) and deferred():
+            return False
+        if not window.close():
+            return False          # closeEvent 被拒绝：保留登记，不强删
+        window.deleteLater()
+    except RuntimeError:
+        pass
+    _windows.pop(tool_id, None)
+    return True
+
+
 def close_all():
     """Close and delete every registered window (used before hot reload).
 

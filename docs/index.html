@@ -1512,7 +1512,7 @@ body.ds{ font-size:15px; }
   <p><strong>方案存储</strong>:一个方案一个 JSON 文件(筛选规则 + 行为规则是一个整体),默认存配置目录的 <code>Package_Profiles/</code>,可另存到任意位置分享。规则内容有稳定指纹,规则一改旧验证结果即失效。</p>
 
   <h3 id="package-project-h3-batch">批量工程打包<a class="h3-anchor" href="#package-project-h3-batch" aria-label="链接到此小节">#</a></h3>
-  <p>入口:<code>HouTools → Package Batch...</code>。批量面板<strong>保持简洁</strong>——只管理资产方案、工程队列、任务状态与开始操作;复杂筛选在独立的「工程筛选」窗口完成。</p>
+  <p>入口:<code>HouTools → Package Batch...</code>。批量面板<strong>保持简洁</strong>——只管理资产方案、工程队列、任务状态与开始操作;复杂筛选在独立的「工程筛选」窗口完成。队列带<strong>选择列</strong>(默认全选,勾选决定本次提交哪些工程)、<strong>工程来源下拉</strong>与<strong>搜索框</strong>(只过滤显示,不改勾选集合,「显示 N / M 个工程」);执行时显示<strong>整体进度条</strong>、「第 i / N 个工程」与状态计数(已完成 / 正在处理 / 待处理 / 失败),支持「查看失败详情」与<strong>工程边界暂停 / 继续</strong>(当前工程完成后在下一个工程边界生效,不打断正在跑的工程)。</p>
   <ul>
     <li><strong>单个 hython 子进程循环全部工程</strong>。实测损坏 / 不存在 / 截断的 HIP 都抛可捕获异常、进程存活、后续工程正常加载;进程启动约 7 秒,48 个工程只付一次(逐工程起进程要白等约 5 分钟)。</li>
     <li><strong>批量开始前不展示任何依赖数与容量</strong>——每个工程打开并扫描后才产生真实数字。</li>
@@ -1521,7 +1521,7 @@ body.ds{ font-size:15px; }
     <li>批量<strong>必须选资产方案</strong>(无人值守不能靠手动勾选),且<strong>不提供人工覆盖</strong>。</li>
     <li>无人值守下<strong>报告是唯一可观测渠道</strong>:行为降级、帧不存在、零文件未改写参数都写进日志。</li>
   </ul>
-  <p><strong>工程筛选</strong>(面板内「工程筛选…」):<strong>只读文件系统元数据,不打开 HIP</strong>——不能判断工程内部是否有某节点、贴图或缓存。流水线:扫描范围 → 候选发现 → 条件匹配 → 分组排序 → 每组保留 N 个。根目录不存在 / 无权限会记为警告<strong>不静默忽略</strong>;重叠根目录按规范化路径去重、归属取最具体根;相同修改时间用规范化路径稳定次级排序,保证重复扫描结果一致。</p>
+  <p><strong>工程筛选</strong>(面板内「工程筛选…」):<strong>只读文件系统元数据,不打开 HIP</strong>——不能判断工程内部是否有某节点、贴图或缓存。流水线:扫描范围 → 候选发现 → 条件匹配 → 分组排序 → 每组保留 N 个。根目录以<strong>列表</strong>维护(每行带 × 删除、自动去重),「筛选逻辑说明」按当前配置动态生成;扫描在<strong>后台线程</strong>执行(不阻塞界面),目录边界可取消。根目录不存在 / 无权限会记为警告<strong>不静默忽略</strong>;重叠根目录按规范化路径去重、归属取最具体根;相同修改时间用规范化路径稳定次级排序,保证重复扫描结果一致。筛选规则可<strong>存为方案</strong>(一个方案一个 JSON,存配置目录 <code>Discovery_Profiles/</code>,与资产方案库相互独立),顶栏下拉可加载;结果面板显示扫描摘要数字卡片(发现 / 保留 / 未选中)与配置回显,可原地「重新扫描」。</p>
 </div>
 </section>
 <section id="hdr-library" class="ds-sec">
