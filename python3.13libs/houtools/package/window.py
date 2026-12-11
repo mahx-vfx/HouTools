@@ -1538,15 +1538,70 @@ class PackageProjectWindow(QWidget):
 
     # ------------------------------------------------------------------
     def _open_help(self):
-        """打开帮助文档（docs/index.html#package-project，默认浏览器）。"""
-        import webbrowser
+        """打开帮助文档（docs/index.html#package-project，默认浏览器）。
 
+        Windows 上 ``webbrowser.open`` / ``os.startfile`` / QDesktopServices
+        对本地文件走文档关联，**file:// 的 #锚点会被丢掉**——浏览器停在
+        页面顶部而不是 Pack Project 章节（2026-12-11 用户实测）。所以先读
+        注册表里的默认浏览器命令行、带完整 URL 直接启动；拿不到再逐级
+        退到 QDesktopServices / webbrowser（至少页面能打开）。
+        """
         url = self._docs_help_url()
         if not url:
             self._log("[失败] 帮助文档不存在（docs/index.html）")
             return
-        webbrowser.open(url)
-        self._log("[信息] 帮助文档：{}".format(url))
+        opened = self._launch_default_browser(url)
+        if not opened:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            opened = QDesktopServices.openUrl(QUrl(url))
+        if not opened:
+            import webbrowser
+            opened = webbrowser.open(url)
+        if opened:
+            self._log("[信息] 帮助文档：{}".format(url))
+        else:
+            self._log("[失败] 无法打开浏览器：{}".format(url))
+
+    @staticmethod
+    def _launch_default_browser(url):
+        """用默认浏览器直接打开完整 URL（file:// 的 #锚点不丢）。
+
+        读 ``HKCU\\...\\UrlAssociations\\https\\UserChoice`` 的 ProgId →
+        ``shell\\open\\command``（如 ``"...msedge.exe" --single-argument %1``），
+        把 ``%1`` 换成完整 URL 后启动。任何一步拿不到或启动失败返回
+        False，调用方走退路——不做任何弹窗，静默降级。
+        """
+        import subprocess
+
+        try:
+            import winreg
+            with winreg.OpenKey(
+                    winreg.HKEY_CURRENT_USER,
+                    r"Software\Microsoft\Windows\Shell\Associations"
+                    r"\UrlAssociations\https\UserChoice") as key:
+                progid = winreg.QueryValueEx(key, "ProgId")[0]
+            command = winreg.QueryValue(
+                winreg.HKEY_CLASSES_ROOT, progid + r"\shell\open\command")
+            if "%1" not in command:
+                return False
+            # 命令模板形如 `"<exe路径>" --single-argument %1`（exe 路径含
+            # 空格、带引号）：引号感知地拆出 exe 与参数段，%1 换成 URL
+            # 作为独立参数交给 subprocess 重新加引号
+            if command.startswith('"'):
+                exe, _, rest = command[1:].partition('"')
+            else:
+                exe, _, rest = command.partition(" ")
+            exe = exe.strip()
+            if not exe:
+                return False
+            argv = [exe] + [part for part in
+                            rest.replace("%1", " ").replace('"', " ").split()
+                            if part] + [url]
+            subprocess.Popen(argv, close_fds=True)
+            return True
+        except OSError:
+            return False
 
     # ------------------------------------------------------------------
     def _on_scan(self):
