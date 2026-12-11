@@ -1037,7 +1037,7 @@ class _PreviewMock(QFrame):
              "home_hdr.svg"),
             ("Recipe Library", "节点配方与代码资产", "RECIPES",
              "home_recipe.svg"),
-            ("Package Project", "工程打包与依赖收集", "PROJECT",
+            ("Pack Project", "工程打包与依赖收集", "PROJECT",
              "home_package.svg"),
         )
         for name, sub, tag, icon in cards:

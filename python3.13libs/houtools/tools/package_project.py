@@ -1,6 +1,6 @@
-"""Package Project —— 收集工程依赖、改成相对路径并打包 zip。
+"""Pack Project —— 收集工程依赖、改成相对路径并打包 zip。
 
-入口：HouTools -> Package Project（主菜单与网络编辑器菜单各一条）。
+入口：HouTools -> Pack Project（主菜单与网络编辑器菜单各一条）。
 窗口在 :mod:`houtools.package.window`，扫描在
 :mod:`houtools.package.collect`；机制与坑表见 ``dev-notes/package_project.md``。
 """

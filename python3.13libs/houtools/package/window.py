@@ -18,7 +18,7 @@
    已经把副本与原工程隔开，文件名不再加 _packed 后缀），磁盘上的原工程
    不动（2026-11-21 用户拍板删除「覆盖当前工程」）；
 5. **打包 / 打包+zip**：「打包」只复制+改写+另存；「打包+zip」在打包成功
-   且 `package_log.txt` 落盘后自动后台压缩成 `<包根>/<包名>.zip`
+   且打包日志（H<版本>_<工程名>_pack_log.txt）落盘后自动后台压缩成 `<包根>/<包名>.zip`
    （先写唯一临时名 `.part<PID>_<线程id>` 再原子替换——并发压缩同一
    目标的另一实例/进程互不踩，报告 P2-03），无需再点一次；
 6. **结果面板**：完成/失败 + 复制、改写、保存的逐条失败原因。
@@ -43,6 +43,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import threading
 import time
@@ -152,10 +153,9 @@ QLabel#pkgHipLabel {{
     font-size: 11px;
 }}
 QLabel#pkgScanBadge {{
+    /* 纯文字状态（2026-12-11 用户反馈：不要边框卡片）——空文本时
+       不占位不画底；语义色走 htTextRole（muted/success/warning/error） */
     font-size: 11px;
-    padding: 2px 8px;
-    border-radius: 9px;
-    background-color: {INK_850};
 }}
 QLabel#pkgResultTitle {{
     color: {TEXT};
@@ -620,7 +620,7 @@ class PackageProjectWindow(QWidget):
         self.setObjectName("htWindow")
         components.apply_window_surface(self, qss_builder=build_style_sheet)
         if not embedded:
-            self.setWindowTitle("Package Project")
+            self.setWindowTitle("Pack Project")
             self.setMinimumSize(1040, 680)
             self.resize(1260, 840)
         else:
@@ -757,7 +757,7 @@ class PackageProjectWindow(QWidget):
         self._set_default_package_name()
         self._log_view.clear()
         self._update_status()
-        self._set_scan_badge("")
+        self._set_scan_badge("未扫描")
         self._set_hip_label("")
         self._set_status("—")
         self._set_hint(headline or
@@ -853,37 +853,40 @@ class PackageProjectWindow(QWidget):
             # 已有工具名，独立弹窗不新增品牌头）
             from houtools.ui.components import PageHeader
             layout.addWidget(PageHeader(
-                "Package Project", "工程打包与依赖收集", "home_package.svg"))
+                "Pack Project", "工程打包与依赖收集", "home_package.svg"))
 
-        # 顶部工具行：扫描模式下拉在首列，右侧 = 扫描 / 重置 / 帮助
-        top = QHBoxLayout()
-        # 工作模式（SVG01）：手动选择 / 条件规则 二选一。条件规则模式下才
-        # 用资产方案驱动勾选；手动选择模式不套方案（等价于旧行为）。
-        self._mode_combo = QComboBox()
-        self._mode_combo.addItem("手动选择", "manual")
-        self._mode_combo.addItem("条件规则", "rules")
-        self._mode_combo.setToolTip(
-            "手动选择：扫描结果由你逐项勾选，不套任何方案。\n"
-            "条件规则：由资产方案自动判定哪些资产进包、带多少帧；\n"
-            "判定结果仍可手动覆盖（本次会话有效，不改已存方案）。")
-        self._mode_combo.currentIndexChanged.connect(self._on_mode_changed)
-        top.addWidget(QLabel("工作模式"))
-        top.addWidget(self._mode_combo)
-        top.addSpacing(8)
-        # 扫描模式（2026-12-08 用户定稿：下拉首列，默认常规扫描）——
-        # 常规 = 官方 API + HDA 层（扩展名白名单）；深度扫描输出参数 =
-        # 额外全场景遍历收集官方 API 看不见的输出参数（输出参数名表）
-        self._scan_mode = QComboBox()
-        self._scan_mode.addItem("常规扫描")
-        self._scan_mode.addItem("深度扫描输出参数")
-        self._scan_mode.setToolTip(
-            "常规扫描：官方 API + HDA 层已覆盖常规依赖（扩展名白名单）。\n"
-            "深度扫描输出参数：额外做一次全场景遍历，收集官方 API 看不到\n"
-            "的输出参数（Karma/Mantra 渲染图、ROP Geometry/FBX 的\n"
-            "sopoutput、COP2 合成、USD 保存、Arnold sOutputFile 等）。")
-        top.addWidget(self._scan_mode)
-        top.addSpacing(12)
-        top.addWidget(QLabel("包根目录"))
+        # 顶栏三行分组（2026-12-11 用户拍板：原单行 12 个控件挤压重叠）。
+        # 行 1 = 方案与模式；行 2 = 输出三件套；行 3 = 扫描与动作。
+        # 模式不再用下拉选择（方案 A 完全互斥）：「资产方案」下拉是唯一
+        # 驱动源——不套方案 = 手动模式；选了方案 = 条件规则模式；手动改
+        # 勾选即脱离方案（勾选保持不变）。模式只做信息展示。
+        row1 = QHBoxLayout()
+        row1.setSpacing(8)
+        row1.addWidget(QLabel("资产方案"))
+        self._profile_combo = QComboBox()
+        self._profile_combo.setMinimumWidth(180)
+        self._profile_combo.setToolTip(
+            "资产打包方案：筛选规则决定哪些资产进包，行为规则决定命中资产\n"
+            "带多少帧（如序列帧只打包 1001）。选「（不套方案）」则回到手动\n"
+            "模式（全部按默认行为打包）。方案在「规则…」里编辑。")
+        self._profile_combo.currentIndexChanged.connect(self._on_profile_changed)
+        row1.addWidget(self._profile_combo)
+        self._rules_btn = QPushButton("规则…")
+        self._rules_btn.setToolTip("打开资产规则编辑器（筛选规则 + 行为规则 + 模拟验证）")
+        self._rules_btn.clicked.connect(self._on_open_rules)
+        row1.addWidget(self._rules_btn)
+        # 模式信息 pill（只读，随方案下拉派生）
+        self._mode_pill = components.Pill("手动模式")
+        row1.addWidget(self._mode_pill)
+        row1.addStretch(1)
+        self._help_btn = self._make_help_button()
+        row1.addWidget(self._help_btn)
+        layout.addLayout(row1)
+
+        # 行 2 = 输出三件套：包根目录 / 输出目录 / 打包名称
+        row2 = QHBoxLayout()
+        row2.setSpacing(8)
+        row2.addWidget(QLabel("包根目录"))
         self._root_combo = QComboBox()
         self._root_combo.addItem("$HIP", "HIP")
         self._root_combo.addItem("$JOB", "JOB")
@@ -891,11 +894,13 @@ class PackageProjectWindow(QWidget):
             "$HIP = 当前工程目录；$JOB = 项目根。两者默认都输出到当前工程目录，"
             "都可在右侧改成任意绝对目录")
         self._root_combo.currentIndexChanged.connect(self._on_root_changed)
-        top.addWidget(self._root_combo)
+        row2.addWidget(self._root_combo)
+        row2.addSpacing(8)
         # 输出目录：两个包根共用（2026-11-21 二次反馈）。留空 = 当前工程
         # 目录；填任意绝对目录 = 只改变打包产物的落点，参数写法不变：
         # $HIP 仍写 $HIP/…（另存 hip 后 $HIP 自动指向包目录），$JOB 额外
         # 用 hou.putenv 把会话 $JOB 指向该目录。
+        row2.addWidget(QLabel("输出目录"))
         self._root_path_edit = QLineEdit()
         self._root_path_edit.setPlaceholderText(
             "输出目录（留空 = 当前工程目录）")
@@ -903,64 +908,61 @@ class PackageProjectWindow(QWidget):
             "留空：包目录输出到当前工程目录；也可手输/浏览任意绝对目录改变产物落点。"
             "选 $HIP 时参数仍写 $HIP/…（另存 hip 后 $HIP 就是包目录）；"
             "选 $JOB 时额外设置本次会话 $JOB 指向该目录。不修改任何配置文件。")
-        self._root_path_edit.setMinimumWidth(240)
+        self._root_path_edit.setMinimumWidth(220)
         self._root_path_edit.setEnabled(True)
         self._root_path_edit.textChanged.connect(self._on_targets_changed)
-        top.addWidget(self._root_path_edit)
+        row2.addWidget(self._root_path_edit)
         self._root_path_btn = QPushButton("浏览…")
         self._root_path_btn.setEnabled(True)
         self._root_path_btn.setToolTip("选择一个已存在的绝对目录作为包根输出目录")
         self._root_path_btn.clicked.connect(self._on_browse_root)
-        top.addWidget(self._root_path_btn)
-        top.addSpacing(12)
-        top.addWidget(QLabel("包名"))
+        row2.addWidget(self._root_path_btn)
+        row2.addSpacing(8)
+        row2.addWidget(QLabel("打包名称"))
         self._pkg_edit = QLineEdit(paths.PACKAGE_DIR)
-        self._pkg_edit.setFixedWidth(180)
+        self._pkg_edit.setFixedWidth(160)
         self._pkg_edit.textChanged.connect(self._on_targets_changed)
-        top.addWidget(self._pkg_edit)
-        top.addStretch()
-        top.addSpacing(8)
-        # 当前工程 + 扫描状态徽章（SVG01）
+        row2.addWidget(self._pkg_edit)
+        row2.addStretch(1)
+        layout.addLayout(row2)
+
+        # 行 3 = 扫描与动作：当前工程 / 扫描模式 + 扫描 / 重置
+        row3 = QHBoxLayout()
+        row3.setSpacing(8)
+        row3.addWidget(QLabel("当前工程"))
         self._hip_label = QLabel("")
         self._hip_label.setObjectName("pkgHipLabel")
         self._hip_label.setToolTip("当前扫描的 HIP 工程")
-        top.addWidget(self._hip_label)
-        self._scan_badge = QLabel("")
-        self._scan_badge.setObjectName("pkgScanBadge")
-        self._scan_badge.setProperty("htTextRole", "muted")
-        top.addWidget(self._scan_badge)
-        top.addSpacing(8)
-        # 资产方案（2026-12-09）：筛选规则 + 行为规则。选「（不套方案）」时
-        # 全部按默认走（等价于旧行为），保证不选方案时零变化。
-        top.addWidget(QLabel("资产方案"))
-        self._profile_combo = QComboBox()
-        self._profile_combo.setMinimumWidth(180)
-        self._profile_combo.setToolTip(
-            "资产打包方案：筛选规则决定哪些资产进包，行为规则决定命中资产\n"
-            "带多少帧（如序列帧只打包 1001）。选「（不套方案）」则全部按\n"
-            "默认行为（全部打包）走。方案在「规则…」里编辑。")
-        self._profile_combo.currentIndexChanged.connect(self._on_profile_changed)
-        top.addWidget(self._profile_combo)
-        self._rules_btn = QPushButton("规则…")
-        self._rules_btn.setToolTip("打开资产规则编辑器（筛选规则 + 行为规则 + 模拟验证）")
-        self._rules_btn.clicked.connect(self._on_open_rules)
-        top.addWidget(self._rules_btn)
-        top.addSpacing(8)
+        row3.addWidget(self._hip_label)
+        row3.addSpacing(8)
+        # 扫描模式（2026-12-08 用户定稿：下拉，默认常规扫描；2026-12-11
+        # 拍板保持纯手动选择）——常规 = 官方 API + HDA 层（扩展名白名单）；
+        # 深度扫描输出参数 = 额外全场景遍历收集官方 API 看不见的输出参数
+        self._scan_mode = QComboBox()
+        self._scan_mode.addItem("常规扫描")
+        self._scan_mode.addItem("深度扫描输出参数")
+        self._scan_mode.setToolTip(
+            "常规扫描：官方 API + HDA 层已覆盖常规依赖（扩展名白名单）。\n"
+            "深度扫描输出参数：额外做一次全场景遍历，收集官方 API 看不到\n"
+            "的输出参数（Karma/Mantra 渲染图、ROP Geometry/FBX 的\n"
+            "sopoutput、COP2 合成、USD 保存、Arnold sOutputFile 等）。\n"
+            "注意：方案规则若涉及「渲染输出」类资产，需用深度扫描，\n"
+            "否则这些资产不会出现在扫描列表里。")
+        row3.addWidget(self._scan_mode)
+        row3.addStretch(1)
         self._scan_btn = QPushButton("扫描")
         self._scan_btn.setToolTip(
             "收集用户手动填过的文件引用与已落盘的缓存，缺失的也会列出来。\n"
             "未启用节点将不被扫描（bypass 节点与锁定 HDA 内部都不收）")
         self._scan_btn.clicked.connect(self._on_scan)
-        top.addWidget(self._scan_btn)
+        row3.addWidget(self._scan_btn)
         self._reset_btn = QPushButton("重置")
         self._reset_btn.setToolTip(
             "清空扫描列表、勾选、复制计划、执行结果与打包会话"
             "（等同切换工程时的自动清理），之后重新点「扫描」即可")
         self._reset_btn.clicked.connect(self._on_reset)
-        top.addWidget(self._reset_btn)
-        self._help_btn = self._make_help_button()
-        top.addWidget(self._help_btn)
-        layout.addLayout(top)
+        row3.addWidget(self._reset_btn)
+        layout.addLayout(row3)
 
         # 生成方式固定「另存到包目录（原工程不动）」——2026-11-21 用户拍板
         # 删除「覆盖当前工程」。这里只留一行静态说明，不再给可选项。
@@ -1060,30 +1062,32 @@ class PackageProjectWindow(QWidget):
         self._status_label = QLabel("—")
         self._status_label.setObjectName("pkgStatusLbl")
         result_row.addWidget(self._status_label)
+        result_row.addSpacing(8)
+        # 扫描状态三态（2026-12-11 用户反馈：未扫描 / 扫描中… / 扫描完成，
+        # 另有不完整 / 失败）：纯文字 + 语义色，放「执行结果」行
+        self._scan_badge = QLabel("未扫描")
+        self._scan_badge.setObjectName("pkgScanBadge")
+        self._scan_badge.setProperty("htTextRole", "muted")
+        result_row.addWidget(self._scan_badge)
         result_row.addStretch()
+        # 清除打印框（2026-12-11 用户反馈）；分隔线见 _log_break
+        # （连接放在 _log_view 创建之后，见下方）
+        self._log_clear_btn = QPushButton("清除")
+        self._log_clear_btn.setToolTip("清空执行结果打印框")
+        result_row.addWidget(self._log_clear_btn)
         layout.addLayout(result_row)
         self._log_view = QPlainTextEdit()
         self._log_view.setObjectName("pkgLogView")
         self._log_view.setReadOnly(True)
         self._log_view.setMaximumHeight(120)
         self._log_view.setPlaceholderText("打包完成后在这里显示逐条结果")
+        self._log_clear_btn.clicked.connect(self._log_view.clear)
         layout.addWidget(self._log_view)
 
         # 按钮
         btn_row = QHBoxLayout()
-        self._select_all_btn = QPushButton("全选")
-        self._select_all_btn.setToolTip(
-            "勾选全部行。表格支持 Windows 文件夹式多选：Ctrl 加选 / "
-            "Shift 连选 / 拖拽框选，选中多行后点任一勾选框或按空格可整批"
-            "一起切换，Ctrl+A 全选行，右键可批量勾选/取消/反选，"
-            "点表头的全选框也能全选/全不选（框里是横线 = 只勾了一部分）")
-        self._select_all_btn.clicked.connect(lambda: self._set_all_checked(True))
-        btn_row.addWidget(self._select_all_btn)
-        self._clear_btn = QPushButton("清空")
-        self._clear_btn.setToolTip("取消勾选全部行")
-        self._clear_btn.clicked.connect(lambda: self._set_all_checked(False))
-        btn_row.addWidget(self._clear_btn)
-        btn_row.addSpacing(16)
+        # 「全选 / 清空」按钮已移除（2026-12-11 用户反馈）：表头三态勾选框、
+        # 分类分隔行的全选/清空、Ctrl+A / 空格已覆盖同一功能
         # 「保存为方案」（SVG01）：把当前勾选 + 行为结果固化成方案，供批量复用。
         self._save_profile_btn = QPushButton("保存为方案")
         self._save_profile_btn.setEnabled(False)
@@ -1110,14 +1114,14 @@ class PackageProjectWindow(QWidget):
             "（无需再点一次）")
         self._zip_btn.clicked.connect(lambda: self._on_apply(True))
         btn_row.addWidget(self._zip_btn)
-        # 「输出文件链接报告」：把当前扫描列表按 缺失/不缺失 两段写成
+        # 「输出扫描报告」：把当前扫描列表按 丢失/包含 两段写成
         # file_report.txt 落到包目录（随包一起归档）；路径打印到控制台。
         # 只输出报告，不依赖勾选/布局冲突，有扫描结果即可用
-        self._report_btn = QPushButton("输出文件链接报告")
+        self._report_btn = QPushButton("输出扫描报告")
         self._report_btn.setEnabled(False)
         self._report_btn.setToolTip(
-            "把扫描列表写成报告文件：上半部分缺失文件、下半部分不缺失文件，"
-            "输出到 <包根>/<包名>/<工程名>_链接报告.txt，路径打印到控制台，"
+            "把扫描列表写成报告文件：上半部分丢失文件、下半部分包含文件，"
+            "输出到 <包根>/<包名>/<工程名>_扫描报告.txt，路径打印到控制台，"
             "并在资源管理器中定位该文件")
         self._report_btn.clicked.connect(self._on_report)
         btn_row.addWidget(self._report_btn)
@@ -1143,7 +1147,7 @@ class PackageProjectWindow(QWidget):
         layout.addLayout(btn_row)
 
         self._reload_profiles()
-        self._on_mode_changed()     # 初始化同步：手动模式下方案下拉应禁用
+        self._update_mode_pill()    # 初始化同步：未选方案 = 手动模式
 
     # ------------------------------------------------------------------
     # 资产方案
@@ -1165,7 +1169,11 @@ class PackageProjectWindow(QWidget):
         self._on_profile_changed()
 
     def _on_profile_changed(self, *_args):
-        """切换方案：重算筛选判定与行为结果，勾选集合按判定重置。"""
+        """切换方案：重算筛选判定与行为结果，勾选集合按判定重置。
+
+        方案下拉是唯一模式驱动源（方案 A）：选「（不套方案）」= 手动模式
+        （勾选回默认集合）；选方案 = 条件规则模式。
+        """
         path = self._profile_combo.currentData() or ""
         data = profile_store.load_profile(path) if path else None
         if path and data is None:
@@ -1175,24 +1183,48 @@ class PackageProjectWindow(QWidget):
         else:
             self._profile = data
             self._profile_path = path if data is not None else ""
+        self._update_mode_pill()
         self._apply_profile()
 
-    def _on_mode_changed(self, *_args):
-        """切换工作模式：手动选择 ↔ 条件规则（SVG01）。
+    def _update_mode_pill(self):
+        """模式信息 pill（方案 A：方案下拉是唯一驱动源，模式只读展示）。"""
+        if self._profile is None:
+            self._mode_pill.setText("手动模式")
+            self._mode_pill.setStyleSheet(components.pill_style())
+            self._mode_pill.setToolTip(
+                "手动模式：扫描结果由你逐项勾选，不套任何方案。\n"
+                "选择资产方案即进入条件规则模式。")
+        else:
+            name = self._profile.get("name") or "方案"
+            self._mode_pill.setText("条件规则 · {}".format(name))
+            self._mode_pill.setStyleSheet(components.pill_style(
+                theme.color("INFO")))
+            self._mode_pill.setToolTip(
+                "条件规则：方案「{}」自动判定哪些资产进包、带多少帧。\n"
+                "手动修改勾选会脱离方案（勾选保持当前状态）。".format(name))
 
-        手动选择模式下方案控件禁用且不套方案（勾选回到默认集合）；条件规则
-        模式下启用方案下拉并按判定驱动勾选。
+    def _detach_profile_manual(self):
+        """方案 A（2026-12-11 用户拍板）：手动勾选操作与方案完全互斥。
+
+        手动改勾选（单项 / 表头全选 / 分类全选清空 / 空格批切）即脱离方案
+        ——方案下拉自动回落「（不套方案）」，**勾选集合保持当前显示不变**
+        （判定与行为选中集一并清空，打包按勾选全带走）。重新选择方案可
+        回到条件规则模式。
         """
-        rules_mode = self._mode_combo.currentData() == "rules"
-        self._profile_combo.setEnabled(rules_mode)
-        self._rules_btn.setEnabled(True)      # 规则编辑器两种模式都能开
-        if not rules_mode:
-            self._profile_combo.blockSignals(True)
-            self._profile_combo.setCurrentIndex(0)
-            self._profile_combo.blockSignals(False)
-            self._profile = None
-            self._profile_path = ""
-        self._apply_profile()
+        if self._profile is None:
+            return
+        self._profile = None
+        self._profile_path = ""
+        self._verdicts = []
+        self._selections = {}
+        self._profile_combo.blockSignals(True)
+        self._profile_combo.setCurrentIndex(0)
+        self._profile_combo.blockSignals(False)
+        self._update_mode_pill()
+        self._refresh_targets()
+        self._update_status()
+        self._log("[信息] 已切换为手动模式：勾选保持当前状态；"
+                  "重新选择方案可回到条件规则模式。")
 
     def _on_search_changed(self, text):
         """搜索词变化：只过滤表格显示，不改勾选集合与统计。"""
@@ -1447,6 +1479,21 @@ class PackageProjectWindow(QWidget):
     def _log(self, text):
         self._log_view.appendPlainText(text)
 
+    def _log_break(self):
+        """新一段输出前补分隔线（2026-12-11 用户反馈：与历史记录分割开）。
+
+        打印框已有内容且末行不是分隔线才补——分隔线出现在上一段输出的
+        最后一行之后，下一段（扫描 / 打包 / 压缩）从线后开始，逐次操作
+        一眼可分。
+        """
+        text = self._log_view.toPlainText()
+        if not text.strip():
+            return
+        lines = [line for line in text.splitlines() if line.strip()]
+        if lines and lines[-1].strip() == "=" * 56:
+            return
+        self._log_view.appendPlainText("=" * 56)
+
     def _set_status(self, text, ok=None):
         """执行状态：ok=True 完成 / ok=False 失败 / None 进行中或中性。"""
         self._status_label.setText(text)
@@ -1474,7 +1521,7 @@ class PackageProjectWindow(QWidget):
         btn = QPushButton("?")
         btn.setFixedSize(28, 28)
         btn.setCursor(Qt.PointingHandCursor)
-        btn.setToolTip("打开帮助文档（Package Project 章节）")
+        btn.setToolTip("打开帮助文档（Pack Project 章节）")
         # padding: 0 必须显式声明——窗口 QSS 的全局 QPushButton 规则带
         # padding: 0 12px，会把 28px 圆钮的内容区挤成 2px 竖条，问号被
         # 裁剪成「⋮」（2026-12-09 实测复现）
@@ -1507,6 +1554,7 @@ class PackageProjectWindow(QWidget):
 
         if self._active_worker() is not None:
             return
+        self._log_break()               # 新一段输出与历史记录分割
         # 扫描所有行为的最前面：先切 Manual 更新模式（2026-12-09 用户
         # 约定）——_sync_scene / 场景遍历会触碰重节点，Auto / OnMouseUp
         # 模式下当场重烤卡顿，必须先斩断自动重烤入口。
@@ -1538,6 +1586,7 @@ class PackageProjectWindow(QWidget):
         self._set_busy(True)
         self._run_label = "扫描中…"
         self._set_status(self._run_label)
+        self._set_scan_badge("扫描中…", "info")
         # 第 8 项：全窗口等待遮罩（marquee 进度条），文件检查在后台线程，
         # 主线程事件循环空闲，动画正常滚动，用户不会误以为卡死。
         self._scan_busy.show_over()
@@ -1795,6 +1844,7 @@ class PackageProjectWindow(QWidget):
 
         规划稿测试用例：「分类全选不会误改其他分类」。
         """
+        self._detach_profile_manual()       # 方案 A：分类全选/清空与方案互斥
         indices = tuple(i for i in self._sep_indices.get(key, ())
                         if 0 <= i < len(self._refs))
         if not indices:
@@ -1804,6 +1854,10 @@ class PackageProjectWindow(QWidget):
         else:
             self._checked.difference_update(indices)
         self._fill_table()
+        # 底栏统计（共 N 个引用 · 选中 M · 待复制…）与分隔行选中数一致刷新
+        # ——此前只刷分隔行，底栏停留在旧值（2026-12-11 方案 A 重排后暴露：
+        # 旧实现被「工作模式下拉」切换的 _apply_profile 副作用掩盖）
+        self._update_status()
 
     @staticmethod
     def _attr_text(ref):
@@ -1971,6 +2025,7 @@ class PackageProjectWindow(QWidget):
             if data_index in data_batch and len(data_batch) > 1:
                 self._set_rows_checked(batch, checked)
                 return
+        self._detach_profile_manual()       # 方案 A：手动勾选与方案互斥
         if checked:
             self._checked.add(data_index)
         else:
@@ -1990,6 +2045,7 @@ class PackageProjectWindow(QWidget):
 
         ``rows`` 是表格行号（可含分隔行，跳过）；勾选集合按数据行号记。
         """
+        self._detach_profile_manual()       # 方案 A：空格/拖拽批切与方案互斥
         self._filling = True
         for row in rows:
             data_index = self._view_data_index(row)
@@ -2037,6 +2093,7 @@ class PackageProjectWindow(QWidget):
         self._check_header.set_check_state(state)
 
     def _set_all_checked(self, checked):
+        self._detach_profile_manual()       # 方案 A：表头全选与方案互斥
         self._checked = set(range(len(self._refs))) if checked else set()
         self._filling = True
         for row, entry in enumerate(self._row_map):
@@ -2264,7 +2321,7 @@ class PackageProjectWindow(QWidget):
         # 模式都会当场重烤、界面卡住（2026-11-20 用户实测）——跳转前
         # 无条件切 Manual。
         self._ensure_manual_update("避免跳转后自动重烤卡顿")
-        networknav.jump_to_node(ref.node_path, prefix="Package Project")
+        networknav.jump_to_node(ref.node_path, prefix="Pack Project")
 
     def _source_path(self, ref):
         if ref.files:
@@ -2503,14 +2560,14 @@ class PackageProjectWindow(QWidget):
         if save_error:
             all_failures.append("保存工程：" + save_error)
         self._write_package_log(ctx, refs, targets, summary, all_failures)
-        # package_log.txt 已落盘，此时压缩才能把它一并归档
+        # 打包日志已落盘，此时压缩才能把它一并归档
         self._maybe_auto_zip(ok)
 
     def _open_package_folder(self, package_dir):
         """打包成功后在资源管理器打开包目录（失败只记面板，不打断）。
 
         复用 ui/reveal：目录走 os.startfile；路径不存在/系统拒绝只记面板，
-        不改变打包成功/失败判定（同「输出文件链接报告」的定位约定）。
+        不改变打包成功/失败判定（同「输出扫描报告」的定位约定）。
         """
         if not package_dir or not os.path.isdir(package_dir):
             return
@@ -2542,7 +2599,11 @@ class PackageProjectWindow(QWidget):
         self._on_zip()
 
     def _write_package_log(self, ctx, refs, targets, summary, failures):
-        """把打包明细写到包目录内的 package_log.txt（失败不影响打包结果）。
+        """把打包明细写到包目录内的打包日志（失败不影响打包结果）。
+
+        文件名以 Houdini 版本 + 工程名开头（2026-12-11 用户反馈）：
+        ``H<版本>_<工程名>_pack_log.txt``，例如 ``H22.0.429_shot_v001_pack_log.txt``
+        ——接手人一眼看出打包用的版本与来源工程。
 
         日志随包目录一起存在，zip 生成时会被一并归档；写入失败只在结果面板
         记一条，不改变打包成功/失败的判定。行为降级段落（设计文档 §9）由
@@ -2564,8 +2625,13 @@ class PackageProjectWindow(QWidget):
                 failures=failures, notes=ctx.get("notes", []),
                 houdini_version=hou.applicationVersionString(),
                 behavior_notes=self._behavior_report_lines(ctx))
-            text = stamp + " 由开源工具 HouTools · Package Project 打包生成\n" + text
-            log_path = os.path.join(package_dir, "package_log.txt")
+            text = stamp + " 由开源工具 HouTools · Pack Project 打包生成\n" + text
+            # 文件名：H<版本>_<工程名>_pack_log.txt（工程名替换非法字符）
+            project = re.sub(r'[\\/:*?"<>|]', "_", self._project_name())
+            log_path = os.path.join(
+                package_dir,
+                "H{}_{}_pack_log.txt".format(
+                    hou.applicationVersionString(), project or "pack"))
             error = engine.write_report(log_path, text)
             if error:
                 self._log("[失败] 写打包日志失败：{}".format(error))
@@ -2625,8 +2691,8 @@ class PackageProjectWindow(QWidget):
         return paths.PACKAGE_DIR
 
     def _on_report(self):
-        """「输出文件链接报告」：把当前扫描列表按 缺失/不缺失 两段写成
-        `<工程名>_链接报告.txt`，落到包目录 <包根>/<包名>/（与
+        """「输出扫描报告」：把当前扫描列表按 丢失/包含 两段写成
+        `<工程名>_扫描报告.txt`，落到包目录 <包根>/<包名>/（与
         package_log.txt 同目录，随包一起归档）。首部风格与打包日志一致；
         写完把文件路径打印到控制台（用户点名），并打开所在文件夹选中该
         文件。只输出报告：不改文件、不写参数，重复点击覆盖。"""
@@ -2644,7 +2710,7 @@ class PackageProjectWindow(QWidget):
         project = self._project_name()
         package_dir = os.path.join(base, pkg)
         report_path = os.path.join(
-            package_dir, "{}_链接报告.txt".format(project))
+            package_dir, "{}_扫描报告.txt".format(project))
         output_dir_note = self._root_path_value()
         meta_lines = [
             "工程目录 : {}".format(self._hip_dir or "(未知)"),
@@ -2655,7 +2721,7 @@ class PackageProjectWindow(QWidget):
             "包名     : {}".format(pkg),
             "包目录   : {}".format(package_dir),
         ]
-        title = "{} 由开源工具 HouTools · Package Project 生成".format(
+        title = "{} 由开源工具 HouTools · Pack Project 生成".format(
             time.strftime("%Y-%m-%d %H:%M:%S"))
         try:
             os.makedirs(package_dir, exist_ok=True)
@@ -2669,11 +2735,11 @@ class PackageProjectWindow(QWidget):
             self._log("[失败] " + msg)
             return
         missing_n = sum(1 for r in self._refs if r.missing)
-        self._log("[完成] 文件链接报告已输出（缺失 {} / 正常 {}）：{}".format(
+        self._log("[完成] 扫描报告已输出（丢失 {} / 包含 {}）：{}".format(
             missing_n, len(self._refs) - missing_n, report_path))
-        self._set_hint("文件链接报告已输出到包目录。")
+        self._set_hint("扫描报告已输出到包目录。")
         # 用户点名：控制台打印格式 = 标题行 + 换行 + 顶格路径
-        print("文件链接报告：\n{}".format(report_path))
+        print("扫描报告：\n{}".format(report_path))
         # 完成后打开文件所在文件夹并选中该文件（ui/reveal 的
         # SHOpenFolderAndSelectItems；路径不存在/失败只记面板不打断）
         try:
@@ -2707,6 +2773,7 @@ class PackageProjectWindow(QWidget):
             return
         zip_path = os.path.join(base, pkg + ".zip")
         hip_path = hou.hipFile.path() if not hou.hipFile.isNewFile() else ""
+        self._log_break()               # 新一段输出与历史记录分割
         self._set_busy(True)
         self._run_label = "压缩中…"
         self._set_status(self._run_label)
@@ -2761,8 +2828,7 @@ class PackageProjectWindow(QWidget):
         与在跑的复制错位。解锁后由调用方 _update_status 恢复按钮态。"""
         for widget in (self._scan_btn, self._reset_btn, self._apply_btn,
                        self._zip_btn, self._report_btn,
-                       self._select_all_btn, self._clear_btn,
-                       self._save_profile_btn, self._mode_combo,
+                       self._save_profile_btn,
                        self._profile_combo, self._search_edit,
                        self._table, self._root_combo, self._pkg_edit):
             widget.setEnabled(not busy)

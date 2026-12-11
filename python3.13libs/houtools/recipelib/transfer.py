@@ -223,7 +223,7 @@ def _export_archivable(full, real_root):
     目录符号链接默认不下钻——显式过滤同时防住两种并兼容未来语义调整。
     real_root 须是调用方先经 ``_norm`` 归一（normcase+realpath）的文档根。
     与导入/展示侧既有边界（本模块 _extract/_import_docs/codeblock 段、
-    docs.py 本地资源、metadata 缩略图）同语义；Package Project 的
+    docs.py 本地资源、metadata 缩略图）同语义；Pack Project 的
     collect.archivable 同轮审计已作同款防护——此前唯独导出侧漏了，
     防护不对称。
     """

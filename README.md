@@ -15,8 +15,8 @@ Houdini 21/22 插件工具集——一份代码两版通用（21.0 走 Python 3.
 | ![Home](docs/about_shots/home.png) | ![Automation](docs/about_shots/automation.png) |
 | **Video to Sequence** | **HDR Library** |
 | ![Video to Sequence](docs/about_shots/videoseq.png) | ![HDR Library](docs/about_shots/hdr.png) |
-| **Recipe Library** | **Package Project** |
-| ![Recipe Library](docs/about_shots/recipe.png) | ![Package Project](docs/about_shots/package.png) |
+| **Recipe Library** | **Pack Project** |
+| ![Recipe Library](docs/about_shots/recipe.png) | ![Pack Project](docs/about_shots/package.png) |
 
 ## 安装
 
@@ -67,9 +67,9 @@ Houdini 生效。当前生效位置可随时在 `HouTools → HouTools Settings.
 | Paste Center | 节点右键 | 在目标下方创建 transform，对齐源节点中心。 |
 | Video to Sequence | 主菜单 | 视频/静帧序列转 JPG 序列，可写相机背景。 |
 | Sequence to MP4 (MPlay) | MPlay 菜单 | MPlay 当前序列（含拍屏/渲染的内存序列）转 H.264 MP4；帧范围/分辨率/输出目录可调，版本化输出；读不到工程路径时面板警示。 |
-| Package Project | 主菜单 / 网络编辑器菜单 | 打包工程依赖、改相对路径、另存并压缩 zip，完成后自动打开包目录；可输出文件链接报告（缺失 / 正常两段）。 |
-| Package Rules | 主菜单 | 资产打包规则：筛选规则（哪些资产进包）+ 行为规则（命中资产带多少帧，如序列帧只带 1001）+ 固定样本模拟验证；方案存为可另存的 JSON。 |
-| Package Batch | 主菜单 | 批量工程打包：按方案逐个打开 HIP、扫描真实依赖、打包并出报告；单个 hython 子进程循环，失败记录并继续；勾选队列 + 搜索过滤 + 整体进度条 + 工程边界暂停/继续 + 失败详情；工程发现面板按文件系统元数据筛选 HIP（不打开工程），筛选规则可存为方案（Discovery_Profiles/）。 |
+| Pack Project | 主菜单 / 网络编辑器菜单 | 打包工程依赖、改相对路径、另存并压缩 zip，完成后自动打开包目录；可输出扫描报告（丢失 / 包含两段）。 |
+| Pack Rules | 主菜单 | 资产打包规则：筛选规则（哪些资产进包）+ 行为规则（命中资产带多少帧，如序列帧只带 1001）+ 固定样本模拟验证；方案存为可另存的 JSON。 |
+| Pack Batch | 主菜单 | 批量工程打包：按方案逐个打开 HIP、扫描真实依赖、打包并出报告；单个 hython 子进程循环，失败记录并继续；勾选队列 + 搜索过滤 + 整体进度条 + 工程边界暂停/继续 + 失败详情；工程发现面板按文件系统元数据筛选 HIP（不打开工程），筛选规则可存为方案（Discovery_Profiles/）。 |
 | HDR Library | 主菜单 | HDR 环境贴图浏览与双击赋灯。 |
 | Recipe Library | 主菜单 | recipes / HDA / 代码块 / 文档资产库，拖拽或双击应用。 |
 | HouTools Settings | 主菜单 | 配置目录、快捷键、Automation 版本与外观主题。 |

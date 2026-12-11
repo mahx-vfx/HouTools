@@ -57,7 +57,7 @@ _houtools_dispatcher.run("recipe_library")
       <!-- 打包工程：功能特殊（会复制素材进包目录并改写工程路径），单独分组
            置于设置之上 -->
       <scriptItem id="houtools.package_project">
-        <label>Package Project</label>
+        <label>Pack Project</label>
         <scriptCode><![CDATA[
 import houtools.dev.dispatcher as _houtools_dispatcher
 _houtools_dispatcher.run("package_project")
@@ -65,9 +65,9 @@ _houtools_dispatcher.run("package_project")
       </scriptItem>
 
       <!-- 资产打包规则：筛选规则（进不进包）+ 行为规则（带多少帧）+ 模拟验证。
-           与 Package Project 同组——规则是打包的策略来源。 -->
+           与 Pack Project 同组——规则是打包的策略来源。 -->
       <scriptItem id="houtools.package_rules">
-        <label>Package Rules...</label>
+        <label>Pack Rules</label>
         <scriptCode><![CDATA[
 import houtools.dev.dispatcher as _houtools_dispatcher
 _houtools_dispatcher.run("package_rules")
@@ -76,7 +76,7 @@ _houtools_dispatcher.run("package_rules")
 
       <!-- 批量工程打包：单个 hython 子进程循环全部工程（无人值守）。 -->
       <scriptItem id="houtools.package_batch">
-        <label>Package Batch...</label>
+        <label>Pack Batch</label>
         <scriptCode><![CDATA[
 import houtools.dev.dispatcher as _houtools_dispatcher
 _houtools_dispatcher.run("package_batch")

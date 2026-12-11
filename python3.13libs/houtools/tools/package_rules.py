@@ -1,6 +1,6 @@
-"""Package Rules —— 资产打包规则编辑器（筛选规则 + 行为规则 + 模拟验证）。
+"""Pack Rules —— 资产打包规则编辑器（筛选规则 + 行为规则 + 模拟验证）。
 
-入口：HouTools -> Package Rules（主菜单）。
+入口：HouTools -> Pack Rules（主菜单）。
 窗口在 :mod:`houtools.package.rules_ui`，规则引擎在
 :mod:`houtools.package.rules` / :mod:`houtools.package.behavior`，
 方案存储在 :mod:`houtools.package.profile`，模拟验证在

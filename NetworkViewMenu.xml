@@ -94,7 +94,7 @@ _houtools_dispatcher.run("filecache_abs_path", **kwargs)
            独立分组」对齐放在菜单末尾 -->
       <separatorItem/>
       <scriptItem id="houtools.networkview.package_project">
-        <label>Package Project</label>
+        <label>Pack Project</label>
         <scriptCode><![CDATA[
 import houtools.dev.dispatcher as _houtools_dispatcher
 _houtools_dispatcher.run("package_project")

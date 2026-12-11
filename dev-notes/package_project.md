@@ -164,7 +164,7 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
   以 `.hip` 结尾"识别）在场景中有实例（`nodeType.instances()`，不遍历
   节点树）→ `.hda` 定义文件作为依赖收录。这类行 `parm_name` 为空——
   无参数可改写（`_rewrite_parms` 跳过，仅复制进 hda/ 分类），`node_path`
-  取首个实例（双击可跳转），状态列标「HDA 定义」，打包日志/链接报告的
+  取首个实例（双击可跳转），状态列标「HDA 定义」，打包日志/扫描报告的
   标签为「节点路径（HDA 定义）」。同一库文件被多个类型使用时只出一行。
   **Labs 等 SideFX 官方包整包排除**（2026-12-08 用户拍板）：库路径位于
   `sidefx_packages` 目录下的定义不出文件行、实例不做字符串扫描——Labs
@@ -249,7 +249,7 @@ Houdini 自带打包对"贴图散在 D 盘、缓存散在几个盘、绝对路�
 ## 打包日志
 
 打包完成后（`_on_copy_done`，成功/失败都写）由 `collect.build_package_log()`
-生成纯文本明细，写入 `<包根>/<包名>/package_log.txt`（UTF-8），随包目录一起
+生成纯文本明细，写入 `<包根>/<包名>/H<版本>_<工程名>_pack_log.txt`（UTF-8），随包目录一起
 被 zip 归档。首部：时间戳行「…由开源工具 HouTools · Package Project 打包生成」
 （window 拼时间戳）+ 仓库地址行（`collect.REPO_URL` 常量，标明打包来源）；
 其后包目录/包名/Houdini 版本（`hou.applicationVersionString()`，window 注入，
@@ -516,19 +516,19 @@ argv 解析，Python 给整段加引号后它看到的是 `"/select,C:\x y\a.jpg
 
 ## 打包 / 打包+zip
 
-**输出文件链接报告**（2026-12-07 新增，四条反馈后定稿）：底部按钮行
-「打包+zip」右侧新增「输出文件链接报告」。点击把**当前扫描列表**（全部
-引用，不看勾选/冲突）写成 `<工程名>_链接报告.txt` 落到包目录
-`<包根>/<包名>/`——与 package_log.txt 同目录，随包一起归档；**只输出
+**输出扫描报告**（2026-12-07 新增；2026-12-11 更名，原「输出文件链接报告」）：底部按钮行
+「打包+zip」右侧新增「输出扫描报告」。点击把**当前扫描列表**（全部
+引用，不看勾选/冲突）写成 `<工程名>_扫描报告.txt` 落到包目录
+`<包根>/<包名>/`——与 H<版本>_<工程名>_pack_log.txt 同目录，随包一起归档；**只输出
 报告**，不改文件不写参数，重复点击覆盖。报告纯函数
 `collect.build_file_report(refs, title, meta_lines)`（无 hou/Qt）：首部
 风格与打包日志一致（`<时间> 由开源工具 HouTools · Package Project 生成`
 → 仓库地址 → 分隔线 → meta：工程目录/包根/包名/包目录）；上段 = 缺失
-文件（`files` 为空，标「预期路径」），下段 = 不缺失文件（标「实际路径」+
+文件（`files` 为空，标「预期路径」；段名「丢失文件」），下段 = 包含文件（标「实际路径」+
 单文件/序列 N 帧/UDIM N 块/缓存目录 N 帧，序列不逐帧罗列）。工程名取
 `hou.hipFile.path()` 主干（`_project_name()`，untitled/无 hou 回落工程
 目录名、再回落 `ht_package`）。写完后：① **路径打印到控制台**（用户点名
-的格式 = `文件链接报告：` + 换行 + 4 空格缩进路径，`print` 直出——这是
+的格式 = `扫描报告：` + 换行 + 4 空格缩进路径，`print` 直出——这是
 该功能唯一的控制台输出）；② `ui/reveal.reveal()` 打开所在文件夹并选中
 该文件（OSError 只记面板不打断）。门控：有扫描结果即可用
 （`_update_status` 里 `bool(self._refs)`，不看勾选/冲突）；busy 由
@@ -539,7 +539,7 @@ argv 解析，Python 给整段加引号后它看到的是 `"/select,C:\x y\a.jpg
 独立的「生成 zip」按钮：`_zip_btn` 仍叫这个名字，但启用条件与「打包」相同
 （有勾选引用且布局无冲突），点击连 `_on_apply(True)`（lambda 固定实参，防
 `clicked` 的 checked 误传）。确认后 `_zip_after_apply=True`；`_on_copy_done()`
-在 `package_log.txt` 落盘之后调 `_maybe_auto_zip(ok)`，只在整条链路成功且
+在 `H<版本>_<工程名>_pack_log.txt` 落盘之后调 `_maybe_auto_zip(ok)`，只在整条链路成功且
 `_pack_session` 有效时自动 `_on_zip()`，失败 / 取消 / 普通打包都清标志。
 
 **打包完成后自动打开包目录（2026-12-07 用户反馈）**：两条成功路径都在资源
@@ -547,7 +547,7 @@ argv 解析，Python 给整段加引号后它看到的是 `"/select,C:\x y\a.jpg
 zip 标志时直接打开；「打包+zip」等 `_on_zip_done()` 压缩成功后再打开（失败
 / 取消不打扰）。两条路径统一收口到 `_open_package_folder()`：复用
 `ui/reveal.reveal()`（目录走 `os.startfile`），路径不存在静默跳过，`OSError`
-只记结果面板，不改打包成功/失败判定——与「输出文件链接报告」的定位约定
+只记结果面板，不改打包成功/失败判定——与「输出扫描报告」的定位约定
 一致。注意 zip 文件本身在包目录的**上一层** `<包根>/<包名>.zip`，结果面板
 有完整路径；自动打开的是包目录（工程文件 + 分类素材），不是 zip 所在目录。
 
@@ -668,7 +668,7 @@ zip 标志时直接打开；「打包+zip」等 `_on_zip_done()` 压缩成功后
 - 进度回传 stdout 行协议（`HTPROGRESS {json}`）+ 追加式 `progress.jsonl` 双通道都可用。
 - `hou.undos.group` 在 hython 可用。
 
-**每个工程独立包目录**：`output_root` 共用会让后一个工程覆盖前一个的包（实测 proj_b 覆盖了 proj_a 的 `package_log.txt`）。同名 hip（不同目录的 `shot_v001.hip`）同样会撞，所以用 `{序号}_{工程名}` 前缀保证唯一。
+**每个工程独立包目录**：`output_root` 共用会让后一个工程覆盖前一个的包（实测 proj_b 覆盖了 proj_a 的 `H<版本>_<工程名>_pack_log.txt`）。同名 hip（不同目录的 `shot_v001.hip`）同样会撞，所以用 `{序号}_{工程名}` 前缀保证唯一。
 
 **GUI / hython 行为分歧（必须处理）**：表达式驱动参数 `parm.set()` 在 hython **不抛异常**、`eval` 立刻返回新值、另存重开后值仍是静态值，但 `keyframes()` 仍为 1、`unexpandedString()` 仍抛。**「改写成功」不能只看 set 没抛异常**——必须保留 `keyframes()` 检查与 `_reclaim_sopoutput` 收回通道。
 
@@ -704,6 +704,8 @@ zip 标志时直接打开；「打包+zip」等 `_on_zip_done()` 压缩成功后
 `tests/smoke_test.py` 新增段落：`Package form/frames/size OK` / `Package engine phases OK` / `Package rules/behavior/profile OK` / `Package discovery OK` / `Package batch orchestration OK` / `Package simulate + rules UI OK`。现有 109 处 package 断言全程全绿——新增字段全部带默认值（smoke 直接构造 `Ref`）。
 
 ### 主面板方案接入（2026-12-09 续）
+
+**工作模式语义（2026-12-11 方案 A 拍板）**：「工作模式」下拉已删除，「资产方案」下拉是唯一模式驱动源——选「（不套方案）」= 手动模式；选方案 = 条件规则模式；**手动改勾选（单项 / 表头全选 / 分类全选清空 / 空格批切）即脱离方案**（`_detach_profile_manual`：方案下拉回落、勾选集合保持当前显示不变、判定与行为选中集清空，打包按勾选全带走）。模式只读展示在 `_mode_pill`（「手动模式」/「条件规则 · 方案名」）。重新扫描后：无方案按默认勾选，有方案自动重应用（`_on_scan_done` 既有行为）。注意：钩子挂在**用户路径**（`_on_item_changed` / `_set_rows_checked` / `_set_all_checked` / `_set_group_checked` 开头），`_apply_profile` 程序化设勾选不触发（`_filling` 守卫）。
 
 `window.py` 已改用 `engine`（删除 `_reclaim_sopoutput` / `_rewrite_parms` /
 `_embed_hda_definitions` / `_save_scene` 四个方法，共 146 行——它们逐字迁进了

@@ -66,7 +66,7 @@ TOOLS = (
      "home_hdr.svg"),
     ("recipe_library", "Recipe Library", "节点配方与代码资产", "RECIPES", "资源库",
      "home_recipe.svg"),
-    ("package_project", "Package Project", "工程打包与依赖收集", "PROJECT", "工程",
+    ("package_project", "Pack Project", "工程打包与依赖收集", "PROJECT", "工程",
      "home_package.svg"),
     ("video_to_sequence", "Video to Sequence", "视频转序列图", "MEDIA", "媒体",
      "home_media.svg"),

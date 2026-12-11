@@ -33,6 +33,13 @@ os.environ["HOUTOOLS_SETTINGS_DIR"] = str(_SMOKE_SETTINGS_DIR)
 atexit.register(lambda: shutil.rmtree(_SMOKE_SETTINGS_DIR,
                                       ignore_errors=True))
 
+# 整套件无头渲染：必须在任何 QApplication / QWidget 之前设置。此前只在
+# 规则编辑器段（原 12859 行）setdefault，之前的段落（设置窗口红框像素
+# 断言等）跑在真实 windows 平台上——桌面状态（会话锁定 / 全屏应用 /
+# 显示器配置变化）会让 grab 像素采样漂移，测试随环境假死。用户开着
+# Houdini 全屏会话跑 smoke 实测踩中（2026-12-11）。
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 # Houdini's PySide6 lives in the "forced" site-packages and links against
 # the Qt DLLs in $HFS/bin; a plain python.exe has neither on its search
 # path, so add both (inside Houdini neither line is needed).
@@ -10610,7 +10617,7 @@ def main():
         _theme.color("WARNING_TEXT"))
     print("package success color rules OK")
 
-    # 「输出文件链接报告」：上下两段（缺失在上、不缺失在下），纯函数生成；
+    # 「输出扫描报告」：上下两段（丢失在上、包含在下），纯函数生成；
     # 首部风格与打包日志一致（标题行 → 仓库地址 → meta）
     _report = pkg_collect.build_file_report([
         pkg_collect.Ref(kind="input", node_path="/obj/a", parm_name="file",
@@ -10620,13 +10627,13 @@ def main():
                         raw="D:/p/ok.$F4.exr", abs_path="D:/p/ok.$F4.exr",
                         token="$F4",
                         files=["D:/p/ok.0001.exr", "D:/p/ok.0002.exr"]),
-    ], title="2026-12-07 由开源工具 HouTools · Package Project 生成",
+    ], title="2026-12-07 由开源工具 HouTools · Pack Project 生成",
         meta_lines=["包名 : shot-pack"])
     assert _report.splitlines()[0].endswith(
-        "由开源工具 HouTools · Package Project 生成")
-    _miss_i = _report.index("缺失文件（1 条）")
-    _ok_i = _report.index("不缺失文件（1 条）")
-    assert 0 < _miss_i < _ok_i, "缺失段必须在上、不缺失段在下"
+        "由开源工具 HouTools · Pack Project 生成")
+    _miss_i = _report.index("丢失文件（1 条）")
+    _ok_i = _report.index("包含文件（1 条）")
+    assert 0 < _miss_i < _ok_i, "丢失段必须在上、包含段在下"
     assert "/obj/a:file" in _report and "D:/p/missing.jpg" in _report
     assert "预期路径" in _report and "实际路径" in _report
     assert "序列 2 帧" in _report
@@ -10638,7 +10645,7 @@ def main():
         raw="a.jpg", abs_path="a.jpg", files=["a.jpg"])]
     _pkg_win._plan = {}
     _pkg_win._update_status()
-    assert _pkg_win._report_btn.text() == "输出文件链接报告"
+    assert _pkg_win._report_btn.text() == "输出扫描报告"
     assert _pkg_win._report_btn.isEnabled()
     _pkg_win._refs = []
     _pkg_win._update_status()
@@ -12970,6 +12977,18 @@ def main():
         ["a.1001.bgeo.sc"], "行为降级只带 1001"
     assert _wrefs[0].files == _wseq, "行为层不得修改 ref.files"
     assert _wrefs[0].missing is False, "ref.missing 语义不得被污染"
+    # 方案 A：手动勾选与方案完全互斥——方案回落「不套方案」、勾选保持
+    _win._detach_profile_manual()
+    assert _win._profile_combo.currentIndex() == 0, "下拉自动回落"
+    assert _win._profile is None and _win._selections == {}
+    assert _win._checked == {0}, "脱离方案时勾选集合保持不变"
+    assert _win._mode_pill.text() == "手动模式"
+    _wr_d, _ws_d = _win._selected_map()
+    assert len(_wr_d) == 1 and _ws_d is None, "无方案后引擎沿用 ref.files"
+    # 重新选择方案 → 回到条件规则模式
+    _win._profile_combo.setCurrentIndex(_widx)
+    assert _win._checked == {0}
+    assert _win._mode_pill.text() != "手动模式"
     # _selected_map：勾选子集 + 同序重新编号的选中集
     _wr, _ws = _win._selected_map()
     assert len(_wr) == 1 and _ws == {0: [p for p in _wseq
@@ -13215,14 +13234,29 @@ def main():
     app.processEvents()
     assert len([e for e in _pg_win._row_map if e[0] == "ref"]) == 4
 
-    # 工作模式：手动选择下方案下拉禁用
-    assert _pg_win._mode_combo.currentData() == "manual"
-    assert not _pg_win._profile_combo.isEnabled(), \
-        "手动选择模式不应启用方案下拉"
-    _pg_win._mode_combo.setCurrentIndex(1)
+    # 方案 A（2026-12-11 拍板）：方案下拉是唯一模式驱动源，模式只读展示
     assert _pg_win._profile_combo.isEnabled()
-    _pg_win._mode_combo.setCurrentIndex(0)
-    assert not _pg_win._profile_combo.isEnabled()
+    assert _pg_win._mode_pill.text() == "手动模式"
+
+    # 2026-12-11 反馈：底栏全选/清空移除；徽章移到统计行；执行结果
+    # 分隔线与清除按钮
+    assert not hasattr(_pg_win, "_select_all_btn"), "底栏全选已移除"
+    assert not hasattr(_pg_win, "_clear_btn"), "底栏清空已移除"
+    assert _pg_win._scan_badge.parent() is _pg_win._status_label.parent(), \
+        "扫描徽章应在「执行结果」行"
+    assert _pg_win._scan_badge.text() == "未扫描", "初始为未扫描态"
+    assert hasattr(_pg_win, "_log_clear_btn")
+    _pg_win._log("上一段输出")
+    _pg_win._log_break()
+    _lines = _pg_win._log_view.toPlainText().splitlines()
+    assert _lines[-1] == "=" * 56, "新段输出前应补分隔线"
+    _pg_win._log_break()
+    assert _pg_win._log_view.toPlainText().splitlines().count("=" * 56) == 1, \
+        "末行已是分隔线时不重复补"
+    _pg_win._log_clear_btn.click()
+    assert _pg_win._log_view.toPlainText() == "", "清除按钮清空打印框"
+    _pg_win._log_break()
+    assert _pg_win._log_view.toPlainText() == "", "空打印框不补分隔线"
 
     # 统计行
     assert "个引用" in _pg_win._result_stats.text()

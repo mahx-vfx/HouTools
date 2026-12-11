@@ -199,7 +199,13 @@ QComboBox:hover {{
     background-color: {INK_800};
     border-color: {LINE_STRONG};
 }}
+/* 非编辑下拉不画强焦点环（2026-12-11 用户反馈：点击即常亮、无信息量）
+   ——焦点态与 hover 同款；可编辑下拉保留焦点环（要打字，同输入框） */
 QComboBox:focus {{
+    background-color: {INK_800};
+    border-color: {LINE_STRONG};
+}}
+QComboBox[editable="true"]:focus {{
     border: 2px solid {INFO};
     padding: 3px 25px 3px 7px;
 }}
@@ -220,7 +226,9 @@ QTextEdit, QPlainTextEdit, QTextBrowser {{
 QComboBox:hover, QLineEdit:hover, QSpinBox:hover, QKeySequenceEdit:hover {{
     border-color: {LINE_STRONG};
 }}
-QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus,
+/* 非编辑下拉的焦点已单独声明（上方，hover 同款）；这里只留真正接受
+   键盘输入的控件——焦点环 = 「打字会落在这里」 */
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus,
 QKeySequenceEdit:focus {{
     border: 2px solid {INFO};
     padding: 3px 7px;

@@ -22,6 +22,7 @@
 
 import json
 import os
+import re
 import sys
 import time
 import traceback
@@ -221,10 +222,16 @@ def _process_one(index, hip_path, ticket, profile, run_dir):
             houdini_version=hou.applicationVersionString(),
             behavior_notes=notes)
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        report_path = os.path.join(pre.package_dir, "package_log.txt")
+        # 文件名与单工程一致：H<版本>_<工程名>_pack_log.txt（2026-12-11）
+        _proj = re.sub(r'[\\/:*?"<>|]', "_",
+                       os.path.splitext(os.path.basename(hip_path))[0])
+        report_path = os.path.join(
+            pre.package_dir,
+            "H{}_{}_pack_log.txt".format(
+                hou.applicationVersionString(), _proj or "pack"))
         _engine.write_report(
             report_path,
-            stamp + " 由开源工具 HouTools · Package Project 批量打包生成\n"
+            stamp + " 由开源工具 HouTools · Pack Project 批量打包生成\n"
             + text)
         job["report_path"] = report_path
         try:

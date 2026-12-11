@@ -895,7 +895,7 @@ body.ds{ font-size:15px; }
 <a href="#paste-bounding-box" data-k="paste bounding box 粘贴边界框 paste-bounding-box"><span class="tree-dot"></span><span class="tree-lb"><b>Paste Bounding Box</b><em>粘贴边界框</em></span></a>
 <a href="#paste-center" data-k="paste center 粘贴中心 paste-center"><span class="tree-dot"></span><span class="tree-lb"><b>Paste Center</b><em>粘贴中心</em></span></a>
 <a href="#video-to-sequence" data-k="video to sequence 视频转序列图 video-to-sequence"><span class="tree-dot"></span><span class="tree-lb"><b>Video to Sequence</b><em>视频转序列图</em></span></a>
-<a href="#package-project" data-k="package project 打包工程 package-project"><span class="tree-dot"></span><span class="tree-lb"><b>Package Project</b><em>打包工程</em></span></a>
+<a href="#package-project" data-k="package project 打包工程 package-project"><span class="tree-dot"></span><span class="tree-lb"><b>Pack Project</b><em>打包工程</em></span></a>
 <a href="#hdr-library" data-k="hdr library HDR 环境贴图库 hdr-library"><span class="tree-dot"></span><span class="tree-lb"><b>HDR Library</b><em>HDR 环境贴图库</em></span></a>
 <a href="#recipe-library" data-k="recipe library recipes 资产库 recipe-library"><span class="tree-dot"></span><span class="tree-lb"><b>Recipe Library</b><em>recipes 资产库</em></span></a>
 <a href="#reset-viewport-camera" data-k="reset viewport camera 重置视口相机 reset-viewport-camera"><span class="tree-dot"></span><span class="tree-lb"><b>Reset Viewport Camera</b><em>重置视口相机</em></span></a>
@@ -1173,8 +1173,8 @@ body.ds{ font-size:15px; }
     </a>
 
     <a class="slide" href="#package-project">
-      <img src="about_shots/package.png" alt="Package Project 界面截图:6 列引用预览表、包根与生成方式设置" loading="lazy">
-      <div class="slide-cap"><strong>Package Project</strong><span>只收启用节点引用,按类型归档后压成 zip</span></div>
+      <img src="about_shots/package.png" alt="Pack Project 界面截图:6 列引用预览表、包根与生成方式设置" loading="lazy">
+      <div class="slide-cap"><strong>Pack Project</strong><span>只收启用节点引用,按类型归档后压成 zip</span></div>
     </a>
 
     <a class="slide" href="#hdr-library">
@@ -1251,7 +1251,7 @@ body.ds{ font-size:15px; }
   <p>左侧边栏导航 + 右侧工具图谱的控制台:点卡片或侧栏项,工具<strong>在当前面板内</strong>切入自己的页面(不是弹窗);侧栏「总览」随时返回主页。</p>
   <h3 id="home-h3-0">导航与工具卡片<a class="h3-anchor" href="#home-h3-0" aria-label="链接到此小节">#</a></h3>
   <ul>
-    <li><strong>侧边栏导航</strong> — 按分类分组列出 6 个工具(Automation / HDR Library / Recipe Library / Package Project / Video to Sequence / HouTools Settings),底部显示环境状态;拖动侧栏与内容区之间的分界线可收拢/展开侧栏:拖到最窄会停滞,再推一下整列收成图标列,从图标列向右推一下即展开。</li>
+    <li><strong>侧边栏导航</strong> — 按分类分组列出 6 个工具(Automation / HDR Library / Recipe Library / Pack Project / Video to Sequence / HouTools Settings),底部显示环境状态;拖动侧栏与内容区之间的分界线可收拢/展开侧栏:拖到最窄会停滞,再推一下整列收成图标列,从图标列向右推一下即展开。</li>
     <li><strong>页面跳转</strong> — 点卡片或侧栏项,工具在当前面板内进入自己的页面;页面带与主页同语言的页头,随时从侧栏「总览」返回;使用手册保持浏览器打开。</li>
     <li><strong>最近使用</strong> — 侧栏记录最近打开过的 4 个工具,点击直达。</li>
     <li><strong>搜索与分类</strong> — 顶部搜索框按名称/副标题/标签过滤;分类胶囊在 全部 / 自动化 / 资源库 / 工程 / 媒体 / 系统 之间切换,并实时显示命中数量。</li>
@@ -1420,8 +1420,8 @@ body.ds{ font-size:15px; }
   <div class="note">ffmpeg 优先使用 Houdini 自带的 <code>$HFS/bin/hffmpeg</code>,<strong>无需单独安装</strong>;如需指定版本,把 <code>ffmpeg.exe</code> 放到 <code>Documents/HouTools/</code>(配置目录 <code>Documents/HouTools/settings</code> 的上级,即包清单 <code>HouTools.json</code> 里 <code>HOUTOOLS_FFMPEG</code> 的默认值 <code>$HOUDINI_USER_PREF_DIR/../HouTools</code>)即可优先使用,该变量也可改成 exe 完整路径或其他目录。ffprobe 无需单独配置:优先借用 ffmpeg 同目录配套的 ffprobe,缺失时回退 PATH / <code>$HFS/bin/hffprobe</code>。</div></div>
 </section>
 <section id="package-project" class="ds-sec">
-  <h2>Package Project<span class="zh">打包工程</span><a class="h2-anchor" href="#package-project" aria-label="链接到此节">#</a></h2>
-  <div class="ds-sec-body"><p class="entry">入口:<code>HouTools → Package Project</code>(主菜单与网络编辑器菜单均有)</p>
+  <h2>Pack Project<span class="zh">打包工程</span><a class="h2-anchor" href="#package-project" aria-label="链接到此节">#</a></h2>
+  <div class="ds-sec-body"><p class="entry">入口:<code>HouTools → Pack Project</code>(主菜单与网络编辑器菜单均有)</p>
   <p>把工程收成可搬走的一包,对应渲染农场提交前的整理:收文件 → 改相对路径 → 保存 → 打 zip。面板右上角有 <strong>?</strong> 按钮,可随时回到本章节。</p>
 
   <h3 id="package-project-h3-0">扫描来源与判定<a class="h3-anchor" href="#package-project-h3-0" aria-label="链接到此小节">#</a></h3>
@@ -1487,23 +1487,23 @@ body.ds{ font-size:15px; }
   <p><strong>按文件类型归入官方工程目录</strong>:包内顶层直接是 Houdini 官方 New Project 目录 <code>geo / hda / sim / abc / tex / render / flip / scripts / other</code>,解压后即可当工程用。<code>$HIP/geo/x.bgeo.sc</code> → <code>geo/x.bgeo.sc</code>,包外素材才展平目录(<code>D:\proj\tex</code> → <code>tex/D_proj_tex</code>),避免同名覆盖。</p>
   <p><strong>参数写法按包根区分</strong>:包根 <code>$HIP</code>(默认) → <code>$HIP/&lt;类型&gt;/…</code>(hip 就住在包目录里);包根 <code>$JOB</code> → <code>$JOB/&lt;包名&gt;/&lt;类型&gt;/…</code>。两者共用「输出目录」输入框:留空 = 默认当前工程目录,也可手输或「浏览…」指定任意目录 = 只改变打包产物落点,参数写法不变。工具<strong>不读取、不诊断、不修改</strong>任何环境变量配置文件。</p>
   <p><strong>生成方式固定「另存到包目录(原工程不动)」</strong>:包内保留原工程文件名另存,磁盘上的原工程不动。包名默认「工程名 + <code>-pack</code>」(未保存工程回落 <code>ht_package</code>),可在窗口里改(输入会净化,Windows 禁用符与 <code>..</code> 被收敛)。</p>
-  <p><strong>「打包」与「打包+zip」</strong>:「打包」只复制 + 改写 + 另存 hip;「打包+zip」成功后自动把包目录压成 <code>&lt;包根&gt;/&lt;包名&gt;.zip</code>,无需再点一次。逐条明细写在 <code>&lt;包根&gt;/&lt;包名&gt;/package_log.txt</code>。打包成功后自动在资源管理器打开包目录;失败/取消不打开。</p>
+  <p><strong>「打包」与「打包+zip」</strong>:「打包」只复制 + 改写 + 另存 hip;「打包+zip」成功后自动把包目录压成 <code>&lt;包根&gt;/&lt;包名&gt;.zip</code>,无需再点一次。逐条明细写在 <code>&lt;包根&gt;/&lt;包名&gt;/H&lt;版本&gt;_&lt;工程名&gt;_pack_log.txt</code>(如 H22.0.429_shot_v001_pack_log.txt)。打包成功后自动在资源管理器打开包目录;失败/取消不打开。</p>
 
   <h3 id="package-project-h3-5">表格与操作<a class="h3-anchor" href="#package-project-h3-5" aria-label="链接到此小节">#</a></h3>
   <p>表格 6 列(勾选 / 节点 / 参数 / <strong>参数现值</strong> / <strong>打包后参数值</strong> / 状态);数据列列宽可拖,<code>Ctrl+滚轮</code> 缩放表格字号;表头勾选列是三态全选框。扫描期间有全窗口等待遮罩,取消勾选实时联动待复制数/体积,切换工程自动清空上一工程的扫描结果。</p>
   <p><strong>双击某行跳转到该节点</strong>(自动切 Manual 更新模式,避免重节点当场重烤卡死);<strong>右键</strong>:「跳转到节点」「在资源管理器中打开原路径」。鼠标悬停「扫描」按钮可见「未启用节点将不被扫描」说明。扫描 / 打包 / 打包+zip 运行中都可点底部「暂停」(再点变「继续」)或「中断」;关闭窗口会协作取消,zip 半成品不落盘。</p>
-  <p><strong>「输出文件链接报告」按钮</strong>:把当前扫描列表写成报告文件 <code>&lt;包根&gt;/&lt;包名&gt;/&lt;工程名&gt;_链接报告.txt</code>,只输出报告、不改文件不写参数;上段 = 缺失文件,下段 = 不缺失文件(标单文件 / 序列帧数 / UDIM 块数 / 缓存目录帧数)。输出后自动打开所在文件夹并选中文件。</p>
+  <p><strong>「输出扫描报告」按钮</strong>:把当前扫描列表写成报告文件 <code>&lt;包根&gt;/&lt;包名&gt;/&lt;工程名&gt;_扫描报告.txt</code>,只输出报告、不改文件不写参数;上段 = 丢失文件,下段 = 包含文件(标单文件 / 序列帧数 / UDIM 块数 / 缓存目录帧数)。输出后自动打开所在文件夹并选中文件。</p>
 
   <h3 id="package-project-h3-6">执行结果与统计<a class="h3-anchor" href="#package-project-h3-6" aria-label="链接到此小节">#</a></h3>
   <p><strong>执行结果面板</strong>:完成 / 失败两态,逐条列出复制失败(源路径 + 原因)、改写失败(节点:参数 + 原因)、保存失败与跳过计数。跳过统计按原因分列:「已禁用节点」「锁定 HDA 内部」「表达式驱动」「未识别后缀」「未开启读取缓存」「未落盘输出」,被排除的都能对上原因。</p>
 
   <h3 id="package-project-h3-rules">资产打包规则(独立窗口)<a class="h3-anchor" href="#package-project-h3-rules" aria-label="链接到此小节">#</a></h3>
-  <p>入口:<code>HouTools → Package Rules...</code>。规则分<strong>两层,完全独立</strong>:</p>
+  <p>入口:<code>HouTools → Pack Rules</code>。规则分<strong>两层,完全独立</strong>:</p>
   <ul>
     <li><strong>筛选规则</strong>决定哪些资产进包。判定顺序固定:引用缺失 → 异常(不标记为正常纳入);排除规则命中任一 → 排除(<strong>排除优先</strong>);纳入规则命中 → 纳入;都未命中 → 方案默认策略(推荐「默认排除」)。</li>
     <li><strong>行为规则</strong>决定命中资产带多少帧。总前置条件是「被资产方案命中」——行为规则不参与筛选。每条规则 = <code>行为</code>(做什么)+ <code>谁执行</code>(条件组)。</li>
     <li><strong>多条行为取并集</strong>,不排他:同一资产命中多条就全部执行,重复文件自动跳过(只拷贝一次)。不存在「谁赢」的问题。</li>
-    <li><strong>行为只作用在复制侧</strong>,不改任何节点参数。参数仍写 <code>$F4</code> 模板,包内只有被选中的帧——别人打开包定位到对应帧即可查看缓存结果。行为结果写进 <code>package_log.txt</code>,接手人看报告就懂。</li>
+    <li><strong>行为只作用在复制侧</strong>,不改任何节点参数。参数仍写 <code>$F4</code> 模板,包内只有被选中的帧——别人打开包定位到对应帧即可查看缓存结果。行为结果写进打包日志,接手人看报告就懂。</li>
     <li>行为后<strong>一个文件都没选中</strong> → 不复制 + <strong>不改写参数</strong> + 记日志(参数改写的前置条件是「最终复制文件集非空」)。指定帧不存在 → 跳过该行为,不影响其他行为,记日志。</li>
   </ul>
   <p><strong>行为类型</strong>:全部帧(默认) / 只打包指定帧 / 只打包首帧 / 只打包末帧 / 每隔 N 帧取一帧 / 帧范围。UDIM 同理作用于 Tile 号。</p>
@@ -1512,12 +1512,12 @@ body.ds{ font-size:15px; }
   <p><strong>方案存储</strong>:一个方案一个 JSON 文件(筛选规则 + 行为规则是一个整体),默认存配置目录的 <code>Package_Profiles/</code>,可另存到任意位置分享。规则内容有稳定指纹,规则一改旧验证结果即失效。</p>
 
   <h3 id="package-project-h3-batch">批量工程打包<a class="h3-anchor" href="#package-project-h3-batch" aria-label="链接到此小节">#</a></h3>
-  <p>入口:<code>HouTools → Package Batch...</code>。批量面板<strong>保持简洁</strong>——只管理资产方案、工程队列、任务状态与开始操作;复杂筛选在独立的「工程筛选」窗口完成。队列带<strong>选择列</strong>(默认全选,勾选决定本次提交哪些工程)、<strong>工程来源下拉</strong>与<strong>搜索框</strong>(只过滤显示,不改勾选集合,「显示 N / M 个工程」);执行时显示<strong>整体进度条</strong>、「第 i / N 个工程」与状态计数(已完成 / 正在处理 / 待处理 / 失败),支持「查看失败详情」与<strong>工程边界暂停 / 继续</strong>(当前工程完成后在下一个工程边界生效,不打断正在跑的工程)。</p>
+  <p>入口:<code>HouTools → Pack Batch</code>。批量面板<strong>保持简洁</strong>——只管理资产方案、工程队列、任务状态与开始操作;复杂筛选在独立的「工程筛选」窗口完成。队列带<strong>选择列</strong>(默认全选,勾选决定本次提交哪些工程)、<strong>工程来源下拉</strong>与<strong>搜索框</strong>(只过滤显示,不改勾选集合,「显示 N / M 个工程」);执行时显示<strong>整体进度条</strong>、「第 i / N 个工程」与状态计数(已完成 / 正在处理 / 待处理 / 失败),支持「查看失败详情」与<strong>工程边界暂停 / 继续</strong>(当前工程完成后在下一个工程边界生效,不打断正在跑的工程)。</p>
   <ul>
     <li><strong>单个 hython 子进程循环全部工程</strong>。实测损坏 / 不存在 / 截断的 HIP 都抛可捕获异常、进程存活、后续工程正常加载;进程启动约 7 秒,48 个工程只付一次(逐工程起进程要白等约 5 分钟)。</li>
     <li><strong>批量开始前不展示任何依赖数与容量</strong>——每个工程打开并扫描后才产生真实数字。</li>
     <li><strong>每个工程独立包目录</strong>(序号 + 工程名前缀),同名 HIP 不会互相覆盖。</li>
-    <li><strong>失败记录并继续</strong>:单个工程失败不中止队列,已完成工程不因后续失败而回滚。逐工程独立日志与 <code>package_log.txt</code>。</li>
+    <li><strong>失败记录并继续</strong>:单个工程失败不中止队列,已完成工程不因后续失败而回滚。逐工程独立日志与打包日志。</li>
     <li>批量<strong>必须选资产方案</strong>(无人值守不能靠手动勾选),且<strong>不提供人工覆盖</strong>。</li>
     <li>无人值守下<strong>报告是唯一可观测渠道</strong>:行为降级、帧不存在、零文件未改写参数都写进日志。</li>
   </ul>

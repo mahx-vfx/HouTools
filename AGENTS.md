@@ -85,7 +85,7 @@ root/
 | MPlay | `mplaytools/`, `MainMenuMPlay.xml` | [mplaytools.md](dev-notes/mplaytools.md)（改前必读） | `smoke_test.py` |
 | HDR Library | `hdrlight/` | [hdrlight.md](dev-notes/hdrlight.md)（改前必读） | `smoke_test.py` |
 | Recipe Library | `recipelib/` | [recipelib.md](dev-notes/recipelib.md)（改前必读）, [codeblock.md](dev-notes/codeblock.md), [thumb-crop.md](dev-notes/thumb-crop.md), [thumb-snip.md](dev-notes/thumb-snip.md) | `smoke_test.py` |
-| Package Project | `package/` | [package_project.md](dev-notes/package_project.md)（改前必读） | `smoke_test.py` |
+| Pack Project | `package/` | [package_project.md](dev-notes/package_project.md)（改前必读） | `smoke_test.py` |
 | 视窗截图/拖放 | `tools/capture_viewport_embed.py`, `dragdrop.py` | [capture-viewport.md](dev-notes/capture-viewport.md), [dragdrop.md](dev-notes/dragdrop.md)（改前必读） | `smoke_test.py` |
 | About 手册 | `docs/index.html`, `tests/gen_about_shots.py` | [about.md](dev-notes/about.md)（改前必读） | `test_about_sync.py` |
 | 发版 | `.agents/skills/houtools-release/` | `SKILL.md` | `scripts/` |

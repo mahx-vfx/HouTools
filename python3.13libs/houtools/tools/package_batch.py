@@ -1,6 +1,6 @@
-"""Package Batch —— 批量工程打包（单个 hython 进程循环全部工程）。
+"""Pack Batch —— 批量工程打包（单个 hython 进程循环全部工程）。
 
-入口：HouTools -> Package Batch（主菜单）。
+入口：HouTools -> Pack Batch（主菜单）。
 面板在 :mod:`houtools.package.batch_ui`，编排与子进程协议在
 :mod:`houtools.package.batch` / :mod:`houtools.package.batch_worker`。
 """

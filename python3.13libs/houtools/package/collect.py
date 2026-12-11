@@ -1232,11 +1232,11 @@ REPO_URL = "https://gitcode.com/mahx-vfx/HouTools"
 
 
 def build_file_report(refs, title="", meta_lines=None):
-    """生成文件链接报告文本（纯函数，无 hou/Qt 依赖）。
+    """生成扫描报告文本（纯函数，无 hou/Qt 依赖）。
 
     首部风格与打包日志一致：``title``（调用方拼时间戳的标题行）→
     仓库地址行 → 分隔线 → ``meta_lines``（工程/包根/包名等）。内容
-    上下两段：上 = 缺失文件（files 为空的引用），下 = 不缺失文件。
+    上下两段：上 = 丢失文件（files 为空的引用），下 = 包含文件。
     每条引用三行：节点:参数、参数现值、预期/实际路径（序列标帧数，
     不逐帧罗列）。
     """
@@ -1250,7 +1250,7 @@ def build_file_report(refs, title="", meta_lines=None):
     lines.extend(meta_lines or [])
     lines.append("-" * 60)
 
-    lines.append("缺失文件（{} 条）:".format(len(missing)))
+    lines.append("丢失文件（{} 条）:".format(len(missing)))
     for index, ref in enumerate(missing):
         label = "{}:{}".format(ref.node_path, ref.parm_name) if ref.parm_name \
             else "{}（HDA 定义）".format(ref.node_path)
@@ -1259,7 +1259,7 @@ def build_file_report(refs, title="", meta_lines=None):
         lines.append("         预期路径: {}".format(ref.abs_path or ref.raw))
 
     lines.append("-" * 60)
-    lines.append("不缺失文件（{} 条）:".format(len(present)))
+    lines.append("包含文件（{} 条）:".format(len(present)))
     for index, ref in enumerate(present):
         if ref.rewrite_dir:
             detail = "缓存目录 · {} 帧".format(len(ref.files))
@@ -1284,7 +1284,7 @@ def build_package_log(refs, plan, targets, stats, package_dir, package_name,
     """生成写入包目录的打包日志文本（纯函数，无 hou/Qt 依赖）。
 
     首部为仓库地址行（``REPO_URL`` 常量）；首行「<时间> 由开源工具
-    HouTools · Package Project 打包生成」由调用方拼（时间戳只在会话里取），
+    HouTools · Pack Project 打包生成」由调用方拼（时间戳只在会话里取），
     这里保持纯函数。内容含：包目录、包名、Houdini 版本、包根前缀、生成方式、
     逐条引用（节点:参数 → 目标）、复制计划、失败项、改名说明、汇总。
     ``houdini_version`` 由调用方从 ``hou.applicationVersionString()`` 取，
