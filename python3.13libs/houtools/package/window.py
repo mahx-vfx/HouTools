@@ -1584,8 +1584,8 @@ class PackageProjectWindow(QWidget):
             return
         self._pending_skip_stats = skip_stats
         self._set_busy(True)
-        self._run_label = "扫描中…"
-        self._set_status(self._run_label)
+        self._run_label = "扫描中…"          # 暂停/继续恢复文案用（_on_pause）
+        self._set_status("—")                # 扫描态由徽章表达，不重复文案
         self._set_scan_badge("扫描中…", "info")
         # 第 8 项：全窗口等待遮罩（marquee 进度条），文件检查在后台线程，
         # 主线程事件循环空闲，动画正常滚动，用户不会误以为卡死。
