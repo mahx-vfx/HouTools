@@ -28,8 +28,14 @@ Automation — 跨应用执行（纯逻辑层）
   手动关窗。进程退出码只用于报错文案，不作为完成信号。
 - **收尾阶段绝不新增 ``hou.hipFile.save()``**：任务项内部
   （``dl_Submit`` 点击前的强制保存）是必须且不可违背的已知边界，
-  本模块与 bootstrap 都不得干预；这里说的「不保存」只针对全部任务
-  执行完成后的收尾动作。
+  本模块与 bootstrap 都不得干预；这里说的「不保存」只针对全部
+  任务执行完成后的收尾动作。
+- **两种运行模式**（2026-12-13 用户拍板一轮对齐，任务参数 ``mode``）：
+  界面模式照旧启动 GUI 可执行文件；无头模式用版本表登记的 exe **同目录
+  的 hython** 跑同一份 bootstrap——不扫盘、不猜路径，同目录没有
+  ``hython.exe`` 就明确报错（面板标红）。hython 实测（H22.0.429）：
+  ``hdefereval`` 不可导入（引擎的派发自动退化为直接执行）、没有 ``hou.ui``
+  （Flipbook 需要视口，由引擎单条跳过）、按钮点击 / 保存 / 退出均可用。
 """
 
 import json
@@ -44,6 +50,7 @@ from typing import Optional
 from houtools.core.constants import PROJECT_ROOT
 from houtools.core.log import get_logger
 from . import app_settings as _aps
+from .task_types import MODE_HEADLESS, normalize_mode
 
 logger = get_logger("automation.external")
 
@@ -63,6 +70,10 @@ LEGACY_ENV_KEYS = {
 # 传给子实例的启动脚本（相对 python3.13libs；H21 通过 python3.11libs
 # 入口壳扩展 __path__ 指向同一份真身，绝对路径对本脚本仍成立）。
 BOOTSTRAP_REL = os.path.join("houtools", "automation", "external_bootstrap.py")
+
+# 无头模式用的解释器：与版本表登记的 GUI 启动器并排在同一个 bin/ 下
+# （项目仅 Windows，不设平台分支）。
+HYTHON_EXE_NAME = "hython.exe"
 
 # 父进程 → 子进程只通过这一个 env 传 ticket 路径：不与包清单里任何变量
 # 同名，不会被 Houdini 包 env 覆盖；也不在命令行里塞长路径。
@@ -137,9 +148,10 @@ def app_ids() -> list[str]:
 
 # ``check_app`` 的判定状态：面板红框与执行前口径共用一套
 APP_NO_SELECTION = "none"        # 未选版本：待填状态，不算错误
-APP_OK = "ok"                    # exe 存在
+APP_OK = "ok"                    # 本次模式要用的可执行文件存在
 APP_MISSING_EXE = "missing_exe"  # 版本在表里，但登记的 exe 不在磁盘上
 APP_UNKNOWN_ID = "unknown"       # 版本不在版本表里（任务 JSON 还存着这个 id）
+APP_MISSING_HYTHON = "missing_hython"  # 无头模式：exe 同目录没有 hython.exe
 
 
 def _find_app(app_id: str, apps: Optional[list]) -> Optional[dict]:
@@ -171,12 +183,27 @@ def app_exe_path(app_id: str, apps: Optional[list] = None) -> str:
     return _legacy_env_exe(key)
 
 
-def check_app(app_id: str, apps: Optional[list] = None) -> tuple[str, str]:
+def is_headless(mode) -> bool:
+    """任务参数 ``mode`` 是否为无头模式（非法值按界面模式，见 normalize_mode）。"""
+    return normalize_mode(mode) == MODE_HEADLESS
+
+
+def hython_for_exe(exe: str) -> str:
+    """版本表登记的 exe → 同目录 hython 路径（纯计算，**不验证存在**）。"""
+    return os.path.join(os.path.dirname(str(exe or "").strip()),
+                        HYTHON_EXE_NAME)
+
+
+def check_app(app_id: str, apps: Optional[list] = None,
+              headless: bool = False) -> tuple[str, str]:
     """跨应用执行版本的可用性判定，返回 ``(状态, 相关路径)``。
 
-    与 ``resolve_exe`` 共用同一份查表（``resolve_exe`` 返回非 None ⟺ 状态
-    为 ``APP_OK``）：执行时会报「未找到可执行文件」的任务，面板里一定标
-    红。这里只是多区分了原因，供红框的悬停提示分别给修复入口。
+    与 ``resolve_exe`` / ``resolve_hython`` 共用同一份查表（返回非 None ⟺
+    状态为 ``APP_OK``）：执行时会报「未找到可执行文件」的任务，面板里一定
+    标红。这里只是多区分了原因，供红框的悬停提示分别给修复入口。
+
+    ``headless`` 决定检查哪个文件：界面模式看登记的 exe，无头模式看它
+    同目录的 hython（登记的 exe 本身存不存在无关——无头用不到它）。
     """
     key = str(app_id or "")
     if not key:
@@ -184,7 +211,11 @@ def check_app(app_id: str, apps: Optional[list] = None) -> tuple[str, str]:
     exe = app_exe_path(key, apps)
     if not exe:
         return APP_UNKNOWN_ID, ""
-    return (APP_OK if os.path.isfile(exe) else APP_MISSING_EXE), exe
+    if not headless:
+        return (APP_OK if os.path.isfile(exe) else APP_MISSING_EXE), exe
+    hython = hython_for_exe(exe)
+    return (APP_OK if os.path.isfile(hython)
+            else APP_MISSING_HYTHON), hython
 
 
 def resolve_exe(app_id: str) -> Optional[str]:
@@ -201,6 +232,19 @@ def resolve_exe(app_id: str) -> Optional[str]:
     if value and os.path.isfile(value):
         return os.path.normpath(value)
     return None
+
+
+def resolve_hython(app_id: str) -> Optional[str]:
+    """``app_id`` → 无头模式用的 hython 绝对路径；同目录没有返回 None。
+
+    同样不扫盘、不猜版本：hython 必须与版本表登记的 exe 同目录（同一套
+    安装），保证无头执行用的 Houdini 版本就是用户选的那个。
+    """
+    exe = app_exe_path(str(app_id or ""), None)
+    if not exe:
+        return None
+    hython = hython_for_exe(exe)
+    return os.path.normpath(hython) if os.path.isfile(hython) else None
 
 
 def new_run_id() -> str:
@@ -305,14 +349,21 @@ def read_result(path: str) -> Optional[dict]:
     return read_json(path)
 
 
-def build_command(exe: str, bootstrap: str) -> list[str]:
-    """启动命令：``houdini -foreground waitforui <启动脚本绝对路径>``。
+def build_command(exe: str, bootstrap: str, headless: bool = False) -> list[str]:
+    """启动命令，按模式二选一（两种都是「exe + 脚本绝对路径」）。
 
+    界面模式：``houdini -foreground waitforui <启动脚本绝对路径>``。
     ``waitforui`` 之后的脚本等 GUI 就绪才执行（官方文档）；hip 由启动
     脚本自己 ``hou.hipFile.load()`` 打开，不依赖命令行文件参数顺序
     （社区实测 Windows 上 .py 必须绝对路径、hip 顺序在部分版本不稳）。
     ``-foreground`` 在 Windows 无实际 fork 语义，保留无害。
+
+    无头模式：``hython <启动脚本绝对路径>`` —— 没有界面可等，脚本第
+    一行即启动；ticket 照旧经环境变量传入，bootstrap 自己按 ticket 里的
+    模式走无头分支。
     """
+    if headless:
+        return [exe, bootstrap]
     return [exe, "-foreground", "waitforui", bootstrap]
 
 

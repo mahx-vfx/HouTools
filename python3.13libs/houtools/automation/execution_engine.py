@@ -36,6 +36,7 @@ from .task_types import (
     HomeAssistantParams,
     OpenDWParams,
     ExternalRunParams,
+    normalize_mode,
 )
 from .data_manager import AutomationDataManager
 from . import external_run as ext
@@ -99,9 +100,18 @@ class ExecutionEngine(QThread):
     all_completed = Signal(int, int, str, float)    # (success_count, fail_count, timestamp_str, total_elapsed)
 
     def __init__(self, tasks: list[TaskItem], parent=None,
-                 log_sink=None, host_config_name: str = ""):
+                 log_sink=None, host_config_name: str = "",
+                 headless: bool = False):
         super().__init__(parent)
         self._tasks = tasks
+        # 无头模式（跨应用执行的 hython 子实例）：hython 没有 hou.ui / 视口，
+        # Flipbook 任务单条跳过、其余照常（2026-12-13 用户拍板）。主面板与
+        # 界面模式的子实例恒为 False，行为与改动前完全一致。
+        self._headless = bool(headless)
+        # 无头下被跳过的任务 ``(任务索引, 原因)``——不计成功也不计失败
+        self._skipped: list[tuple[int, str]] = []
+        self._success_count = 0
+        self._fail_count = 0
         # 只写日志文件、不进控制台的通道（window._write_log 持锁、跨线程
         # 安全）。控制台要安静，但完整路径/run_id 不能从日志里消失
         # （2026-11 用户拍板）；子实例与无头测试没有 sink 时静默。
@@ -132,7 +142,37 @@ class ExecutionEngine(QThread):
     # ── 主循环 ────────────────────────────────────────────
 
     def run(self):
-        """遍历所有任务，派发给对应的执行器。
+        """QThread 入口：跑完整条任务队列（主面板与界面模式的子实例）。"""
+        self._run_tasks()
+
+    def run_sync(self):
+        """无头子实例的入口：在调用线程里同步跑完整条队列后返回。
+
+        hython 的主线程脚本一返回进程就结束，不会等后台线程——GUI 那套
+        ``start()`` + ``all_completed`` 回调在这里会把在跑的引擎线程连人
+        带任务一起带走。所以无头下不启动线程，跑完由 bootstrap 在同一层
+        写回执、退出。派发无需特判：hython 里 ``hdefereval`` 不可导入，
+        ``_run_deferred`` 自动直接执行。
+        """
+        self._run_tasks()
+
+    @property
+    def skipped_count(self) -> int:
+        """无头模式下被跳过的任务数（Flipbook）；界面模式恒为 0。"""
+        return len(self._skipped)
+
+    @property
+    def success_count(self) -> int:
+        """最近一轮跑完的成功数（同步跑法的调用方读；线程跑法走信号）。"""
+        return self._success_count
+
+    @property
+    def fail_count(self) -> int:
+        """最近一轮跑完的失败数（同步跑法的调用方读；线程跑法走信号）。"""
+        return self._fail_count
+
+    def _run_tasks(self):
+        """遍历所有任务，派发给对应的执行器（``run`` / ``run_sync`` 共用）。
 
         ``all_completed`` 无论正常跑完还是被取消都会发出（取消只是提前
         break），UI 层依赖它复位状态，不可去掉。整个循环包在 try/finally
@@ -158,6 +198,15 @@ class ExecutionEngine(QThread):
                         1 for t in self._tasks[idx:] if t.enabled)
                     break
                 if not task.enabled:
+                    continue
+                if self._headless and task.task_type == TaskType.FLIPBOOK:
+                    # 无头模式只跳过 Flipbook 这一条（2026-12-13 用户拍板，
+                    # 不是拒绝整张任务表）：拍屏需要 Scene Viewer，hython
+                    # 没有 hou.ui；不计成功也不计失败，队列继续往下跑。
+                    # 子实例 stdout 已 Tee 进 B 的日志文件，这行只进日志。
+                    self._skipped.append((idx, "无头模式没有视口"))
+                    print("任务 {} 已跳过 Flipbook：无头模式没有视口".format(
+                        idx + 1))
                     continue
 
                 cur_idx = idx
@@ -205,6 +254,9 @@ class ExecutionEngine(QThread):
                 self.task_completed.emit(
                     cur_idx, False, str(exc) or type(exc).__name__, elapsed)
         finally:
+            # 供同步跑法（run_sync）的调用方读结果；线程跑法只走信号
+            self._success_count = success_count
+            self._fail_count = fail_count
             # timestamp 仅用于日志展示（唯一消费方 _on_all_completed 只打印
             # 不解析；2026-10 由 "%Y/%m/%d/%H:%M:%S" 改为空格分隔）
             timestamp = datetime.now().strftime("%Y/%m/%d %H:%M:%S")
@@ -256,7 +308,7 @@ class ExecutionEngine(QThread):
         被解算/缓存/渲染阻塞多久就等多久，任何超时都会提前放行下一个任务
         破坏顺序语义。详见模块文档。
 
-        若 ``hdefereval`` 不可用（测试环境等），则直接执行。
+        若 ``hdefereval`` 不可用（测试环境、无头 hython 会话），则直接执行。
         """
         if hdefereval is not None:
             exc_info: list[BaseException | None] = [None]
@@ -451,6 +503,11 @@ class ExecutionEngine(QThread):
     def _execute_external_run(self, params: ExternalRunParams):
         """启动指定版本的 Houdini 打开外部工程、执行其 Automation 配置。
 
+        运行模式按任务参数 ``mode``（旧任务没有该字段 = 界面模式）：
+        界面模式启动登记的 GUI 可执行文件；无头模式启动它同目录的
+        hython 跑同一份 bootstrap，不打开界面（2026-12-13 用户拍板）。
+        等待、回执判定、取消、崩溃处理两种模式完全同一条路。
+
         在**后台线程**执行，不派发主线程（与 Webhook / 打开DW 同类）：
         等待由 ``external_run.wait_for_exit`` 阻塞在进程句柄上，内核在
         子进程退出时唤醒，期间零 CPU、不读状态文件、不写心跳。
@@ -469,13 +526,24 @@ class ExecutionEngine(QThread):
             并继续下一任务，不会中断整条队列。
         """
         app_id = str(params.app_id or "")
-        exe = ext.resolve_exe(app_id)
-        if not exe:
-            raise ValueError(
-                "未找到 {} 的 Houdini 可执行文件：请在应用级配置 {} 的 "
-                "apps 数组里添加 {{\"id\": \"...\", \"exe\": \"...\"}} 并确认 "
-                "exe 路径存在".format(
-                    app_id or "(未选版本)", ext.config_hint()))
+        headless = ext.is_headless(getattr(params, "mode", ""))
+        if headless:
+            exe = ext.resolve_hython(app_id)
+            if not exe:
+                raise ValueError(
+                    "未找到 {} 的 hython 可执行文件：无头模式使用版本表里该"
+                    "版本 exe 同目录下的 {}，请在应用级配置 {} 的 apps 数组里"
+                    "确认 {} 的 exe 路径".format(
+                        app_id or "(未选版本)", ext.HYTHON_EXE_NAME,
+                        ext.config_hint(), app_id or "该版本"))
+        else:
+            exe = ext.resolve_exe(app_id)
+            if not exe:
+                raise ValueError(
+                    "未找到 {} 的 Houdini 可执行文件：请在应用级配置 {} 的 "
+                    "apps 数组里添加 {{\"id\": \"...\", \"exe\": \"...\"}} 并确认 "
+                    "exe 路径存在".format(
+                        app_id or "(未选版本)", ext.config_hint()))
 
         hip_path = str(params.hip_path or "").strip()
         if not hip_path or not os.path.isfile(hip_path):
@@ -510,37 +578,47 @@ class ExecutionEngine(QThread):
             "result_path": result_path,
             "created_at": datetime.now().timestamp(),
             "startup_timeout_s": ext.STARTUP_TIMEOUT_S,
+            # 子实例据此选执行方式（引导脚本的无头分支 / 引擎的跳过规则）
+            "mode": normalize_mode(getattr(params, "mode", "")),
         })
 
         bootstrap = ext.bootstrap_path()
         if not os.path.isfile(bootstrap):
             raise ValueError("启动脚本不存在: {}".format(bootstrap))
 
-        cmd = ext.build_command(exe, bootstrap)
+        cmd = ext.build_command(exe, bootstrap, headless=headless)
         # 控制台只留一行短摘要；完整路径 / run_id / ticket / result 全部
         # 写进日志文件（_log_detail 不 print，不会让控制台变乱）
-        print("启动外部 Houdini {}：{} / {}".format(
-            app_id, os.path.basename(hip_path), config_name))
+        if headless:
+            print("启动外部 hython {}（无头模式）：{} / {}".format(
+                app_id, os.path.basename(hip_path), config_name))
+        else:
+            print("启动外部 Houdini {}：{} / {}".format(
+                app_id, os.path.basename(hip_path), config_name))
         self._log_detail(
-            "外部执行启动: run_id={} app_id={} exe={}\n"
+            "外部执行启动: run_id={} app_id={} mode={} exe={}\n"
             "  hip_path={} config_name={} host_config={}\n"
             "  log_name={}\n  ticket={}\n  result={}".format(
-                run_id, app_id, exe, hip_path, config_name,
+                run_id, app_id, "headless" if headless else "gui", exe,
+                hip_path, config_name,
                 self._host_config_name, log_name,
                 ticket_path, result_path))
         try:
             # stdio 全 DEVNULL：GUI 可执行文件不向管道写 stdout（实测），
-            # 子进程若继承控制台会刷 Houdini 启动日志进主程序。
+            # 子进程若继承控制台会刷 Houdini 启动日志进主程序；无头 hython
+            # 是控制台程序，CREATE_NO_WINDOW 让它不弹黑框——它的输出由
+            # bootstrap 自己 Tee 进 B 的日志文件，不靠控制台。
             proc = subprocess.Popen(
                 cmd, env=ext.child_env(ticket_path),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 creationflags=(subprocess.CREATE_NO_WINDOW
-                              if os.name == "nt" else 0))
+                               if os.name == "nt" else 0))
         except OSError as e:
             raise ValueError(
-                "启动外部 Houdini 失败: {} ({})".format(exe, e)) from e
+                "启动外部 {} 失败: {} ({})".format(
+                    "hython" if headless else "Houdini", exe, e)) from e
 
         def _started():
             """启动阶段结束时只读一次 ticket，确认启动脚本确实执行过。"""
@@ -566,9 +644,12 @@ class ExecutionEngine(QThread):
             if phase == "cancelled":
                 raise RuntimeError("跨应用执行已取消")
             raise RuntimeError(
-                "外部 Houdini 已启动但自动化脚本未执行（{} 秒内无启动标记）："
-                "可能卡在许可 / 崩溃恢复对话框，或 waitforui 未执行脚本".format(
-                    ext.STARTUP_TIMEOUT_S))
+                "外部 {} 已启动但自动化脚本未执行（{} 秒内无启动标记）：{}"
+                .format(
+                    "hython" if headless else "Houdini",
+                    ext.STARTUP_TIMEOUT_S,
+                    "可能 hython 启动失败或启动脚本未执行" if headless
+                    else "可能卡在许可 / 崩溃恢复对话框，或 waitforui 未执行脚本"))
 
         result = ext.read_result(result_path)
         if result is None:
@@ -590,18 +671,21 @@ class ExecutionEngine(QThread):
         # 版本号与全部统计写进日志正文（用户：控制台要短、日志不能缩减）
         log_path = result.get("log_path") or ""
         log_display = os.path.basename(log_path) or "(无)"
-        print("外部执行完成：成功 {} / 失败 {} / 取消 {}，耗时 {} 秒；日志 {}"
+        skipped = int(result.get("skipped") or 0)
+        print("外部执行完成：成功 {} / 失败 {} / 取消 {}{}，耗时 {} 秒；日志 {}"
               .format(result.get("success", 0), result.get("fail", 0),
                       result.get("cancelled", 0),
+                      " / 跳过 {}".format(skipped) if skipped else "",
                       result.get("elapsed_s", 0), log_display))
         self._log_detail(
             "外部执行完成详情: run_id={} status={} success={} fail={} "
-            "cancelled={} elapsed_s={} hou_version={}\n"
+            "cancelled={} skipped={} elapsed_s={} hou_version={}\n"
             "  hip_path={} config_name={} host_config={}\n"
             "  result={}\n  ticket={}\n  子日志完整路径={}".format(
                 run_id, result.get("status"),
                 result.get("success", 0), result.get("fail", 0),
-                result.get("cancelled", 0), result.get("elapsed_s", 0),
+                result.get("cancelled", 0), skipped,
+                result.get("elapsed_s", 0),
                 result.get("hou_version"), result.get("hip_path"),
                 result.get("config_name"), self._host_config_name,
                 result_path, ticket_path, log_path))

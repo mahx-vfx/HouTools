@@ -2981,7 +2981,7 @@ def main():
     assert collected[0]["type"] == "OPEN_DW"
     assert collected[0]["params"] == {}
 
-    # ── 跨应用执行（EXTERNAL_RUN）：第 5 个类型页 + 三个参数控件 ──
+    # ── 跨应用执行（EXTERNAL_RUN）：第 5 个类型页 + 三个路径字段 + 执行模式 ──
     from houtools.automation import external_run as _ext_mod
     from houtools.automation.data_manager import AutomationDataManager as _ADM
     combo.setCurrentIndex(4)
@@ -2989,7 +2989,15 @@ def main():
     _hip_le = slot0.findChild(QLineEdit, "externalHipPath")
     _app_cb = slot0.findChild(QComboBox, "externalApp")
     _cfg_cb = slot0.findChild(QComboBox, "externalConfig")
-    assert _hip_le is not None and _app_cb is not None and _cfg_cb is not None
+    _mode_cb = slot0.findChild(QComboBox, "externalMode")
+    assert _hip_le is not None and _app_cb is not None \
+        and _cfg_cb is not None and _mode_cb is not None
+    # 执行模式（2026-12-13 用户拍板）：界面模式 / 无头模式，默认界面模式
+    assert [_mode_cb.itemText(i) for i in range(_mode_cb.count())] == \
+        ["界面模式", "无头模式"]
+    assert [_mode_cb.itemData(i) for i in range(_mode_cb.count())] == \
+        ["gui", "headless"]
+    assert _mode_cb.currentData() == "gui", "默认必须是界面模式（旧行为）"
     assert [_app_cb.itemText(i) for i in range(_app_cb.count())] == ["H21", "H22"]
     # itemData 才是存进任务 JSON 的 app_id（显示名与数据分离）
     assert [_app_cb.itemData(i) for i in range(_app_cb.count())] == ["H21", "H22"]
@@ -3021,9 +3029,9 @@ def main():
     assert _ext_data["type"] == "EXTERNAL_RUN", _ext_data
     assert _ext_data["params"] == {
         "hip_path": str(_ext_dir / "shot_B.hip"),
-        "app_id": "H21", "config_name": "Alpha",
+        "app_id": "H21", "config_name": "Alpha", "mode": "gui",
     }, _ext_data["params"]
-    # 从 dict 回填：类型索引 4、三个控件值都能还原。用 _create_slot_widget
+    # 从 dict 回填：类型索引 4、四个控件值都能还原。用 _create_slot_widget
     # 造孤立槽（不进 _slot_widgets），避免改变 win 的槽数影响后续断言
     _ext_slot = win._create_slot_widget(0, _ext_data)
     _e_combo = _ext_slot.findChild(QComboBox, "taskType")
@@ -3032,7 +3040,24 @@ def main():
         str(_ext_dir / "shot_B.hip")
     assert _ext_slot.findChild(QComboBox, "externalApp").currentText() == "H21"
     assert _ext_slot.findChild(QComboBox, "externalConfig").currentText() == "Alpha"
+    assert _ext_slot.findChild(QComboBox, "externalMode").currentData() == "gui"
     _ext_slot.deleteLater()
+    # 执行模式往返：换选无头 → 存 mode=headless → 回填还原；旧任务没有
+    # mode 字段 → 回填为界面模式（与改动前零变化）
+    _mode_cb.setCurrentIndex(_mode_cb.findData("headless"))
+    assert win._collect_data()[0]["params"]["mode"] == "headless"
+    _mode_cb.setCurrentIndex(_mode_cb.findData("gui"))
+    _ext_slot_h = win._create_slot_widget(0, dict(
+        _ext_data, params=dict(_ext_data["params"], mode="headless")))
+    assert _ext_slot_h.findChild(QComboBox, "externalMode").currentData() \
+        == "headless"
+    _ext_slot_h.deleteLater()
+    _ext_slot_old = win._create_slot_widget(0, dict(
+        _ext_data, params={k: v for k, v in _ext_data["params"].items()
+                           if k != "mode"}))
+    assert _ext_slot_old.findChild(QComboBox, "externalMode").currentData() \
+        == "gui", "旧任务（无 mode 字段）必须回填为界面模式"
+    _ext_slot_old.deleteLater()
 
     # ── 跨应用执行字段级红框：规则 / 检测时机 / 去重 / 红框真的画出来 ──
     # （2026-12 用户拍板：切到该类型即检测；回车/失焦/换选版本/浏览选完
@@ -3117,6 +3142,32 @@ def main():
             assert _fv_edge(_fv_app_cb) == _fv_line
             assert _fv_stats.count("houdinifx.exe") == 1, _fv_stats
 
+            # ②b 执行模式（2026-12-13 用户拍板）：无头模式检查的是 exe 同目录的
+            #    hython 而不是 exe——GOOD 的 exe 在、hython 不在 → 版本下拉标红，
+            #    悬停指明缺 hython；补上 hython 后强制重测摘红；换回界面模式
+            #    仍正常。模式在判定键里：换选即重测，各只 stat 一次
+            _fv_mode_cb = _fv_slot.findChild(QComboBox, "externalMode")
+            assert _fv_mode_cb.currentData() == "gui"
+            _fv_stats.clear()
+            _fv_mode_cb.setCurrentIndex(_fv_mode_cb.findData("headless"))
+            _fv_mode_cb.activated.emit(_fv_mode_cb.currentIndex())
+            assert _is_red(_fv_app_cb), "无头模式缺 hython 应在版本下拉标红"
+            assert not _is_red(_fv_mode_cb), "红框画在版本下拉，不画在模式下拉"
+            _fv_tip = _fv_app_cb.toolTip()
+            assert "GOOD" in _fv_tip and "hython.exe" in _fv_tip \
+                and "界面模式" in _fv_tip, _fv_tip
+            assert _fv_stats.count("hython.exe") == 1, _fv_stats
+            (_ext_dir / "hython.exe").write_text("", encoding="utf-8")
+            _fv_win._settle_external_slot(_fv_slot, force=True)
+            assert not _is_red(_fv_app_cb) \
+                and _fv_app_cb.toolTip() == _fv_base_tip
+            _fv_stats.clear()
+            _fv_mode_cb.setCurrentIndex(0)
+            _fv_mode_cb.activated.emit(0)
+            assert not _is_red(_fv_app_cb)
+            assert _fv_stats.count("houdinifx.exe") == 1, _fv_stats
+            assert not _is_red(_fv_mode_cb) and not _is_red(_fv_cfg_cb)
+
             # ⑪ 两行布局完整落在页内（2026-12 用户截图：第二行下沉 8px 被裁、
             #    上下两行红框贴成一条线）：行距 4、第二行两个下拉等高对齐、
             #    页高正好容纳两行；红框态与常态同几何；图标按钮 22×22 居中
@@ -3127,10 +3178,25 @@ def main():
             assert _fv_rows_geom() == _fv_geom_red, "红框出现/消失不得改变控件尺寸"
             assert _fv_r1.y() == 0 and _fv_r2.y() - _fv_end1 == 4, \
                 "两行行距应为 4：{}".format(_fv_rows_geom())
-            assert _fv_r1.height() == _fv_r2.height() == _fv_rc.height(), \
-                "三个控件应等高（样式表统一）"
+            assert _fv_r1.height() == _fv_r2.height() == _fv_rc.height() \
+                == _fv_mode_cb.height(), \
+                "四个控件应等高（样式表统一）"
             assert (_fv_r2.y(), _fv_r2.height()) == (_fv_rc.y(), _fv_rc.height()), \
                 "第二行两个下拉应等高对齐"
+            # 执行模式下拉是第二行第三项：与另两个下拉同高同基线、排在其右、
+            # 完整落在页内（不挤掉第二行，跨应用执行仍是两行）
+            _fv_rm = _fv_mode_cb.geometry()
+            assert (_fv_rm.y(), _fv_rm.height()) == (_fv_r2.y(), _fv_r2.height()), \
+                "执行模式下拉应与第二行其它下拉等高对齐"
+            assert _fv_rm.left() > _fv_rc.left() + _fv_rc.width() \
+                and 0 <= _fv_rm.right() < _fv_p4.width(), \
+                "执行模式下拉应排在配置下拉右侧并完整落在页内: {} / {}".format(
+                    _fv_rm, _fv_p4.width())
+            # 挤进第三个下拉后配置下拉仍要可用：版本下拉的尺寸提示不得被
+            # 占位文字撑大（曾把配置下拉压到最小 36px，只剩一个箭头）
+            assert _fv_rc.width() >= 100 and _fv_rc.width() >= _fv_r2.width() - 40, \
+                "配置下拉被挤压: 版本 {} / 配置 {}".format(
+                    _fv_r2.width(), _fv_rc.width())
             assert _fv_p4.height() == _fv_end2 \
                 and _fv_end2 == _fv_r1.height() + 4 + _fv_r2.height(), \
                 "第二行必须完整落在页内（曾下沉 8px 被裁）：{}".format(_fv_rows_geom())
@@ -13829,6 +13895,14 @@ def main():
     # 启动命令 / 子进程 env / bootstrap 绝对路径
     assert _xr.build_command("C:/H22/bin/houdinifx.exe", "C:/boot.py") == [
         "C:/H22/bin/houdinifx.exe", "-foreground", "waitforui", "C:/boot.py"]
+    # 无头模式（2026-12-13 用户拍板）：同一份 bootstrap 交给 hython 直接执行，
+    # 没有 waitforui；模式值非法一律按界面模式
+    assert _xr.build_command("C:/H22/bin/hython.exe", "C:/boot.py",
+                             headless=True) == [
+        "C:/H22/bin/hython.exe", "C:/boot.py"]
+    assert _xr.is_headless("headless") and not _xr.is_headless("gui") \
+        and not _xr.is_headless("") and not _xr.is_headless(None) \
+        and not _xr.is_headless("bogus")
     assert _xr.child_env(_tp)[_xr.ENV_TICKET] == _tp
     assert os.path.isabs(_xr.bootstrap_path())
     assert str(ROOT / "python3.13libs") in _xr.bootstrap_path()
@@ -13881,10 +13955,24 @@ def main():
     assert _item.to_dict() == {
         "type": "EXTERNAL_RUN", "enabled": True,
         "params": {"hip_path": "D:/B.hip", "app_id": "H22",
-                    "config_name": "Render"}}
+                    "config_name": "Render", "mode": "gui"}}
     _back = _tt.TaskItem.from_dict(_item.to_dict())
     assert isinstance(_back.params, _tt.ExternalRunParams)
     assert _back.params.config_name == "Render"
+    assert _back.params.mode == "gui"
+    # 执行模式往返：无头能存能还原；非法值一律回界面模式（不静默升级成无头）
+    _item_h = _tt.TaskItem.from_dict({
+        "type": "EXTERNAL_RUN",
+        "params": {"hip_path": "D:/B.hip", "app_id": "H22",
+                    "config_name": "Render", "mode": "headless"}})
+    assert _item_h.params.mode == "headless"
+    assert _item_h.to_dict()["params"]["mode"] == "headless"
+    assert _tt.TaskItem.from_dict({
+        "type": "EXTERNAL_RUN",
+        "params": {"hip_path": "D:/B.hip", "app_id": "H22",
+                    "config_name": "Render", "mode": "whatever"}}).params.mode == "gui"
+    assert [_tt.mode_label(v) for v in ("gui", "headless", None)] == \
+        ["界面模式", "无头模式", "界面模式"]
     assert _DMX.deserialize_params(
         "EXTERNAL_RUN", {"hip_path": "x", "junk": 1}).app_id == "H22"
     _dirty = _tt.TaskItem.from_dict(
@@ -13892,9 +13980,25 @@ def main():
          "params": {"hip_path": 123, "app_id": None, "config_name": 0}})
     assert (_dirty.params.hip_path, _dirty.params.app_id,
             _dirty.params.config_name) == ("123", "H22", "")
+    assert _dirty.params.mode == "gui", "缺 mode 字段的旧任务 = 界面模式"
     _eng = _EE([_item])
     assert hasattr(_eng, "_execute_external_run")
     assert hasattr(_eng, "_stop_event") and hasattr(_eng, "_hip_dir")
+
+    # 无头模式只跳过 Flipbook（2026-12-13 用户拍板）：不计成功也不计失败，
+    # 其余任务照常派发——这里没有 hou，Webhook 会失败，正好证明它没被一并
+    # 跳过；禁用的任务两种模式都不计数；界面模式不跳过任何类型
+    _fb_on = _tt.TaskItem(_tt.TaskType.FLIPBOOK, _tt.FlipbookParams(), True)
+    _fb_off = _tt.TaskItem(_tt.TaskType.FLIPBOOK, _tt.FlipbookParams(), False)
+    _hook = _tt.TaskItem(_tt.TaskType.HOME_ASSISTANT,
+                         _tt.HomeAssistantParams(""), True)
+    _hl = _EE([_fb_on, _hook, _fb_off], headless=True)
+    _hl.run_sync()
+    assert _hl.skipped_count == 1 and [s[0] for s in _hl._skipped] == [0]
+    assert _hl.success_count == 0 and _hl.fail_count == 1
+    _gui = _EE([_fb_on, _hook, _fb_off])
+    _gui.run_sync()
+    assert _gui.skipped_count == 0 and _gui.fail_count == 2
 
     _ee_src = (ROOT / "python3.13libs/houtools/automation/execution_engine.py").read_text(
         encoding="utf-8")
@@ -13955,6 +14059,42 @@ def main():
         assert _xr.check_app("H21")[0] == _xr.APP_OK
         assert _xr.resolve_exe("H21") == os.path.normpath(
             str(_ca_dir / "ok.exe"))
+    # 无头模式（2026-12-13 用户拍板）：检查的是 exe 同目录的 hython，不是
+    # exe——未选 / 幽灵版本两种模式同态；缺 hython 有独立状态与路径
+    with _ca_patch.object(_xr, "discover_apps", return_value=_ca_tab):
+        assert _xr.check_app("OK", _ca_tab, headless=True) == (
+            _xr.APP_MISSING_HYTHON, str(_ca_dir / "hython.exe"))
+        assert _xr.check_app("", _ca_tab, headless=True) == (
+            _xr.APP_NO_SELECTION, "")
+        assert _xr.check_app("GHOST", _ca_tab, headless=True) == (
+            _xr.APP_UNKNOWN_ID, "")
+        assert _xr.resolve_hython("OK") is None, "同目录没有 hython 时解析不到"
+        # 引擎与判定同源：无头找不到 hython 明确报错，不悄悄回落去启动 exe
+        _eng_h = _EE([])
+        _raised = ""
+        try:
+            _eng_h._execute_external_run(_tt.ExternalRunParams(
+                hip_path=str(_ca_dir / "b.hip"), app_id="OK",
+                config_name="x", mode="headless"))
+        except ValueError as _exc:
+            _raised = str(_exc)
+        assert "hython" in _raised and "OK" in _raised, _raised
+        (_ca_dir / "hython.exe").write_text("", encoding="utf-8")
+        assert _xr.check_app("OK", _ca_tab, headless=True) == (
+            _xr.APP_OK, str(_ca_dir / "hython.exe"))
+        assert _xr.resolve_hython("OK") == os.path.normpath(
+            str(_ca_dir / "hython.exe"))
+        assert _xr.resolve_hython("GHOST") is None
+        # 同目录有 hython 即可：无头用不到登记的 exe（DEAD 的 exe 不在）
+        assert _xr.resolve_hython("DEAD") is not None
+    # 硬约束回归：界面模式的 deferred 退出路径原样保留；无头分支同步直跑后
+    # 在同一层写回执退出（不启动线程——hython 主线程返回即结束进程）
+    assert "hdefereval.executeDeferred(_do)" in _bs_src
+    assert "_ENGINE.run_sync()" in _bs_src
+    assert "ExecutionEngine(task_items, headless=headless)" in _bs_src
+    assert _ee_src.index("self._headless and task.task_type == TaskType.FLIPBOOK") \
+        < _ee_src.index("self._execute_button_click(task.params)"), \
+        "Flipbook 的跳过必须发生在派发之前"
     shutil.rmtree(_ca_dir, ignore_errors=True)
     # 设置窗口保存 Automation 页后 → 通知存活面板重测路径类字段的红框
     # （跨应用执行三字段 + 打开DW 提示标签）

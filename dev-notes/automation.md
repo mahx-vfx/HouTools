@@ -5,6 +5,7 @@
 ## 执行引擎（execution_engine.py）
 
 - QThread；Houdini API 经 `hdefereval.executeDeferred` + Event 同步派发主线程。**无超时同步等待是有意设计、禁止加超时**（原因与取消语义见本笔记「执行引擎」与「界面接入」；引擎侧禁止加超时）。
+- **主循环单点 `_run_tasks`**，`run()`（QThread 入口）与 `run_sync()`（无头子实例入口）共用。`headless=True` 时只做一件事：Flipbook 任务在派发前**单条跳过**（记进 `_skipped`，不计成功也不计失败，其余任务照常），见「无头模式」。派发不特判——hython 里 `hdefereval` 不可导入，`_run_deferred` 自动直接执行。
 - **任务循环包在 try/except BaseException/finally 里**（2026-10 审查修复）：按钮回调脚本抛 SystemExit 等非 Exception 的 BaseException 会穿透逐任务的 except Exception，漏了 finally 会让 `all_completed` 永不发——UI 永久停在「停止中…」、stdout 重定向挂到面板销毁。现在记账（fail+1）+ log.error 后吞掉，finally 必发 `all_completed`；在途任务按 cur_idx/cur_start **补发一条失败的 `task_completed`**（逐任务 except 接不住它，日志该任务有始有终），任务收账后 cur_idx 置 None 防重复补发。
 - `dl_Submit` 特例：工程从未保存过直接报错跳过（否则 hipFile.save 弹"保存工程"对话框阻塞无人值守队列），点击前强制 `hipFile.save()`，失败则跳过点击。**"从未保存"判据必须走 `_hip_never_saved` 能力探测链（hasNeverSaved > isNewFile > untitled 基名）**——`hou.hipFile.hasNeverSaved` 在 H22.0.429 不存在（2026-11 真机 AttributeError，`isNull` 也没有；该版本实际 API 是 `isNewFile`，未保存过为 True），写死任何单个 API 都会在别的版本翻车。
 - Flipbook 帧范围解析失败 warning 后沿用场景原范围。
@@ -118,6 +119,10 @@ BUTTON_CLICK 任务的 `params.node_path` 存工程外部 JSON，节点改名后
 Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A → B → C → D
 顺序编排不同版本/不同工程的任务。
 
+两种运行模式（任务参数 `mode`，2026-12-13 用户拍板）：**界面模式**（默认，
+打开该版本的 Houdini 窗口）与**无头模式**（同目录 hython 后台执行、不开
+界面，只跳过 Flipbook 一条）——机制、实测事实与已知边界见下文「无头模式」。
+
 ### ★ 四条不可违背的硬约束
 
 1. **任务项内部的保存零改动**：``execution_engine.py`` 的
@@ -138,16 +143,20 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
    已 Manual 静默不刷日志；切失败记日志继续、不阻断队列。恢复需用户
    在播放条手动选回（与跳转前切 Manual 同一约定）。
 
-### 参数栏（严格三个选项，两行布局）
+### 参数栏（两行布局：三个路径字段 + 执行模式）
 
 | 字段 | 控件 | 数据源 | 存进 JSON |
 |---|---|---|---|
 | 工程路径 | QLineEdit + 22×22 文件夹图标按钮（复用 Flipbook `_folder_icon_cached()`） | **只用系统原生 `QFileDialog.getOpenFileName`**：旧实现先开 Houdini chooser、关闭选择器后又弹一次系统对话框（双重弹窗 bug，2026-11 反馈已修）；返回路径 normpath | ``hip_path``（绝对路径） |
 | Houdini 版本 | 只读下拉，**完全由配置文件驱动** | ``external_run.discover_apps()`` 读 ``{SETTINGS_DIR}/Automation_Config.json`` 的 ``apps`` 键（与 ``dw_exe_path`` 同文件，经 ``app_settings`` 的 JsonStore）；itemText=显示名、itemData=``app_id`` | ``app_id``（**不存路径**） |
 | 配置文件 | 只读下拉，工程路径**值稳定时**刷新（见下节「字段级红框与检测时机」） | ``AutomationDataManager.list_configs_for_hip(hip_path)`` 扫外部工程 ``<dirname(hip)>/HouTools_cfg/Automation_json/*.json``；默认选中该工程按机器的「上次使用配置」标记，回落第一项 | ``config_name``（无后缀 basename） |
+| 执行模式 | 只读下拉，固定两项（界面模式 / 无头模式），默认界面模式 | `task_types.MODE_LABELS` | ``mode``（``gui`` / ``headless``；旧任务无此字段 = ``gui``，行为不变） |
 
-三个字段（以及「打开DW」任务的软件路径）都有存在性检测与红框提示，
-机制与检测时机见下节「字段级红框与检测时机」。
+三个路径字段（以及「打开DW」任务的软件路径）都有存在性检测与红框提示，
+机制与检测时机见下节「字段级红框与检测时机」。执行模式下拉自身不标红：
+它决定「Houdini 版本」字段检查的是登记的 exe（界面模式）还是 exe 同目录
+的 hython.exe（无头模式），红框画在版本下拉上。原「严格三个选项」是
+2026-11 的约定；2026-12-13 用户要求可自行切换运行模式后扩为四项，仍两行。
 
 - **两行布局的高度规则（实测修复）**：行距 4px，三个控件
   高度不钉、由样式表统一（``qss.py`` 输入类 ``min-height: 28px`` + 内边距
@@ -181,7 +190,20 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   + ``_PageSizedStacked`` 不得退回 ``QStackedWidget``。离屏探针注意：在
   **已显示**的面板上动态改布局行距，纵向 ``Fixed`` 策略的槽不会按新尺寸
   提示重排（量到的「裁切」是探针假象）——每个候选值各建一个全新面板再量。
-  H21（PySide6 6.5.3）几何与 H22 逐项一致。
+  H21（PySide6 6.5.3）几何与 H22 逐项一致。执行模式下拉（2026-12-13
+  加入第二行）同批覆盖：与第二行其它下拉等高同基线、排在配置下拉右侧
+  且完整落在页内；配置下拉不被挤压（宽 ≥ 100 且与版本下拉相差 ≤ 40）。
+- **第二行宽度规则（2026-12-13 挤进执行模式下拉时实测修复）**：第二行 =
+  版本 / 配置两个弹性下拉（各一份拉伸）+ 执行模式固定下拉。两个弹性下拉
+  的横向 sizePolicy 设 `Ignored`，宽度只由拉伸因子决定、两者**平分**执行
+  模式之外的剩余宽度。不设时 Qt 6 把内容宽度当「本分」——版本下拉的占位
+  文字约 300px、配置下拉的提示随最长配置名变长，挤进第三个下拉后让不出
+  宽度的只剩最小 36px 的配置下拉：面板最窄（600）时它只剩一个箭头（改前
+  同宽度是 版本 296 / 配置 150）。实测 H21 / H22 逐项一致：面板 600 →
+  115 / 115 / 111，面板 900 → 265 / 265 / 111；版本下拉另钉
+  `setMinimumWidth(96)`。**`setSizeAdjustPolicy(AdjustToMinimumContents
+  LengthWithIcon)` 不管用**——Qt 6 的 `QComboBox.sizeHint()` 在任何策略下
+  都计入 `placeholderText` 的宽度。
 
 - ``list_configs()`` 走 ``get_data_path()`` → ``hou.getenv("HIP")``，**只能列
   当前会话工程**；列外部工程必须走 ``list_configs_for_hip()``。两者共用
@@ -214,12 +236,13 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
 | 字段 | 标红条件 | 悬停说明 |
 |---|---|---|
 | 工程路径 | 非空且文件不存在 | 工程文件不存在 + 路径 |
-| Houdini 版本 | 登记的 exe 不存在，或该版本已不在版本表里 | 缺失的 exe 路径 / 版本名 + 修复入口（HouTools Settings → Automation 页 + 配置文件路径） |
+| Houdini 版本 | 界面模式：登记的 exe 不存在；无头模式：exe 同目录没有 hython.exe；两种模式下该版本已不在版本表里都标红 | 缺失的 exe / hython 路径 / 版本名 + 修复入口（HouTools Settings → Automation 页 + 配置文件路径；缺 hython 时另提示可改用界面模式） |
 | 配置文件 | 工程路径有效，但该工程下没有任何 Automation 配置 | 配置目录路径 |
 
-- **判定与引擎同源**：``external_run.check_app(app_id, apps)`` 与
-  ``resolve_exe`` 共用 ``_find_app`` / ``_legacy_env_exe`` 查表——
-  ``resolve_exe`` 非空 ⟺ 状态 ``APP_OK``，执行时会报「未找到可执行文件」
+- **判定与引擎同源**：``external_run.check_app(app_id, apps, headless=)``
+  与 ``resolve_exe``（界面模式）/ ``resolve_hython``（无头模式）共用
+  ``_find_app`` / ``_legacy_env_exe`` 查表——两个 resolve 返回非 None ⟺ 状态
+  ``APP_OK``，执行时会报「未找到可执行文件」
   的任务面板里一定标红；工程路径与引擎同用 ``os.path.isfile``（strip 后
   的文本，不展开 ``$HIP`` 等变量——引擎也不展开）。空值不标红（待填不是
   错误）；只提示、**不拦截 Start**（引擎对该任务报错并继续队列的既有
@@ -233,6 +256,7 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   | 立即 | 用户切到跨应用执行 | ``_on_type_changed``（装载期 ``_dirty_loading`` 不走，由装载后的强制评估覆盖） |
   | 立即 | 工程路径回车 / 失焦 | ``ext_hip_le.editingFinished`` |
   | 立即 | 换选版本 | ``ext_app_combo.activated``（只响应用户换选） |
+  | 立即 | 换选执行模式 | ``ext_mode_combo.activated``（决定检查 exe 还是 hython） |
   | 立即 | 浏览选完 | ``_on_ext_browse`` → ``force=True, refresh_configs=True`` |
   | 兜底 | 焦点留在输入框里停手 600ms | 防抖落盘前的 ``_collect_data`` → ``_settle_external_fields`` |
   | 强制 | 装载后 / showEvent / 设置窗口保存 Automation 页 | ``_refresh_missing_states(force=True)`` / ``window.refresh_path_states()`` |
@@ -244,7 +268,7 @@ Automation 配置，跑完直接退出；主工程 A 的队列因此可以 A →
   会先清脏标记再直接 ``_collect_data``，只挂在 ``_flush_dirty_tasks`` 上
   覆盖不到「输入后立刻点执行」。
 - **去重 = 值没变不重测**：槽上的 ``_ht_ext`` 字典缓存三样——已枚举的
-  工程路径文本、版本的判定键 ``(app_id, 登记的 exe)`` 与检测结果、
+  工程路径文本、版本的判定键 ``(app_id, 登记的 exe, 是否无头)`` 与检测结果、
   工程路径的检测结果。非强制点（失焦/换选/类型来回切/落盘后/tracker
   通知）键没变就不 stat、沿用上次结果；``force=True``（装载后 /
   showEvent / 设置保存）才无条件重测。每轮只读一次版本表
@@ -498,7 +522,9 @@ smoke 有专门的「另一实例写 dw、本实例写 apps、dw 不被冲掉」
 - 完成只认 ``result.json``：有 = 正常完成（取成功/失败/取消计数、耗时、
   版本、子日志路径）；无 = 崩溃/被杀/许可失败/手动关窗，记失败并继续
   C（约定「崩溃不卡住」，不自动重试）。进程退出码只用于报错文案。
-- 子实例启动命令 ``houdini -foreground waitforui <bootstrap 绝对路径>``；
+- 子实例启动命令按模式二选一（``external_run.build_command(exe,
+  bootstrap, headless=)``）：界面模式 ``houdini -foreground waitforui
+  <bootstrap 绝对路径>``，无头模式 ``hython <bootstrap 绝对路径>``；
   hip 由 bootstrap 自己 ``hou.hipFile.load()`` 打开，不依赖命令行文件
   参数顺序（社区实测 Windows 上 .py 必须绝对路径、hip 顺序部分版本不稳）。
   GUI 可执行文件不向管道写 stdout（本机实测 ``houdinifx.exe -h`` 零输出、
@@ -526,6 +552,72 @@ smoke 有专门的「另一实例写 dw、本实例写 apps、dw 不被冲掉」
 - 已知边界：A 崩溃/重开不自动接管队列（本期 L1，句柄在内存里会丢）；
   PID 还在但死锁只给手动终止；崩溃时许可未必立即释放，C 启动拿到
   退出码 3 要识别；跨版本打开低/高版本 hip 本身可能不兼容。
+
+### 无头模式（headless，2026-12-13 用户拍板）
+
+跨应用执行的第二种运行模式：**不打开 Houdini 界面**，用版本表登记的 exe
+**同目录的 hython** 跑同一份 bootstrap。用户拍板的范围——只跳过 Flipbook
+**这一条**任务（不是拒绝整张任务表），按钮点击 / 保存与提交农场 / Webhook /
+打开DW 等照常执行；一轮对齐、不分阶段；按钮回调的弹窗不在考虑范围内
+（现有配置里只有提交农场会弹，已由「先保存再提交」解决）。
+
+**链路**（任务参数 `mode`，旧任务无此字段 = `gui`，行为不变）：
+`resolve_hython(app_id)` 取同目录 hython（**不扫盘、不猜路径**，没有就明确
+报错）→ `build_command(exe, bootstrap, headless=True)` = `hython <bootstrap>`
+→ ticket 写 `mode` → bootstrap 按 ticket 走无头分支：
+`ExecutionEngine(task_items, headless=True).run_sync()` → 回执多一个
+`skipped` 计数 → `hou.exit`。等待、回执判定、取消、崩溃处理与界面模式
+**同一条路**；四条硬约束原样适用（任务内保存零改动、收尾不保存、抑制保存
+提示、载入前切 Manual）。
+
+**hython 会话实测事实**（隔离偏好目录，H22.0.429 / Python 3.13 与
+H21.0.440 / Python 3.11 结果一致）：
+
+| 能力 | 结果 | 对设计的影响 |
+|---|---|---|
+| `import hdefereval` | ImportError（只在图形界面 Houdini 可用） | `_run_deferred` / `_exit_app` 自动退化为直接执行，不会卡死 |
+| `hou.ui` | 不存在（AttributeError） | Flipbook 无从执行 → 引擎单条跳过 |
+| `parm.pressButton()` | 可用，回调正常执行 | 按钮点击照常 |
+| `hou.hipFile.save()` | 可用、无弹窗 | `dl_Submit` 前置保存照常（探针里工程被重存） |
+| `setUpdateMode(Manual)` | 可用；hython 默认 AutoUpdate | 引导脚本载入前切 Manual 那步照旧必要 |
+| QThread | 能 start，但主线程脚本返回后进程即结束、不等后台线程 | 引擎必须**同步直跑**，不能照搬 GUI 的 `start()` + 信号回调 |
+| `hou.exit(0, suppress_save_prompt=True)` | 正常退出 | 收尾不变 |
+
+- **同步直跑的原因**：GUI 那套「`start()` + `all_completed` 回调里写回执、
+  排主线程退出」依赖事件循环一直转；hython 主线程从 `main()` 返回后进程
+  就收尾，在跑的引擎线程会连人带任务一起被带走。无头分支跑完
+  `run_sync()` 在同一层写回执、退出。
+- **子实例不弹黑框**：Popen 沿用 `CREATE_NO_WINDOW` + stdio 全 DEVNULL。
+  hython 是控制台程序，不加这个标志会弹出黑框；它的输出由 bootstrap
+  自己 Tee 进 B 的日志文件，不靠控制台（与批量打包面板里「看得见黑框」
+  的体验不同，那边是有意保留的）。
+- **回执与日志**：`result.json` 多 `skipped`；A 的控制台完成行在有跳过时
+  追加「/ 跳过 N」，详细日志恒带 `skipped=`。B 的日志里每个被跳过的
+  Flipbook 有一行「任务 N 已跳过 Flipbook：无头模式没有视口」。
+- **面板**：第二行的执行模式下拉（见「参数栏」）；选无头后版本下拉改查
+  hython.exe，缺则在**版本下拉**上标红。
+
+**已知边界（如实声明）**：
+
+- **子实例日志不记录单条任务的失败原因**——GUI 模式历来如此
+  （`task_completed` 在子实例没有接收者），无头同样只能从 A 的计数看出
+  「失败 N」。要补的话是无头分支多接一个信号，不影响既有路径。
+- 探针里的「提交农场」是**只打印的替身按钮**：真实 Deadline `dl_Submit`
+  回调在 hython 下是否可用**未实测**（不能在探针里向农场提交）。
+- 嵌套 EXTERNAL_RUN（无头子实例里再排跨应用任务）**未实测**：代码路径只是
+  subprocess，不依赖界面。
+- 探针的主工程 A 也是 hython；**GUI 会话里的 A → hython 子进程**尚未在
+  真机跑过（待用户在 Houdini 里验证）。
+
+**回归**：`tests/probe_external_run.py`（用法见其模块文档）在隔离 hython
+里调用真实的 `ExecutionEngine._execute_external_run`，由真实代码启动真实
+bootstrap，核对回执、B 的日志与按钮顺序；H22 / H21 实测均通过（成功 3 /
+失败 1 / 跳过 1；日志顺序 = 按钮 → 跳过 Flipbook → 提交按钮 → 按钮，
+Webhook 失败后队列继续）。
+改启动 / 等待 / 退出链路或派发规则后先跑它，再开 GUI 会话。smoke 另有无
+hou 的覆盖：模式往返与非法值归一、`build_command` 两种命令、
+`check_app` / `resolve_hython` 五态、引擎只跳过 Flipbook（界面模式不跳）、
+缺 hython 明确报错、面板红框与第二行几何。
 
 ### GUI 实测（P0 真机验证）
 

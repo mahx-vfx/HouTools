@@ -49,6 +49,9 @@ from houtools.automation.task_types import (
     OpenDWParams,
     ExternalRunParams,
     as_bool,
+    normalize_mode,
+    mode_label,
+    MODE_LABELS,
 )
 from houtools.automation.execution_engine import (
     ExecutionEngine,
@@ -1470,12 +1473,13 @@ class AutomationWindow(QWidget):
 
     def _settle_external_slot(self, slot: QWidget, apps=None, force: bool = False,
                               refresh_configs: bool = False) -> None:
-        """跨应用执行槽的「值稳定」处理：配置下拉刷新 + 三个字段的红框。
+        """跨应用执行槽的「值稳定」处理：配置下拉刷新 + 三个字段的红框
+        （红框规则受执行模式影响：无头模式检查 hython 而不是 exe）。
 
         面板侧跨应用执行存在性检测的**唯一入口**。时机（2026-12 用户拍板
         ——不逐键、不定时、不监听文件）：
           立即   用户切到本类型 / 工程路径回车或失焦（editingFinished）/
-                 换选版本 / 浏览选完（force + refresh_configs）
+                 换选版本 / 换选执行模式 / 浏览选完（force + refresh_configs）
           兜底   焦点还在输入框里时停手 600ms——防抖落盘前的
                  ``_collect_data`` 统一经 ``_settle_external_fields`` 调这里
           强制   装载后 / showEvent / 设置窗口保存版本表后（force=True）
@@ -1483,18 +1487,21 @@ class AutomationWindow(QWidget):
         检测在主线程同步做：本地盘微秒级；路径指向连不上的网络位置时
         会等系统超时（用户拍板暂不做后台线程保护）。
 
-        去重 = **值没变不重测**：版本的判定键 ``(app_id, 登记的 exe)``、
-        工程路径的判定键（文本）与上次检测一致时不再 stat、沿用上次结果，
-        ``force`` 才无条件重测。所以失焦检测过后 600ms 的落盘不会再测一
-        遍，来回切任务类型也不反复访问磁盘。检测不写盘——自动保存仍是
-        停手 600ms。
+        去重 = **值没变不重测**：版本的判定键 ``(app_id, 登记的 exe,
+        是否无头)``、工程路径的判定键（文本）与上次检测一致时不再 stat、
+        沿用上次结果，``force`` 才无条件重测。所以失焦检测过后 600ms 的
+        落盘不会再测一遍，来回切任务类型也不反复访问磁盘。检测不写盘——
+        自动保存仍是停手 600ms。
 
         红框规则（空值不标红：待填不是错误；只提示、不拦截 Start——引擎
         对该任务报错并继续队列的既有行为不变）：
           工程路径   非空且文件不存在
-          版本       登记的 exe 不存在，或该版本已不在版本表里
+          版本       界面模式：登记的 exe 不存在；无头模式：exe 同目录没有
+                     hython.exe；两种模式下，该版本已不在版本表里都标红
           配置文件   工程路径有效，但该工程下没有任何 Automation 配置
         工程路径自身无效时配置文件不标——一个原因不两处红。
+        红框画在版本下拉上（不画在模式下拉上）：缺的文件属于版本表登记的
+        那个安装，修复入口在版本表或换回界面模式。
         """
         if not self._is_external_slot(slot):
             return
@@ -1524,11 +1531,16 @@ class AutomationWindow(QWidget):
             apps = ext.discover_apps()
 
         # ── Houdini 版本 ──
+        # 执行模式决定检查哪个文件：界面模式看登记的 exe，无头模式看它同
+        # 目录的 hython——模式进判定键，换选模式 = 键变 = 立即重测
+        mode_cb = slot.findChild(QComboBox, "externalMode")
+        headless = mode_cb is not None and ext.is_headless(mode_cb.currentData())
         app_id = str(app_cb.currentData() or "")
-        app_key = (app_id, ext.app_exe_path(app_id, apps))
+        app_key = (app_id, ext.app_exe_path(app_id, apps), headless)
         app_res = memo.get("app")
         if force or app_res is None or app_res[0] != app_key:
-            app_res = (app_key,) + ext.check_app(app_id, apps)
+            app_res = (app_key,) + ext.check_app(
+                app_id, apps, headless=headless)
             memo["app"] = app_res
         app_state, app_path = app_res[1], app_res[2]
         app_tip = ""
@@ -1537,6 +1549,13 @@ class AutomationWindow(QWidget):
                 "未找到 {} 的 Houdini 可执行文件：\n{}\n\n"
                 "请在「HouTools Settings → Automation」页修改版本表：\n"
                 "{}").format(app_id, app_path, ext.apps_config_path())
+        elif app_state == ext.APP_MISSING_HYTHON:
+            app_tip = (
+                "无头模式找不到 {} 的 hython：\n{}\n\n"
+                "hython 必须与该版本登记的可执行文件在同一个 bin 目录下。\n"
+                "请在「HouTools Settings → Automation」页修改版本表，"
+                "或改用界面模式：\n{}").format(
+                    app_id, app_path, ext.apps_config_path())
         elif app_state == ext.APP_UNKNOWN_ID:
             app_tip = (
                 "版本「{}」已不在版本表里（任务里还存着这个版本）。\n\n"
@@ -1963,16 +1982,44 @@ class AutomationWindow(QWidget):
         for _app in ext.discover_apps():
             ext_app_combo.addItem(_app["id"], _app["id"])
         ext_app_combo.setPlaceholderText("请在 Automation_Config.json 配置版本")
+        # 横向尺寸提示设为 Ignored：宽度只由拉伸因子决定，不按内容算（见下方
+        # 第二行的布局说明）；纵向策略原样保留，控件高度仍由样式表统一
+        _app_policy = ext_app_combo.sizePolicy()
+        _app_policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
+        ext_app_combo.setSizePolicy(_app_policy)
+        ext_app_combo.setMinimumWidth(96)
         ext_app_combo.setToolTip(
             "版本列表来自 {} 的 apps 键（可自行增删改）".format(
                 ext.apps_config_path()))
         ext_cfg_combo = _NoWheelComboBox()
         ext_cfg_combo.setObjectName("externalConfig")
         ext_cfg_combo.setMinimumWidth(36)  # 唯一让位项，窄面板防挤压
+        # 第二行 = 版本 / 配置两个弹性下拉（各占一份拉伸）+ 执行模式固定下拉。
+        # 两个弹性下拉的横向尺寸提示都是 Ignored，由拉伸因子**平分**执行模式
+        # 之外的剩余宽度。不这样做时 Qt 6 会把内容宽度当「本分」：版本下拉
+        # 的占位文字约 300px、配置下拉的提示随最长的配置名变长——挤进执行
+        # 模式下拉之后，让不出宽度的只剩最小 36px 的配置下拉（实测面板最窄
+        # 时它只剩一个箭头）。Ignored 之后结果不随占位文字 / 配置名长短变。
+        _cfg_policy = ext_cfg_combo.sizePolicy()
+        _cfg_policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
+        ext_cfg_combo.setSizePolicy(_cfg_policy)
         ext_cfg_combo.setPlaceholderText("无配置文件")
         ext_cfg_combo.setToolTip("该工程 $HIP/HouTools_cfg/Automation_json/ 下的配置")
+        # 执行模式（2026-12-13 用户拍板）：界面模式照旧打开 Houdini 窗口；
+        # 无头模式用该版本同目录的 hython 在后台跑，不打开界面——配置里的
+        # Flipbook 任务会被跳过（没有视口），其余任务照常执行
+        ext_mode_combo = _NoWheelComboBox()
+        ext_mode_combo.setObjectName("externalMode")
+        for _mode_value, _mode_label in MODE_LABELS:
+            ext_mode_combo.addItem(_mode_label, _mode_value)
+        ext_mode_combo.setToolTip(
+            "运行方式：\n"
+            "界面模式 — 打开该版本的 Houdini 窗口执行，所有任务可用；\n"
+            "无头模式 — 用同目录的 hython 在后台执行，不打开界面；配置里的\n"
+            "Flipbook 任务会被跳过（没有视口），其余任务照常执行。")
         ext_row2.addWidget(ext_app_combo, 1)
         ext_row2.addWidget(ext_cfg_combo, 1)
+        ext_row2.addWidget(ext_mode_combo)
         p4_layout.addLayout(ext_row1)
         p4_layout.addLayout(ext_row2)
         stacked.addWidget(page4)
@@ -2211,21 +2258,22 @@ class AutomationWindow(QWidget):
             _cb = slot.findChild(QCheckBox, _name)
             if _cb is not None:
                 _cb.toggled.connect(self._mark_dirty)
-        # 跨应用执行：版本/配置下拉改动也算编辑。配置下拉的枚举与三个
+        # 跨应用执行：版本/配置/模式下拉改动也算编辑。配置下拉的枚举与三个
         # 字段的红框评估不再挂 textChanged（原先逐键枚举外部工程的配置），
         # 统一走值稳定点 _settle_external_slot：工程路径回车/失焦立即，
         # 焦点留在框里则停手 600ms 由 _collect_data 读取前兜底
-        for _name in ("externalApp", "externalConfig"):
+        for _name in ("externalApp", "externalConfig", "externalMode"):
             _cb = slot.findChild(QComboBox, _name)
             if _cb is not None:
                 _cb.currentIndexChanged.connect(self._mark_dirty)
         # editingFinished = 回车，或失焦且内容确实变过（内容没变不发——
         # 失焦不会多检测）。只连 editingFinished：QLineEdit 里按 Enter 会
         # 同时触发 returnPressed 与 editingFinished，双连同一槽是潜伏的
-        # 双执行（任务数量框同款约定）。activated 只响应用户换选版本，
-        # 程序化 setCurrentIndex 不触发
+        # 双执行（任务数量框同款约定）。activated 只响应用户换选版本 /
+        # 模式（模式决定检查 exe 还是 hython），程序化 setCurrentIndex 不触发
         ext_hip_le.editingFinished.connect(_on_ext_settled)
         ext_app_combo.activated.connect(_on_ext_settled)
+        ext_mode_combo.activated.connect(_on_ext_settled)
 
         return slot
 
@@ -2289,6 +2337,12 @@ class AutomationWindow(QWidget):
                     ext_app_combo.addItem(app_id, app_id)
                     idx = ext_app_combo.count() - 1
                 ext_app_combo.setCurrentIndex(idx)
+            # 执行模式：旧任务没有 mode 字段 → 界面模式（与旧行为零变化）
+            mode_cb = slot.findChild(QComboBox, "externalMode")
+            if mode_cb is not None:
+                mode_cb.setCurrentIndex(
+                    max(mode_cb.findData(
+                        normalize_mode(params.get("mode", ""))), 0))
             # 装载期显式刷一次：值稳定点的接线在 populate 之后，此刻还没有
             # 信号可用；外部工程的配置不来自当前 $HIP
             _fill_external_configs(
@@ -3085,6 +3139,8 @@ class AutomationWindow(QWidget):
                     lines.append(f"  工程: {params.get('hip_path', '')}")
                     lines.append(f"  版本: {params.get('app_id', '')}")
                     lines.append(f"  配置: {params.get('config_name', '')}")
+                    lines.append("  模式: {}".format(
+                        mode_label(params.get("mode", ""))))
                 lines.append("")
         else:
             lines.append("任务列表: (空)")
@@ -3442,16 +3498,19 @@ class AutomationWindow(QWidget):
                     enabled=enabled,
                 )
 
-            elif type_idx == 4:  # 跨应用执行 —— 工程 / 版本 / 配置
+            elif type_idx == 4:  # 跨应用执行 —— 工程 / 版本 / 配置 / 模式
                 hip_le = slot.findChild(QLineEdit, "externalHipPath")
                 app_cb = slot.findChild(QComboBox, "externalApp")
                 cfg_cb = slot.findChild(QComboBox, "externalConfig")
+                mode_cb = slot.findChild(QComboBox, "externalMode")
                 item = TaskItem(
                     task_type=TaskType.EXTERNAL_RUN,
                     params=ExternalRunParams(
                         hip_path=hip_le.text() if hip_le else "",
                         app_id=(app_cb.currentData() if app_cb else "") or "",
                         config_name=cfg_cb.currentText() if cfg_cb else "",
+                        mode=normalize_mode(
+                            mode_cb.currentData() if mode_cb else ""),
                     ),
                     enabled=enabled,
                 )

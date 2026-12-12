@@ -29,6 +29,17 @@ Automation — 跨应用子实例启动脚本
 
 本文件同时被 H21（Python 3.11）与 H22（Python 3.13）执行，语法只用到
 两者共有的子集。
+
+两种运行模式（ticket 的 ``mode``，2026-12-13 用户拍板）——上面四步与全部
+硬约束两条路完全相同，只有「谁来跑、怎么退出」不同：
+
+- 界面模式（``houdini -foreground waitforui <本文件>``，默认）：引擎在
+  QThread 里跑，收尾经 ``hdefereval`` 排到 GUI 主线程退出；
+- 无头模式（``hython <本文件>``）：不打开界面。hython 里 ``hdefereval``
+  不可导入（派发自动退化成直接执行），且主线程脚本一返回进程就结束、
+  不等后台线程——所以引擎**同步直跑**（``run_sync``），跑完在同一层写
+  回执、退出。配置里的 Flipbook 任务需要视口，由引擎单条跳过并在回执
+  里记 ``skipped``，其余任务照常执行。
 """
 
 import os
@@ -93,8 +104,12 @@ def _install_log(log_path):
     sys.stderr = _Tee(sys.stderr, stream)
 
 
-def _exit_app(hou):
-    """在主线程排队执行退出；不在引擎回调里同步调用。"""
+def _exit_app(hou, headless=False):
+    """在主线程排队执行退出；不在引擎回调里同步调用。
+
+    无头模式没有主线程事件循环可排队（``hdefereval`` 在 hython 里也不可
+    导入），直接退出。
+    """
     def _do():
         try:
             # 抑制退出时的保存提示；不保存 hip 是收尾的既定语义
@@ -115,7 +130,7 @@ def _exit_app(hou):
         import hdefereval
     except ImportError:
         hdefereval = None
-    if hdefereval is not None:
+    if hdefereval is not None and not headless:
         hdefereval.executeDeferred(_do)
     else:
         _do()
@@ -160,6 +175,9 @@ def main():
     run_id = str(ticket.get("run_id") or "unknown")
     hip_path = str(ticket.get("hip_path") or "")
     config_name = str(ticket.get("config_name") or "")
+    # 运行模式由 A 写进 ticket（旧版 A 不写 = 界面模式）
+    headless = ext.is_headless(ticket.get("mode"))
+    mode_text = "headless" if headless else "gui"
     started = time.time()
 
     # 启动标记：A 只在启动阶段结束时读一次，不是轮询
@@ -183,10 +201,11 @@ def main():
         _install_log(log_path)
         # 完整运行信息只写进日志文件（子实例 stdout 已 DEVNULL，不会进
         # A 的控制台）——控制台精简，日志内容一律不缩减
-        print("运行信息: run_id={} app_id={} hip_path={} config_name={} "
+        print("运行信息: run_id={} app_id={} mode={} hip_path={} config_name={} "
               "host_config={} log_name={}\n"
               "  ticket={}\n  result={}\n  日志完整路径={}".format(
-                  run_id, ticket.get("app_id"), hip_path, config_name,
+                  run_id, ticket.get("app_id"), mode_text, hip_path,
+                  config_name,
                   ticket.get("host_config"), log_name,
                   ticket_path, result_path, log_path))
     except Exception as exc:
@@ -199,7 +218,7 @@ def main():
     except Exception:
         hou_version = "?"
 
-    def _finish(status, message, success=0, fail=0, cancelled=0):
+    def _finish(status, message, success=0, fail=0, cancelled=0, skipped=0):
         """写回执 + 退出。A 只认这张回执判定完成，进程句柄只用于唤醒。"""
         try:
             ext.write_result(result_path, {
@@ -209,6 +228,7 @@ def main():
                 "success": success,
                 "fail": fail,
                 "cancelled": cancelled,
+                "skipped": skipped,
                 "started_at": started,
                 "finished_at": time.time(),
                 "elapsed_s": round(time.time() - started, 2),
@@ -220,7 +240,7 @@ def main():
         except Exception as exc:
             # 回执写不出来 = A 会按「崩溃」记失败并继续队列，不会卡住
             print("回执写入失败: {}".format(exc))
-        _exit_app(hou)
+        _exit_app(hou, headless=headless)
 
     try:
         if not hip_path or not os.path.isfile(hip_path):
@@ -256,7 +276,18 @@ def main():
             len(task_items), hip_path, config_name))
 
         global _ENGINE
-        _ENGINE = ExecutionEngine(task_items)
+        _ENGINE = ExecutionEngine(task_items, headless=headless)
+
+        if headless:
+            # 无头：同步跑完整条队列再回到这里写回执、退出（见模块文档）。
+            # Flipbook 由引擎单条跳过，不计成功也不计失败。
+            _ENGINE.run_sync()
+            print("执行结束：成功 {} / 失败 {} / 跳过 {}".format(
+                _ENGINE.success_count, _ENGINE.fail_count,
+                _ENGINE.skipped_count))
+            _finish("completed", "", _ENGINE.success_count,
+                    _ENGINE.fail_count, 0, _ENGINE.skipped_count)
+            return
 
         def _on_all(success, fail, _timestamp, _total):
             # 普通函数直连：回调运行在引擎线程。只写文件 + 排主线程退出，
