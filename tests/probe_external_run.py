@@ -184,7 +184,7 @@ def check_view(view_path, total):
     return failures
 
 
-def check_result(proj, hip, saved_mtime, mode, cache_path, view_path):
+def check_result(proj, hip, saved_mtime, mode, view_path):
     """Read the newest receipt + child log; return a list of failures."""
     failures = []
     receipts = sorted(
@@ -331,8 +331,7 @@ def main():
             view_path)
         elapsed = time.time() - started
         print("probe: host returned after %.1fs" % elapsed)
-        failures = check_result(proj, hip, saved_mtime, mode, cache_path,
-                                view_path)
+        failures = check_result(proj, hip, saved_mtime, mode, view_path)
         # 有失败但没人看得见控制台：不允许停留（否则每个失败任务白等一分钟）
         if elapsed > 60:
             failures.append("the hidden headless child held the console for "

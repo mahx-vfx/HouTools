@@ -5,7 +5,8 @@ Automation — 无头子实例的控制台进度（external_progress.py）
 进度弹窗没人画，缓存 / 渲染跑到哪完全不可见。本模块给子实例补两样东西——
 一个带进度条的控制台窗口，和一份带进度行的日志。
 
-机制（H22.0.429 / H21.0.440 hython 实测，见 dev-notes/automation.md）：
+机制（H22.0.429 hython 实测；H21.0.440 经端到端探针确认整条链路行为
+一致。详见 dev-notes/automation.md）：
 
 1. **进度来源**：ROP 类节点（File Cache 内部的 render 节点也在内）带一个
    「Alfred Style Progress」开关（参数 ``alfprogress``，默认关）。打开后渲染
@@ -55,9 +56,9 @@ FAILURE_HOLD_S = 60.0         # 失败停留上限：按键提前结束；到点
 CONSOLE_TITLE = "HouTools · 跨应用执行（无头）"
 _HOLD_LINE = "执行失败：窗口将在 {} 秒后关闭，按任意键立即关闭"
 
-# 开关参数的普通取值（H21/H22 的 toggle 存 on/off）；其余写法（表达式、
-# 关键帧）不碰——``parm.set`` 对它们本来就不生效，硬改会毁掉表达式
-_PLAIN_ON = ("1", "on", "true")
+# 开关参数「关」的普通取值（H21/H22 的 toggle 存 on/off）。只翻这种参数：
+# 表达式参数对 ``set`` 不生效，关键帧参数 ``set`` 会新增关键帧（均实测，
+# 见 ``_is_plain_toggle``）
 _PLAIN_OFF = ("0", "off", "false")
 
 # 控制台 / 日志里的一行任务描述；Webhook 只写类型名——URL 本身是调用凭证
@@ -109,8 +110,9 @@ def render_bar(percent: Optional[float], width: int = BAR_WIDTH) -> str:
 def estimate_remaining(stage_elapsed: float, percent: float) -> Optional[float]:
     """当前阶段的预计剩余秒数：已耗时 × 剩余比例。
 
-    只是个估算——它假设每帧耗时相同。长帧任务（单帧跑几分钟）第一帧
-    结束前没有样本，返回 None，界面显示「--」而不是乱跳的数字。
+    只是个估算——它假设每帧耗时相同。进度不足一成时样本太少，返回
+    None，状态行不显示「预计剩余」；长帧任务（单帧跑几分钟）第一帧
+    结束前连百分比都没有，状态行显示「--%」。
     """
     if percent < ETA_MIN_PERCENT:
         return None
@@ -396,8 +398,8 @@ class ConsoleProgress:
         start_pos = stream.tell()
         os.dup2(stream.fileno(), 1)
         os.dup2(stream.fileno(), 2)
-        # 重建行缓冲的 UTF-8 流：旧流可能整块缓冲（启动时标准输出不是
-        # 控制台），print 攒在缓冲里既不落盘、退出时还可能丢
+        # 重建行缓冲的 UTF-8 流：启动时标准输出若不是控制台，Python 的
+        # stdout 是整块缓冲，print 会攒在缓冲里——日志与控制台都会滞后
         sys.stdout = open(1, "w", encoding="utf-8", errors="replace",
                           buffering=1, newline="\n", closefd=False)
         sys.stderr = open(2, "w", encoding="utf-8", errors="replace",
@@ -571,9 +573,10 @@ def _is_plain_toggle(parm) -> bool:
     """开关参数的取值是不是普通的关（可以安全地 set）。
 
     带表达式 / 通道引用的参数 ``rawValue`` 返回表达式本身，不在普通
-    取值之内；带关键帧的参数当前值可能恰好是 0，但对它 ``set`` 会写入
-    关键帧、改坏动画——所以关键帧一律排除。API 按能力探测：H21/H22
-    都有 ``keyframes``，``isAnimated`` 未必有。
+    取值之内。带关键帧的参数当前值可能恰好是「关」，但对它 ``set``
+    会**新增一个关键帧**（H21 / H22 实测：2 个关键帧变 3 个），所以
+    关键帧一律排除。判断按能力探测：H21 / H22 实测都没有
+    ``isAnimated``，实际走 ``keyframes``。
     """
     if parm.rawValue().strip().lower() not in _PLAIN_OFF:
         return False

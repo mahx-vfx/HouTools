@@ -2006,8 +2006,9 @@ class AutomationWindow(QWidget):
         ext_cfg_combo.setPlaceholderText("无配置文件")
         ext_cfg_combo.setToolTip("该工程 $HIP/HouTools_cfg/Automation_json/ 下的配置")
         # 执行模式（2026-12-13 用户拍板）：界面模式照旧打开 Houdini 窗口；
-        # 无头模式用该版本同目录的 hython 在后台跑，不打开界面——配置里的
-        # Flipbook 任务会被跳过（没有视口），其余任务照常执行
+        # 无头模式用该版本同目录的 hython 跑，不打开 Houdini 界面，进度画在
+        # 它自己的控制台窗口里——配置里的 Flipbook 任务会被跳过（没有
+        # 视口），其余任务照常执行
         ext_mode_combo = _NoWheelComboBox()
         ext_mode_combo.setObjectName("externalMode")
         for _mode_value, _mode_label in MODE_LABELS:
@@ -2015,8 +2016,9 @@ class AutomationWindow(QWidget):
         ext_mode_combo.setToolTip(
             "运行方式：\n"
             "界面模式 — 打开该版本的 Houdini 窗口执行，所有任务可用；\n"
-            "无头模式 — 用同目录的 hython 在后台执行，不打开界面；配置里的\n"
-            "Flipbook 任务会被跳过（没有视口），其余任务照常执行。")
+            "无头模式 — 用同目录的 hython 执行，不打开 Houdini 界面，进度\n"
+            "显示在一个控制台窗口里；配置里的 Flipbook 任务会被跳过（没有\n"
+            "视口），其余任务照常执行。")
         ext_row2.addWidget(ext_app_combo, 1)
         ext_row2.addWidget(ext_cfg_combo, 1)
         ext_row2.addWidget(ext_mode_combo)

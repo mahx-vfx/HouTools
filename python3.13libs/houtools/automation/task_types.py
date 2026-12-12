@@ -81,7 +81,8 @@ class ExternalRunParams:
     - ``config_name``：目标工程 ``$HIP/HouTools_cfg/Automation_json/``
       下某个配置的 basename（无 .json 后缀）；
     - ``mode``：运行模式，``MODE_GUI``（打开 Houdini 界面）/ ``MODE_HEADLESS``
-      （同目录 hython 后台执行，见上方说明）。
+      （同目录 hython 执行，不开 Houdini 界面，进度显示在它自己的控制台
+      窗口里；见上方说明）。
     """
     hip_path: str = ""
     app_id: str = "H22"

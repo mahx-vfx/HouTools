@@ -14304,16 +14304,24 @@ def main():
     _after = _xp_text[_at:].split("\n", 1)[1]
     assert _after.startswith("2/2 [--------------------]   --%"), \
         "任务开始后的状态行必须是新任务的空进度，不能带着上一任务的百分比"
-    # 收尾把状态行擦干净：回车 + 等宽空格 + 回车，光标留在空行行首
-    _last = "2/2 [--------------------]   --%   已用时 00:00:02"
-    assert _xp_text.endswith(
-        _last + "\r" + " " * _xp.display_width(_last) + "\r"), \
+    # 收尾把状态行擦干净：回车 + 等宽空格 + 回车，光标留在空行行首。
+    # 已用时按真实时钟走，秒数不写死（慢机器上尾随线程可能晚一拍）
+    import re as _xp_re
+    _body, _sep, _pad = _xp_text.rstrip("\r").rpartition("\r")
+    _status_re = r"2/2 \[-{20}\]   --%   已用时 \d{2,}:\d\d:\d\d *$"
+    assert _sep == "\r" and _pad and not _pad.strip(), \
         "close() 之后屏幕上不能留着状态行"
+    assert _xp_re.search(_status_re, _body), _body[-80:]
+    assert len(_pad) == _xp.display_width(
+        _xp_re.search(_status_re, _body).group(0)), "擦除的空格数 = 状态行列宽"
     shutil.rmtree(_xp_dir, ignore_errors=True)
 
     # 源码守卫：引擎用同一份启动参数（嵌套的无头保持隐藏）；进度开关只在
     # 按下按钮的一小段内打开、按完必恢复；dl_Submit 的前置保存不在开关
-    # 窗口内（存盘时开关已是原值）；界面模式的 Tee 原样保留
+    # 窗口内（存盘时开关已是原值）；界面模式的 Tee 原样保留（日志流容错
+    # 不许丢——2026-12-13 自查抓到过一次误删）
+    assert 'open(log_path, "a", encoding="utf-8", errors="replace")' in _bs_src, \
+        "界面模式的日志流必须容错：个别不可编码的字符不许让整行丢失"
     assert "ext.headless_launch_kwargs(show_console=not self._headless)" in _ee_src
     assert "extp.enable_alf_progress(hou)" in _ee_src
     assert _ee_src.index("extp.enable_alf_progress(hou)") \

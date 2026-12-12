@@ -108,7 +108,8 @@ def _install_log(log_path):
     （``extp.ConsoleProgress.install``），C++ 写的进度行也一并落盘。
     """
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
-    stream = open(log_path, "a", encoding="utf-8")
+    # errors="replace"：日志流不许因为个别不可编码的字符把整行丢掉
+    stream = open(log_path, "a", encoding="utf-8", errors="replace")
     sys.stdout = _Tee(sys.stdout, stream)
     sys.stderr = _Tee(sys.stderr, stream)
 
