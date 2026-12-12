@@ -133,18 +133,23 @@ def _process_one(index, hip_path, ticket, profile, run_dir):
         _emit(index, _batch.STATE_PREFLIGHT, stage="打包前检查",
               detail="正在计算布局", scanned=len(refs),
               included=len(included))
-        # **每个工程独立包目录**：共用一个 output_root 会让后一个工程覆盖
-        # 前一个的包（实测 proj_b 覆盖了 proj_a 的 package_log.txt）。同名
-        # hip（不同目录的 shot_v001.hip）同样会撞，所以加序号前缀保证唯一。
+        # **包名在最外层（2026-12-12 用户拍板）**：<输出目录>/<包名>/
+        # <序号_工程名>/ ——全队列共用一个包名目录；序号防同名 HIP（不同
+        # 目录的 shot_v001.hip）与先后工程互相覆盖（实测 proj_b 曾覆盖
+        # proj_a 的 package_log.txt）。包名并入 output_root 后引擎按空
+        # 包名叠加（package_dir == output_root，is_within 会 normpath）。
         package_name = ticket.get("package_name") or _paths.PACKAGE_DIR
         shared_root = ticket.get("output_root") or ""
         if shared_root:
             stem = os.path.splitext(
                 os.path.basename(hip_path.replace("\\", "/")))[0]
-            output_root = os.path.join(
-                shared_root, "{:03d}_{}".format(index + 1, stem or "job"))
+            output_root = os.path.join(shared_root, package_name,
+                                       "{:03d}_{}".format(
+                                           index + 1, stem or "job"))
+            engine_pkg_name = ""     # 包名已并入 output_root，不再叠加一层
         else:
             output_root = hip_dir      # 落回工程自己的 $HIP
+            engine_pkg_name = package_name
         prefix = "$HIP"
         # 只对有文件的资产算布局：零文件资产不改写参数（设计文档 §4.5）
         active = [i for i in sorted(included) if selected.get(i)]
@@ -161,7 +166,7 @@ def _process_one(index, hip_path, ticket, profile, run_dir):
             return job
 
         pre = _engine.preflight(
-            active_refs, prefix, output_root, package_name, hip_dir,
+            active_refs, prefix, output_root, engine_pkg_name, hip_dir,
             by_category=True, selected=active_selected)
         if not pre.ok:
             job["state"] = _batch.STATE_FAILED
@@ -194,7 +199,7 @@ def _process_one(index, hip_path, ticket, profile, run_dir):
 
         hip_name = os.path.basename(hip_path.replace("\\", "/"))
         saved_path, save_error = _engine.save_scene(
-            output_root, package_name, hip_name)
+            output_root, engine_pkg_name, hip_name)
         if save_error:
             _log("保存工程失败：{}".format(save_error))
 

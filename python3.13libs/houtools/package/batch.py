@@ -172,7 +172,7 @@ def read_json(path):
     return data if isinstance(data, dict) else None
 
 
-def new_ticket(hips, profile_path, output_root, package_name="ht_package",
+def new_ticket(hips, profile_path, output_root, package_name="HT_PackProject",
                run_dir="", profile_id="", profile_fingerprint=""):
     """构造传给子进程的 ticket。
 
@@ -251,7 +251,7 @@ def apply_progress(jobs, data):
 # 运行
 # ----------------------------------------------------------------------
 def run_batch(hips, profile_path, output_root, hython_exe,
-              package_name="ht_package", run_dir="", on_progress=None,
+              package_name="HT_PackProject", run_dir="", on_progress=None,
               stop_event=None, startup_timeout=STARTUP_TIMEOUT_S,
               env=None):
     """跑一批工程，返回 :class:`BatchResult`。

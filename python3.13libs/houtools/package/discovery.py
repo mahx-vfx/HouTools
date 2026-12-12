@@ -35,6 +35,10 @@ log = get_logger("package.discovery")
 # Houdini 工程扩展名（候选发现用）
 HIP_EXTENSIONS = (".hip", ".hiplc", ".hipnc")
 
+# 永远排除的目录名（大小写不敏感，2026-12-12 用户反馈）：Houdini 保存备份
+# 会在工程旁自动创建 backup/ 存放历史版本 HIP，任何扫描方案都不应纳入。
+EXCLUDED_DIR_NAMES = frozenset(("backup",))
+
 # ----------------------------------------------------------------------
 # 字段注册表（文件系统元数据，与资产字段完全独立）
 # ----------------------------------------------------------------------
@@ -511,6 +515,10 @@ def scan(config, progress=None, should_cancel=None):
             if recursive:
                 for dirpath, dirnames, filenames in os.walk(
                         root_path, followlinks=follow_links):
+                    # backup/ 等排除目录在遍历期剪枝：不进入、不产生候选
+                    # （放在 walk 循环内才真正阻止下探，事后过滤只是白走）。
+                    dirnames[:] = [d for d in dirnames
+                                   if d.lower() not in EXCLUDED_DIR_NAMES]
                     walked.append((dirpath, dirnames, filenames))
             else:
                 try:

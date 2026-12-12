@@ -12677,6 +12677,19 @@ def main():
         _dres8 = _pkg_disc.scan(_dcfg, should_cancel=_cancel_soon)
         assert _dres8.cancelled and _dres8.discovered_count > 0
 
+        # backup/ 目录永远排除（2026-12-12 用户反馈）：Houdini 保存备份会
+        # 自动创建它存放历史版本 HIP，任何扫描方案都不纳入（大小写不敏感）
+        _bk = _droot / "bkproj"
+        (_bk / "backup").mkdir(parents=True, exist_ok=True)
+        (_bk / "Backup").mkdir(parents=True, exist_ok=True)
+        (_bk / "shot_v001.hip").write_bytes(b"x" * 10)
+        (_bk / "backup" / "shot_v001.hip").write_bytes(b"x" * 10)
+        (_bk / "Backup" / "shot_v000.hip").write_bytes(b"x" * 10)
+        _bkres = _pkg_disc.scan(_pkg_disc.new_config([str(_bk)]))
+        assert [c.rel_path.replace("\\", "/")
+                for c in _bkres.selected] == ["shot_v001.hip"], \
+            _bkres.selected
+
         # 相同 mtime → 稳定次级排序（重复扫描结果一致）
         _same = _droot / "same"
         _same.mkdir()
@@ -13072,6 +13085,10 @@ def main():
     else:
         assert _bw._hython_combo.property("htInvalid") is True, \
             "无可用 hython 时应标警示"
+
+    # 批量落点（2026-12-12 用户拍板）：包名最外层 + 默认 HT_PackProject
+    assert _bw._pkg_edit.text() == "HT_PackProject"
+    assert _pkg_batch.new_ticket([], "", "")["package_name"] == "HT_PackProject"
     assert _bw.objectName() == "htWindow"
     assert not _bw._start_btn.isEnabled(), "空队列不能开始"
     assert _bw.add_hips(["D:/a/shot_v001.hip", "D:/b/shot_v001.hip"]) == 2
