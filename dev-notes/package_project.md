@@ -758,6 +758,12 @@ Pack Batch 对应，如 `HT_PackBatch/001_shot_v001/`），序号防同名 HIP �
 output_root`，越界检测 `is_within` 会 normpath 所以尾部斜杠无害）；报告里
 「包名」行仍写真实值。单工程窗口的 `工程名-pack` 默认不受影响。
 
+**worker 会话切 Manual（2026-12-12 用户确认）**：`hou.hipFile.load()` 后
+`setUpdateMode(Manual)`（已 Manual 跳过）——改写路径参数避免 Automatic
+触发重算（模拟/缓存类节点被标 dirty 的副作用）；与单工程窗口
+`_ensure_manual_update`、Automation 跨应用引导（external_bootstrap）同款
+防御。子进程用完即弃，无需恢复原模式。
+
 **入队回流与报告头（2026-12-12 用户反馈）**：工程筛选结果「加入批量队列」
 → 入队 + 批量面板弹到前台（`BatchWindow._queue_from_discovery`）+ 工程
 筛选规则窗口关闭（结果窗口 `_on_queue` 里 `close_window(TOOL_ID)`）+ 结果

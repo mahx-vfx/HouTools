@@ -108,6 +108,13 @@ def _process_one(index, hip_path, ticket, profile, run_dir):
               detail="正在读取 HIP 文件")
         hou.hipFile.load(hip_path, suppress_save_prompt=True)
         hip_dir = hou.text.expandString("$HIP")
+        # 切 Manual（2026-12-12 用户确认）：改写路径参数在 Automatic 下会
+        # 把节点标 dirty，模拟/缓存类节点有被触发重算的风险；与单工程
+        # 窗口（window._ensure_manual_update）、Automation 跨应用引导
+        # （external_bootstrap）同款防御。子进程用完即弃，无需恢复。
+        if hou.updateModeSetting() != hou.updateMode.Manual:
+            hou.setUpdateMode(hou.updateMode.Manual)
+            _log("更新模式已切为 Manual（避免改写路径触发重算）")
         _log("已加载 {}".format(hip_path))
 
         _emit(index, _batch.STATE_SCANNING, stage="扫描依赖",
