@@ -253,7 +253,7 @@ class BatchWindow(components.BlankClickFocusMixin, QWidget):
         browse.clicked.connect(self._on_browse_output)
         row2.addWidget(browse)
         row2.addWidget(QLabel("包名"))
-        self._pkg_edit = QLineEdit("HT_PackProject")
+        self._pkg_edit = QLineEdit("HT_PackBatch")
         self._pkg_edit.setFixedWidth(120)
         row2.addWidget(self._pkg_edit)
         row2.addWidget(QLabel("hython"))
@@ -562,8 +562,7 @@ class BatchWindow(components.BlankClickFocusMixin, QWidget):
                     "package_discovery_result",
                     lambda: DiscoveryResultWindow(
                         config, result,
-                        on_queued=lambda paths, cfg: self.add_hips(
-                            paths, cfg, source=SOURCE_DISCOVERY)))
+                        on_queued=self._queue_from_discovery))
             return DiscoveryConfigWindow(on_scanned=_on_scanned)
 
         window_manager.open_window("package_discovery", _factory)
@@ -593,6 +592,15 @@ class BatchWindow(components.BlankClickFocusMixin, QWidget):
             self._refresh_sources()
             self._update_counts()
         return added
+
+    def _queue_from_discovery(self, paths, cfg):
+        """工程筛选「加入批量队列」：入队并把批量面板弹到前台。
+
+        结果窗口自关 + 规则窗口关闭由结果窗口负责（discovery_ui._on_queue）。
+        """
+        self.add_hips(paths, cfg, source=SOURCE_DISCOVERY)
+        from houtools.ui import window_manager
+        window_manager.open_window(TOOL_ID, lambda: self)
 
     def _on_clear(self):
         if self._running:
@@ -699,7 +707,7 @@ class BatchWindow(components.BlankClickFocusMixin, QWidget):
                 result = _batch.run_batch(
                     active_hips, profile_path, output, hython,
                     package_name=self._pkg_edit.text().strip()
-                    or "HT_PackProject",
+                    or "HT_PackBatch",
                     run_dir=self._run_dir,
                     on_progress=lambda jobs, data: self._poll_queue.put(
                         ("progress", data)),

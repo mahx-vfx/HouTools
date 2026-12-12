@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 
 from houtools.core.constants import PROJECT_ROOT
 from houtools.core.log import get_logger
+from houtools.package import collect as _collect
 from houtools.package import profile as _profile
 
 log = get_logger("package.batch")
@@ -172,7 +173,7 @@ def read_json(path):
     return data if isinstance(data, dict) else None
 
 
-def new_ticket(hips, profile_path, output_root, package_name="HT_PackProject",
+def new_ticket(hips, profile_path, output_root, package_name="HT_PackBatch",
                run_dir="", profile_id="", profile_fingerprint=""):
     """构造传给子进程的 ticket。
 
@@ -251,7 +252,7 @@ def apply_progress(jobs, data):
 # 运行
 # ----------------------------------------------------------------------
 def run_batch(hips, profile_path, output_root, hython_exe,
-              package_name="HT_PackProject", run_dir="", on_progress=None,
+              package_name="HT_PackBatch", run_dir="", on_progress=None,
               stop_event=None, startup_timeout=STARTUP_TIMEOUT_S,
               env=None):
     """跑一批工程，返回 :class:`BatchResult`。
@@ -404,8 +405,14 @@ def _terminate(proc):
 # 报告
 # ----------------------------------------------------------------------
 def build_batch_report(result, profile_name="", houdini_version=""):
-    """生成批量汇总报告文本（无人值守的唯一可观测渠道）。"""
-    lines = ["批量打包报告"]
+    """生成批量汇总报告文本（无人值守的唯一可观测渠道）。
+
+    头部对齐打包日志（``collect.build_package_log``）：工具标识首行 +
+    仓库地址行——接手人拿到报告即知由谁生成、源码在哪。
+    """
+    lines = ["{} 由开源工具 HouTools · Pack Batch 批量打包生成".format(
+        time.strftime("%Y-%m-%d %H:%M:%S"))]
+    lines.append("仓库地址 : {}".format(_collect.REPO_URL))
     lines.append("=" * 60)
     lines.append("生成时间 : {}".format(time.strftime("%Y-%m-%d %H:%M:%S")))
     if profile_name:

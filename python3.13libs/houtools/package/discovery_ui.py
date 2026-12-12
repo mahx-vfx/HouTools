@@ -1029,6 +1029,11 @@ class DiscoveryResultWindow(components.BlankClickFocusMixin, QWidget):
             return
         if self._on_queued is not None:
             self._on_queued(paths, self._config)
+        # 回到批量打包并关闭工程筛选两个窗口（2026-12-12 用户拍板）：入队
+        # 即完成筛选使命——批量窗口由 on_queued 回调弹到前台，规则窗口
+        # （本窗口的打开者，登记 id = TOOL_ID）随之关闭，结果窗口自关。
+        from houtools.ui import window_manager
+        window_manager.close_window(TOOL_ID)
         self.close()
 
 

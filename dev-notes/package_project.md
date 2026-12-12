@@ -752,11 +752,19 @@ zip 标志时直接打开；「打包+zip」等 `_on_zip_done()` 压缩成功后
 backup 不在此列（显式指定 = 显式意图）。
 
 **批量落点结构（2026-12-12 用户拍板）**：`<输出目录>/<包名>/<序号_工程名>/`
-——包名提到最外层、全队列共用（默认 `HT_PackProject`，如
-`HT_PackProject/001_shot_v001/`），序号防同名 HIP 与先后工程互相覆盖。
+——包名提到最外层、全队列共用（默认 `HT_PackBatch`，与菜单工具名
+Pack Batch 对应，如 `HT_PackBatch/001_shot_v001/`），序号防同名 HIP 与先后工程互相覆盖。
 实现：worker 把包名并入 output_root 后以**空包名**调引擎（`package_dir ==
 output_root`，越界检测 `is_within` 会 normpath 所以尾部斜杠无害）；报告里
 「包名」行仍写真实值。单工程窗口的 `工程名-pack` 默认不受影响。
+
+**入队回流与报告头（2026-12-12 用户反馈）**：工程筛选结果「加入批量队列」
+→ 入队 + 批量面板弹到前台（`BatchWindow._queue_from_discovery`）+ 工程
+筛选规则窗口关闭（结果窗口 `_on_queue` 里 `close_window(TOOL_ID)`）+ 结果
+窗口自关——筛选使命完成即回到打包。批量汇总报告
+（`<run_dir>/batch_report.txt`）头部对齐打包日志：首行
+「<时间> 由开源工具 HouTools · Pack Batch 批量打包生成」+ 仓库地址行
+（`collect.REPO_URL`）；逐工程 pack_log 头部本就有（worker 拼）。
 
 **内置方案「全部打包」（2026-12-12 用户拍板）**：批量下拉首项，占位项
 「（不套方案）」移除（它会被开始校验拦下，纯困惑源）。`profile.builtin_all_pack()`

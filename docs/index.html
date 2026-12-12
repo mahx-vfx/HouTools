@@ -1516,7 +1516,7 @@ body.ds{ font-size:15px; }
   <ul>
     <li><strong>单个 hython 子进程循环全部工程</strong>。实测损坏 / 不存在 / 截断的 HIP 都抛可捕获异常、进程存活、后续工程正常加载;进程启动约 7 秒,48 个工程只付一次(逐工程起进程要白等约 5 分钟)。</li>
     <li><strong>批量开始前不展示任何依赖数与容量</strong>——每个工程打开并扫描后才产生真实数字。</li>
-    <li><strong>包名在最外层</strong>:全部工程共用 <code>&lt;输出目录&gt;/&lt;包名&gt;/</code>(默认 <code>HT_PackProject</code>),下按「序号_工程名」分目录,同名 HIP 不会互相覆盖。</li>
+    <li><strong>包名在最外层</strong>:全部工程共用 <code>&lt;输出目录&gt;/&lt;包名&gt;/</code>(默认 <code>HT_PackBatch</code>,与菜单工具名 Pack Batch 对应),下按「序号_工程名」分目录,同名 HIP 不会互相覆盖。</li>
     <li><strong>失败记录并继续</strong>:单个工程失败不中止队列,已完成工程不因后续失败而回滚。逐工程独立日志与打包日志。</li>
     <li>批量下拉首项为内置<strong>「全部打包」</strong>方案(扫描到的资产全部进包,不带帧筛选),可换成自己的方案;无人值守不提供人工覆盖。</li>
     <li>无人值守下<strong>报告是唯一可观测渠道</strong>:行为降级、帧不存在、零文件未改写参数都写进日志。</li>

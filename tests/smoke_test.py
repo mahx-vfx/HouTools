@@ -12803,6 +12803,10 @@ def main():
     assert "fp" in _btxt and "pid" in _btxt
     assert "HIP 文件无法读取" in _btxt
     assert "不展示未扫描工程" in _btxt
+    # 报告头对齐打包日志（2026-12-12 用户反馈）：工具标识首行 + 仓库地址
+    assert "HouTools · Pack Batch 批量打包生成" in _btxt, "报告头应带工具标识"
+    assert "仓库地址 : {}".format(pkg_collect.REPO_URL) in _btxt, \
+        "报告头应带仓库地址"
     # 未扫描的工程不出现扫描数
     _bjob_pending = _pkg_batch.Job(hip_path="c.hip", index=2)
     _bres2 = _pkg_batch.BatchResult(jobs=[_bjob_pending])
@@ -13086,9 +13090,9 @@ def main():
         assert _bw._hython_combo.property("htInvalid") is True, \
             "无可用 hython 时应标警示"
 
-    # 批量落点（2026-12-12 用户拍板）：包名最外层 + 默认 HT_PackProject
-    assert _bw._pkg_edit.text() == "HT_PackProject"
-    assert _pkg_batch.new_ticket([], "", "")["package_name"] == "HT_PackProject"
+    # 批量落点（2026-12-12 用户拍板）：包名最外层 + 默认 HT_PackBatch
+    assert _bw._pkg_edit.text() == "HT_PackBatch"
+    assert _pkg_batch.new_ticket([], "", "")["package_name"] == "HT_PackBatch"
     assert _bw.objectName() == "htWindow"
     assert not _bw._start_btn.isEnabled(), "空队列不能开始"
     assert _bw.add_hips(["D:/a/shot_v001.hip", "D:/b/shot_v001.hip"]) == 2
@@ -13230,6 +13234,16 @@ def main():
         assert len(_rw.selected_paths()) == 1, "结果面板默认全选"
         _rw._table.item(0, 0).setCheckState(_Qt.Unchecked)
         assert _rw.selected_paths() == [], "取消勾选后不加入队列"
+        # 入队回流（2026-12-12 用户拍板）：回调携带勾选路径 + 自关 +
+        # 规则窗口关闭（close_window 对未登记 id 安全返回 False）
+        _rw._table.item(0, 0).setCheckState(_Qt.Checked)
+        _queued = []
+        _rw._on_queued = lambda paths, cfg: _queued.append(paths)
+        _rw.show()
+        _rw._on_queue()
+        assert _queued == [[_dres3.selected[0].full_path]], \
+            "入队回调应携带勾选路径"
+        assert not _rw.isVisible(), "结果窗口应自行关闭"
         _rw.deleteLater()
     finally:
         shutil.rmtree(_droot2, ignore_errors=True)
