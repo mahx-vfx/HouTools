@@ -10496,7 +10496,8 @@ def main():
     assert _pkg_win._abort_btn.isEnabled() is False
     assert _pkg_win._scan_busy.pause_btn.text() == "暂停"
     assert _pkg_win._scan_busy.abort_btn.text() == "中断"
-    assert _pkg_win._status_label.text() == "—"
+    assert not hasattr(_pkg_win, "_status_label"), "占位横杠状态标签已移除"
+    assert _pkg_win._state_badge.text() == "未扫描"
     assert _pkg_win.objectName() == "htWindow"
     assert _pkg_win.is_close_deferred() is False
     # 2026-11-20 用户要求列宽可拖：0=勾选列 Fixed/34px，数据列全部
@@ -11239,7 +11240,7 @@ def main():
         _pkg_win._on_pause()
         assert _pkg_win._paused and _fake.gate.paused
         assert _pkg_win._pause_btn.text() == "继续"
-        assert _pkg_win._status_label.text() == "已暂停"
+        assert "已暂停" in _pkg_win._hint_label.text(), "暂停反馈走 hint 行"
         _pkg_win._on_pause()
         assert not _pkg_win._paused and not _fake.gate.paused
         assert _pkg_win._pause_btn.text() == "暂停"
@@ -13252,9 +13253,10 @@ def main():
     # 分隔线与清除按钮
     assert not hasattr(_pg_win, "_select_all_btn"), "底栏全选已移除"
     assert not hasattr(_pg_win, "_clear_btn"), "底栏清空已移除"
-    assert _pg_win._scan_badge.parent() is _pg_win._status_label.parent(), \
-        "扫描徽章应在「执行结果」行"
-    assert _pg_win._scan_badge.text() == "未扫描", "初始为未扫描态"
+    assert not hasattr(_pg_win, "_status_label"), "占位横杠状态标签已移除"
+    assert _pg_win._state_badge.parent() is _pg_win._log_clear_btn.parent(), \
+        "状态徽章应在「执行结果」行"
+    assert _pg_win._state_badge.text() == "未扫描", "初始为未扫描态"
     assert hasattr(_pg_win, "_log_clear_btn")
     _pg_win._log("上一段输出")
     _pg_win._log_break()

@@ -101,6 +101,7 @@ QLabel[htTextRole="mono"]      {{ color: {TEXT_2}; }}
 QLabel[htTextRole="success"]   {{ color: {SUCCESS_TEXT}; }}
 QLabel[htTextRole="warning"]   {{ color: {WARNING_TEXT}; }}
 QLabel[htTextRole="error"]     {{ color: {ERROR_TEXT}; }}
+QLabel[htTextRole="info"]      {{ color: {INFO}; }}
 
 QPushButton {{
     background-color: {INK_850};
@@ -539,6 +540,7 @@ def status_qss():
 QLabel[htTextRole="success"] {{ color: {SUCCESS_TEXT}; }}
 QLabel[htTextRole="warning"] {{ color: {WARNING_TEXT}; }}
 QLabel[htTextRole="error"]   {{ color: {ERROR_TEXT}; }}
+QLabel[htTextRole="info"]    {{ color: {INFO}; }}
 """)
 
 

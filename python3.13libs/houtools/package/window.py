@@ -81,6 +81,21 @@ _COL_STATE = 6
 # 类型列已并入状态列（2026-11-20 用户拍板：两列信息重复——
 # 「缓存（序列 50 帧）」vs「缓存目录 · 50 帧」），表格 7 列 → 6 列。
 
+# 「执行结果」状态徽章（2026-12-12 用户拍板：去掉占位横杠，扫描/打包状态
+# 合并为单一徽章；四态骨架 + 进行中/失败细分）：键 → (文案, htTextRole)。
+# 颜色由 qss 的 QLabel[htTextRole=…] 规则按 token 出，随主题外观联动。
+STATE_BADGES = {
+    "idle":         ("未扫描", "muted"),
+    "scanning":     ("扫描中", "info"),
+    "scanned":      ("扫描完成", "success"),
+    "scan_partial": ("扫描不完整", "warning"),
+    "scan_failed":  ("扫描失败", "error"),
+    "packing":      ("打包中", "info"),
+    "packed":       ("成功打包", "success"),
+    "cancelled":    ("已取消", "warning"),
+    "pack_failed":  ("打包失败", "error"),
+}
+
 # 扫描排除原因 → 展示文案（collect.collect 返回的统计键）
 _SKIP_LABELS = {
     "noise": "目录/记账路径",
@@ -119,7 +134,7 @@ QTableCornerButton::section {{
     background-color: {INK_850};
     border: none;
 }}
-QLabel#pkgHintLabel, QLabel#pkgStatusLbl {{
+QLabel#pkgHintLabel {{
     font-size: 11px;
 }}
 QPlainTextEdit#pkgLogView {{
@@ -152,10 +167,15 @@ QLabel#pkgHipLabel {{
     color: {TEXT_2};
     font-size: 11px;
 }}
-QLabel#pkgScanBadge {{
-    /* 纯文字状态（2026-12-11 用户反馈：不要边框卡片）——空文本时
-       不占位不画底；语义色走 htTextRole（muted/success/warning/error） */
-    font-size: 11px;
+QLabel#pkgStateBadge {{
+    /* 执行结果状态徽章（2026-12-12 用户反馈：去掉占位横杠，扫描/打包
+       状态合并一处，取值见 STATE_BADGES；同日反馈加粗加大要显眼——
+       状态是这行的主角，字号从 caption 11px 跳 section 档 15px，与 hint
+       行拉开层级）——纯文字不画底；语义色走 htTextRole（muted/info/
+       success/warning/error），随主题外观联动。面板字面本身就是
+       Alimama ShuHeiTi Bold，600 只在字体回退时兜底加粗 */
+    font-size: 15px;
+    font-weight: 600;
 }}
 QLabel#pkgResultTitle {{
     color: {TEXT};
@@ -721,7 +741,7 @@ class PackageProjectWindow(QWidget):
         self.setFocus()
         self._set_default_package_name()
         self._set_hint("点「扫描」收集当前工程用到的文件。")
-        self._set_status("—")
+        self._set_state_badge("idle")
         self._log("等待扫描…")
         self._scene_poll.start()
 
@@ -775,9 +795,8 @@ class PackageProjectWindow(QWidget):
         self._set_default_package_name()
         self._log_view.clear()
         self._update_status()
-        self._set_scan_badge("未扫描")
+        self._set_state_badge("idle")
         self._set_hip_label("")
-        self._set_status("—")
         self._set_hint(headline or
                        "已重置：点「扫描」重新收集当前工程用到的文件。")
         return dropped
@@ -1079,16 +1098,13 @@ class PackageProjectWindow(QWidget):
         # 结果面板
         result_row = QHBoxLayout()
         result_row.addWidget(QLabel("执行结果"))
-        self._status_label = QLabel("—")
-        self._status_label.setObjectName("pkgStatusLbl")
-        result_row.addWidget(self._status_label)
-        result_row.addSpacing(8)
-        # 扫描状态三态（2026-12-11 用户反馈：未扫描 / 扫描中… / 扫描完成，
-        # 另有不完整 / 失败）：纯文字 + 语义色，放「执行结果」行
-        self._scan_badge = QLabel("未扫描")
-        self._scan_badge.setObjectName("pkgScanBadge")
-        self._scan_badge.setProperty("htTextRole", "muted")
-        result_row.addWidget(self._scan_badge)
+        # 单一状态徽章（2026-12-12 用户反馈：去掉占位横杠「—」，扫描/打包
+        # 状态合并为一处，取值见 STATE_BADGES）：纯文字 + 语义色，色走
+        # htTextRole（qss 按 token 出色，随主题外观联动）
+        self._state_badge = QLabel("未扫描")
+        self._state_badge.setObjectName("pkgStateBadge")
+        self._state_badge.setProperty("htTextRole", "muted")
+        result_row.addWidget(self._state_badge)
         result_row.addStretch()
         # 清除打印框（2026-12-11 用户反馈）；分隔线见 _log_break
         # （连接放在 _log_view 创建之后，见下方）
@@ -1412,14 +1428,14 @@ class PackageProjectWindow(QWidget):
         if not root or not os.path.isabs(root):
             self._set_hint("$JOB 路径必须是绝对目录：{!r}".format(root),
                            error=True)
-            self._set_status("失败", ok=False)
+            self._set_state_badge("pack_failed")
             self._log("[失败] $JOB 路径不可用：{!r}".format(root))
             return False
         try:
             hou.putenv("JOB", root.replace("\\", "/"))
         except Exception as exc:
             self._set_hint("设置会话 $JOB 失败：{}".format(exc), error=True)
-            self._set_status("失败", ok=False)
+            self._set_state_badge("pack_failed")
             self._log("[失败] 设置会话 $JOB 失败：{}".format(exc))
             return False
         self._log("[信息] 本次会话 $JOB = {}（参数前缀与之同源）".format(root))
@@ -1450,12 +1466,14 @@ class PackageProjectWindow(QWidget):
             return
         self._log_view.appendPlainText("=" * 56)
 
-    def _set_status(self, text, ok=None):
-        """执行状态：ok=True 完成 / ok=False 失败 / None 进行中或中性。"""
-        self._status_label.setText(text)
-        self._status_label.setProperty(
-            "htTextRole", {True: "success", False: "error"}.get(ok, "muted"))
-        _repolish(self._status_label)
+    def _set_state_badge(self, state):
+        """执行结果状态徽章：STATE_BADGES 里的 (文案, htTextRole)。"""
+        if not hasattr(self, "_state_badge"):
+            return
+        text, role = STATE_BADGES.get(state, STATE_BADGES["idle"])
+        self._state_badge.setText(text)
+        self._state_badge.setProperty("htTextRole", role)
+        _repolish(self._state_badge)
 
     # ------------------------------------------------------------------
     def _docs_help_url(self):
@@ -1590,14 +1608,13 @@ class PackageProjectWindow(QWidget):
             candidates, skip_stats = collect.gather(
                 self._hip_dir, include_output, deep_output)
         except Exception as exc:                  # HOM 读取失败直接报
-            self._set_status("失败", ok=False)
+            self._set_state_badge("scan_failed")
             self._log("[失败] 扫描（读取场景）：{}".format(exc))
             return
         self._pending_skip_stats = skip_stats
         self._set_busy(True)
         self._run_label = "扫描中…"          # 暂停/继续恢复文案用（_on_pause）
-        self._set_status("—")                # 扫描态由徽章表达，不重复文案
-        self._set_scan_badge("扫描中…", "info")
+        self._set_state_badge("scanning")
         # 第 8 项：全窗口等待遮罩（marquee 进度条），文件检查在后台线程，
         # 主线程事件循环空闲，动画正常滚动，用户不会误以为卡死。
         self._scan_busy.show_over()
@@ -1616,20 +1633,18 @@ class PackageProjectWindow(QWidget):
         pending = getattr(self, "_pending_skip_stats", {}) or {}
         self._pending_skip_stats = {}
         if worker is not None and worker.cancelled:
-            self._set_status("已取消", ok=False)
-            self._set_scan_badge("扫描不完整", "warning")
+            self._set_state_badge("scan_partial")
             self._log("[失败] 已取消：扫描未完成")
             return
         if isinstance(skip_stats, dict) and skip_stats.get("error"):
-            self._set_status("失败", ok=False)
-            self._set_scan_badge("扫描失败", "error")
+            self._set_state_badge("scan_failed")
             self._log("[失败] 扫描（检查文件）：{}".format(skip_stats["error"]))
             return
         stats = dict(pending)
         for key, count in (skip_stats or {}).items():
             stats[key] = stats.get(key, 0) + count
         self._refs = list(refs or [])
-        self._set_scan_badge("扫描完成", "success")
+        self._set_state_badge("scanned")
         import hou as _hou_mod
         try:
             _hp = _hou_mod.hipFile.path()
@@ -2144,13 +2159,6 @@ class PackageProjectWindow(QWidget):
                 "{} · 搜索命中 {} / {}".format(
                     self._result_stats.text(), shown, total))
 
-    def _set_scan_badge(self, text, role="muted"):
-        if not hasattr(self, "_scan_badge"):
-            return
-        self._scan_badge.setText(text or "")
-        self._scan_badge.setProperty("htTextRole", role)
-        _repolish(self._scan_badge)
-
     def _selected_conflicts(self):
         """只按勾选引用重算布局冲突（报告 P2-01）。
 
@@ -2307,6 +2315,16 @@ class PackageProjectWindow(QWidget):
                 return True
         return super().eventFilter(obj, event)
 
+    def mousePressEvent(self, event):  # noqa: N802 — Qt 命名约定
+        """点空白区域收焦点（2026-12-12 用户反馈）：搜索框聚焦后，点窗口
+        背景、静态标签、卡片空白处焦点要离开输入框。QLabel / QFrame 等
+        NoFocus 控件默认忽略点击并把事件向上冒泡到窗口，这里统一接住；
+        表格 / 日志 / 按钮 / 输入类自己消费点击（点击本就移焦点），不受影响。
+        与初始焦点策略同向：空白处点击后窗口自己持焦（见 __init__ 注释）。"""
+        super().mousePressEvent(event)
+        if event.button() == Qt.LeftButton:
+            self.setFocus()
+
     def _ensure_manual_update(self, why):
         """切更新模式到 Manual（已 Manual 不动、不重复记）。
 
@@ -2362,7 +2380,7 @@ class PackageProjectWindow(QWidget):
             reason = "未设置" if not value else "不是绝对路径"
             self._set_hint("包根目录不可用：{} = {!r}（{}）。".format(
                 name, value, reason), error=True)
-            self._set_status("失败", ok=False)
+            self._set_state_badge("pack_failed")
             self._log("[失败] 包根目录不可用：{} = {!r}（{}）".format(
                 name, value, reason))
             return
@@ -2391,7 +2409,7 @@ class PackageProjectWindow(QWidget):
             self._log("[失败] 打包布局有冲突，已中止（未复制/改写任何文件）：")
             for text in conflicts:
                 self._log("  - " + text)
-            self._set_status("失败", ok=False)
+            self._set_state_badge("pack_failed")
             self._set_hint("布局冲突 {} 处：详见下方执行结果".format(
                 len(conflicts)), error=True)
             return
@@ -2441,7 +2459,7 @@ class PackageProjectWindow(QWidget):
 
         self._set_busy(True)
         self._run_label = "打包中…"
-        self._set_status(self._run_label)
+        self._set_state_badge("packing")
         # 开始新的打包：旧的会话记录立即作废（失败/取消后 zip 不可用）
         self._pack_session = None
         source_hip = "" if hou.hipFile.isNewFile() else hou.hipFile.path()
@@ -2476,7 +2494,7 @@ class PackageProjectWindow(QWidget):
 
         if worker is not None and worker.cancelled:
             self._zip_after_apply = False
-            self._set_status("已取消", ok=False)
+            self._set_state_badge("cancelled")
             self._log("[失败] 已取消：复制 {}/{}".format(copied, total))
             notify.info("打包已取消")
             return
@@ -2552,12 +2570,12 @@ class PackageProjectWindow(QWidget):
                 "source_hip": ctx.get("source_hip", ""),
                 "saved_hip": saved_path or ctx.get("source_hip", ""),
             }
-            self._set_status("完成", ok=True)
+            self._set_state_badge("packed")
             self._log("[完成] " + summary)
             notify.success("打包完成：" + summary)
         else:
             self._pack_session = None
-            self._set_status("失败", ok=False)
+            self._set_state_badge("pack_failed")
             self._log("[失败] " + summary + "（原因见上）")
             notify.error("打包有失败项：" + summary)
         self._update_status()
@@ -2784,7 +2802,7 @@ class PackageProjectWindow(QWidget):
         self._log_break()               # 新一段输出与历史记录分割
         self._set_busy(True)
         self._run_label = "压缩中…"
-        self._set_status(self._run_label)
+        self._set_state_badge("packing")
         worker = _ZipWorker(zip_path, base, package_dir, hip_path)
         worker.done.connect(self._on_zip_done)
         self._retire_worker(worker)
@@ -2798,11 +2816,11 @@ class PackageProjectWindow(QWidget):
         self._update_status()
         zip_path = worker.zip_path if worker is not None else ""
         if worker is not None and worker.cancelled:
-            self._set_status("已取消", ok=False)
+            self._set_state_badge("packed")
             self._log("[失败] 已取消：zip 未生成")
             return
         if error:
-            self._set_status("失败", ok=False)
+            self._set_state_badge("pack_failed")
             self._log("[失败] 生成 zip：{}".format(error))
             notify.error("打包失败：{}".format(error))
             return
@@ -2815,12 +2833,12 @@ class PackageProjectWindow(QWidget):
         except OSError:
             size = "?"
         if count == 0:
-            self._set_status("空包", ok=False)
+            self._set_state_badge("pack_failed")
             self._log("[警告] 已生成 {}，但没有归档任何文件（跳过 {} 个指向"
                       "包外的链接）".format(zip_path, skipped))
             self._set_hint("zip 为空，请检查包目录内容与链接边界", error=True)
             return
-        self._set_status("完成", ok=True)
+        self._set_state_badge("packed")
         text = "[完成] 已生成 {}（{}，{} 个文件）".format(zip_path, size, count)
         if skipped:
             text += "，跳过 {} 个指向包外的链接".format(skipped)
@@ -2863,14 +2881,15 @@ class PackageProjectWindow(QWidget):
             worker.gate.resume()
             self._paused = False
             self._pause_btn.setText("暂停")
-            self._set_status(self._run_label or "进行中…")
+            self._set_state_badge(
+                "scanning" if (self._run_label or "").startswith("扫描")
+                else "packing")
             self._set_hint("已继续：正在处理…")
             self._log("[信息] 已继续。")
         else:
             worker.gate.pause()
             self._paused = True
             self._pause_btn.setText("继续")
-            self._set_status("已暂停")
             self._set_hint("已暂停：点「继续」恢复，或点「中断」打断。")
             self._log("[信息] 已暂停：当前工作项完成后停住。")
         overlay = getattr(self, "_scan_busy", None)
@@ -2887,7 +2906,6 @@ class PackageProjectWindow(QWidget):
         self._pause_btn.setText("暂停")
         self._pause_btn.setEnabled(False)
         self._abort_btn.setEnabled(False)
-        self._set_status("中断中…")
         self._set_hint("已请求中断：当前工作项完成后停止。")
         self._log("[信息] 已请求中断（打断）：等待当前工作项结束…")
         overlay = getattr(self, "_scan_busy", None)
