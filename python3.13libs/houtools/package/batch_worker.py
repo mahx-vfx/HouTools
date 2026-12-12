@@ -216,7 +216,7 @@ def _process_one(index, hip_path, ticket, profile, run_dir):
         text = _engine.build_report(
             refs=active_refs, targets=pre.targets, plan=pre.plan,
             package_dir=pre.package_dir, package_name=package_name,
-            mode_text="批量打包（另存到包目录）", prefix=prefix,
+            prefix=prefix,
             stats="[{}] {}".format("完成" if ok else "失败", summary),
             failures=failures, notes=pre.notes,
             houdini_version=hou.applicationVersionString(),

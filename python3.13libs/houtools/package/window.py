@@ -1003,21 +1003,9 @@ class PackageProjectWindow(QWidget):
         row3.addWidget(self._reset_btn)
         layout.addLayout(row3)
 
-        # 生成方式固定「另存到包目录（原工程不动）」——2026-11-21 用户拍板
-        # 删除「覆盖当前工程」。这里只留一行静态说明，不再给可选项。
-        mode_row = QHBoxLayout()
-        mode_row.addWidget(QLabel("生成方式"))
-        mode_note = QLabel("另存到包目录（原工程不动）")
-        mode_note.setProperty("htTextRole", "muted")
-        mode_note.setToolTip(
-            "包内保留原文件名另存（靠包目录与原工程分隔）；磁盘上的原 hip "
-            "不会被改。"
-            "打包后参数按所选包根开头：$HIP → $HIP/…（不带包名，另存后 "
-            "$HIP 就是包目录）；$JOB → $JOB/<包名>/…。"
-            "两个包根都可在上方自定义输出目录，只改产物落点、不改参数写法")
-        mode_row.addWidget(mode_note)
-        mode_row.addStretch()
-        layout.addLayout(mode_row)
+        # 「生成方式」行已移除（2026-12-12 用户拍板）：唯一方式「另存到包
+        # 目录（原工程不动）」（2026-11-21 定稿，engine._save_scene 固定走
+        # 另存）作为隐含默认不再展示，打包日志同样不再写该行。
 
         # 搜索框 + 扫描结果统计行（SVG01）
         search_row = QHBoxLayout()
@@ -2414,7 +2402,6 @@ class PackageProjectWindow(QWidget):
                 len(conflicts)), error=True)
             return
         targets = list(all_targets)
-        mode_text = "另存到包目录（原工程不动）"
         root_label = "$" + root
         # 确认弹窗按用户拍板精简（2026-11-21）：生成方式固定、去掉所有
         #「环境变量指定 / 会话变量 / 持久化」文字，只说落点与参数改写。
@@ -2469,7 +2456,7 @@ class PackageProjectWindow(QWidget):
                            "base": base, "pkg": pkg,
                            "package_dir": package_dir,
                            "source_hip": source_hip,
-                           "mode_text": mode_text, "prefix": prefix,
+                           "prefix": prefix,
                            "plan": dict(plan), "notes": list(_notes)}
         worker = _CopyWorker(plan)
         worker.progress.connect(self._on_copy_progress)
@@ -2645,7 +2632,7 @@ class PackageProjectWindow(QWidget):
             text = engine.build_report(
                 refs=refs, targets=targets, plan=ctx.get("plan", {}),
                 package_dir=package_dir, package_name=ctx.get("pkg", ""),
-                mode_text=ctx.get("mode_text", ""), prefix=ctx.get("prefix", ""),
+                prefix=ctx.get("prefix", ""),
                 stats="[{}] {}".format("完成" if self._pack_session else "失败",
                                        summary),
                 failures=failures, notes=ctx.get("notes", []),

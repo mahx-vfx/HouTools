@@ -64,6 +64,11 @@ def apply_window_surface(widget, tokens=None, qss_builder=_REGISTER_AUTO):
     带 extra QSS 的窗口传自己的构建器（如
     ``lambda: qss.window_qss(_EXTRA_QSS)``——闭包内运行时取 qss 函数，
     Reload 后自动用新代码）；传 None 只打表面不登记。
+
+    **登记 ≠ 初始应用**：这里不打样式表，窗口构造时必须自己
+    ``setStyleSheet(builder())`` 应用一次（全项目契约，见 AGENTS 外观
+    条款）——漏了就只剩 palette 暗底，控件全部 Qt 默认色（2026-12-12
+    打包规则/批量/筛选窗口实漏，smoke 有 styleSheet 非空断言兜底）。
     """
     apply_window_palette(widget, tokens)
     if qss_builder is None:

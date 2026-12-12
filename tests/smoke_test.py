@@ -12223,12 +12223,12 @@ def main():
         # 报告：behavior_notes 非空才追加段落
         _rep_with = _pkg_engine.build_report(
             [_eref_one], _part.targets, _part.plan, _part.package_dir,
-            "pkg", "另存到包目录", "$HIP", "[完成] 测试",
+            "pkg", "$HIP", "[完成] 测试",
             behavior_notes=["[1] 序列 10 帧 → 只带 1001"])
         assert "打包行为结果" in _rep_with
         _rep_without = _pkg_engine.build_report(
             [_eref_one], _part.targets, _part.plan, _part.package_dir,
-            "pkg", "另存到包目录", "$HIP", "[完成] 测试")
+            "pkg", "$HIP", "[完成] 测试")
         assert "打包行为结果" not in _rep_without
     finally:
         shutil.rmtree(_eng_root, ignore_errors=True)
@@ -12870,6 +12870,7 @@ def main():
     from houtools.package import rules_ui as _pkg_rules_ui
     _editor = _pkg_rules_ui.RulesEditorWindow(profile=_sim_p)
     assert _editor.objectName() == "htWindow"
+    assert _editor.styleSheet(), "规则编辑器构造时应应用 QSS（只登记不应用=控件裸奔）"
     # UI 状态写回结构（结构是唯一来源）
     _collected = _editor.collect_profile()
     assert _collected["name"] == "测试"
@@ -13026,6 +13027,7 @@ def main():
     from houtools.package import discovery_ui as _pkg_disc_ui
 
     _bw = _pkg_batch_ui.BatchWindow(None)
+    assert _bw.styleSheet(), "批量窗口构造时应应用 QSS"
     assert _bw.objectName() == "htWindow"
     assert not _bw._start_btn.isEnabled(), "空队列不能开始"
     assert _bw.add_hips(["D:/a/shot_v001.hip", "D:/b/shot_v001.hip"]) == 2
@@ -13111,6 +13113,7 @@ def main():
     assert _ht_wm.close_all(), "菜单窗口应可无头关闭"
 
     _dw = _pkg_disc_ui.DiscoveryConfigWindow()
+    assert _dw.styleSheet(), "筛选配置窗口构造时应应用 QSS"
     assert _dw.objectName() == "htWindow"
     _dcfg = _dw.collect_config()
     assert _pkg_disc.validate_config(_dcfg) == ["未添加任何根目录"]
@@ -13375,7 +13378,7 @@ def main():
     ], _entries
     _agg_text = pkg_collect.build_package_log(
         refs=[], plan=_seq_plan, targets=[], stats="", package_dir="C:/pkg",
-        package_name="pack", mode_text="", prefix="$HIP")
+        package_name="pack", prefix="$HIP")
     assert "（3 个文件）" in _agg_text and "a.0001.exr" not in _agg_text, \
         "序列帧必须按目录聚合，不逐文件列"
     assert "D:/p/other/one.jpg  ->  C:/pkg/tex/one.jpg" in _agg_text
@@ -13387,7 +13390,7 @@ def main():
     _log_text = pkg_collect.build_package_log(
         refs=[_ref_a], plan=_sel_plan, targets=["$HIP/tex/a.jpg"],
         stats="[完成] 复制 1/1", package_dir="C:/pkg/xxx-pack",
-        package_name="xxx-pack", mode_text="另存到包目录", prefix="$HIP",
+        package_name="xxx-pack", prefix="$HIP",
         failures=["复制 x.jpg：拒绝访问"], notes=["D:/q 已改名"],
         houdini_version="22.0.466")
     assert "node_path" not in _log_text and "/obj/a:file" in _log_text
@@ -13459,7 +13462,7 @@ def main():
                               abs_path="D:/hip/geo/v1/cache.0018.bgeo.sc",
                               rewrite_dir=True)],
         plan={}, targets=["$HIP/geo"], stats="", package_dir="C:/pkg",
-        package_name="pack", mode_text="", prefix="$HIP")
+        package_name="pack", prefix="$HIP")
     assert "源: $HIP/geo" in _fc_log and "扫描: D:/hip/geo" in _fc_log, _fc_log
     print("package filecache display raw OK")
 

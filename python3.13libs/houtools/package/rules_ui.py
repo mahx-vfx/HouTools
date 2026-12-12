@@ -543,8 +543,12 @@ class _BehaviorRow(QFrame):
 
 
 def _build_qss():
-    """窗口 QSS = 基础表 + 配置面板公共片段（Reload 后运行时解析）。"""
-    return qss.window_qss(qss.panel_qss())
+    """窗口 QSS = 基础表 + 配置面板公共片段 + 表格片段（Reload 后运行时解析）。
+
+    基础表不含 QTableWidget 样式（那是可选的 table_qss）——模拟预览表
+    不加就是白底，与整窗主题脱节。
+    """
+    return qss.window_qss(qss.panel_qss() + qss.table_qss())
 
 
 class RulesEditorWindow(QWidget):
@@ -554,7 +558,14 @@ class RulesEditorWindow(QWidget):
         super().__init__(parent, Qt.Window)
         self.setObjectName("htWindow")
         components.apply_window_surface(self, qss_builder=_build_qss)
+        # apply_window_surface 只登记重刷不应用初始 QSS（见其 docstring），
+        # 构造时必须自己应用一次——漏了只剩 palette 暗底，控件全是默认色。
+        self.setStyleSheet(_build_qss())
         fonts.apply(self)
+        # 首开不落焦点到控件（与主窗口 2026-12-07 策略同源）：show 前
+        # 窗口自己持焦，激活时不会抓 tab 序首控件——否则「保存方案」
+        # 主按钮带着蓝焦点环亮相，像警示态。
+        self.setFocus()
         self.setWindowTitle("资产打包规则")
         self.setMinimumSize(1040, 640)
         self.resize(1280, 800)

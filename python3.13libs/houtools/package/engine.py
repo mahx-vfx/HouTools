@@ -466,7 +466,7 @@ def _discard(path):
 # ----------------------------------------------------------------------
 # 报告生成（纯文本）
 # ----------------------------------------------------------------------
-def build_report(refs, targets, plan, package_dir, package_name, mode_text,
+def build_report(refs, targets, plan, package_dir, package_name,
                  prefix, stats, failures=None, notes=None,
                  houdini_version="", behavior_notes=None):
     """生成写入包目录的打包日志文本。
@@ -477,7 +477,7 @@ def build_report(refs, targets, plan, package_dir, package_name, mode_text,
     text = collect.build_package_log(
         refs=refs, plan=plan, targets=targets, stats=stats,
         package_dir=package_dir, package_name=package_name,
-        mode_text=mode_text, prefix=prefix, failures=failures,
+        prefix=prefix, failures=failures,
         notes=notes, houdini_version=houdini_version)
     if not behavior_notes:
         return text

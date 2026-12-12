@@ -1279,13 +1279,13 @@ def build_file_report(refs, title="", meta_lines=None):
 
 
 def build_package_log(refs, plan, targets, stats, package_dir, package_name,
-                      mode_text, prefix, failures=None, notes=None,
+                      prefix, failures=None, notes=None,
                       houdini_version=""):
     """生成写入包目录的打包日志文本（纯函数，无 hou/Qt 依赖）。
 
     首部为仓库地址行（``REPO_URL`` 常量）；首行「<时间> 由开源工具
     HouTools · Pack Project 打包生成」由调用方拼（时间戳只在会话里取），
-    这里保持纯函数。内容含：包目录、包名、Houdini 版本、包根前缀、生成方式、
+    这里保持纯函数。内容含：包目录、包名、Houdini 版本、包根前缀、
     逐条引用（节点:参数 → 目标）、复制计划、失败项、改名说明、汇总。
     ``houdini_version`` 由调用方从 ``hou.applicationVersionString()`` 取，
     为空时不打该行（无头测试不传）。
@@ -1300,7 +1300,6 @@ def build_package_log(refs, plan, targets, stats, package_dir, package_name,
     if houdini_version:
         lines.append("Houdini  : {}".format(houdini_version))
     lines.append("包根前缀 : {}".format(prefix))
-    lines.append("生成方式 : {}".format(mode_text))
     lines.append("-" * 60)
     lines.append("引用清单（共 {} 条）:".format(len(refs)))
     for index, ref in enumerate(refs):

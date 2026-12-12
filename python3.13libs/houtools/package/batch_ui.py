@@ -103,7 +103,13 @@ class BatchWindow(QWidget):
         super().__init__(parent, Qt.Window)
         self.setObjectName("htWindow")
         components.apply_window_surface(self, qss_builder=_build_qss)
+        # apply_window_surface 只登记重刷不应用初始 QSS（见其 docstring），
+        # 构造时必须自己应用一次——漏了只剩 palette 暗底，控件全是默认色。
+        self.setStyleSheet(_build_qss())
         fonts.apply(self)
+        # 首开不落焦点到控件（与主窗口 2026-12-07 策略同源）：窗口自己
+        # 持焦，激活时不抓 tab 序首控件，避免控件带着蓝焦点环亮相。
+        self.setFocus()
         self.setWindowTitle("批量工程打包")
         self.setMinimumSize(1040, 640)
         self.resize(1280, 780)
