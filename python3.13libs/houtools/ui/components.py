@@ -78,6 +78,24 @@ def apply_window_surface(widget, tokens=None, qss_builder=_REGISTER_AUTO):
         widget, None if qss_builder is _REGISTER_AUTO else qss_builder)
 
 
+class BlankClickFocusMixin:
+    """点空白收焦点混入（窗口根部件用）。
+
+    输入控件（搜索框 / 方案名 / 输出目录…）聚焦后，点窗口背景、静态
+    标签、卡片空白处焦点要能收走：QLabel / QFrame 等 NoFocus 控件默认
+    忽略点击并把事件向上冒泡到窗口，混入在窗口层接住左键、把焦点收回
+    窗口本身。表格 / 日志 / 按钮 / 输入类自己消费点击（点击本就移焦点），
+    不受影响。与「首开窗口自持焦点」策略同向。
+
+    用法：``class MyWindow(BlankClickFocusMixin, QtWidgets.QWidget)``。
+    """
+
+    def mousePressEvent(self, event):  # noqa: N802 — Qt 命名约定
+        super().mousePressEvent(event)
+        if event.button() == QtCore.Qt.LeftButton:
+            self.setFocus()
+
+
 def set_field_invalid(widget, invalid, tooltip=""):
     """切换单个控件的字段级红框（动态属性 ``htInvalid``）。
 

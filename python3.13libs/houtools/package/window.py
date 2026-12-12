@@ -645,7 +645,7 @@ class _ProfileCombo(QComboBox):
         super().showPopup()
 
 
-class PackageProjectWindow(QWidget):
+class PackageProjectWindow(components.BlankClickFocusMixin, QWidget):
     """工程打包主窗口（窗口模式）/ 工具页（embedded=True 页面模式）。"""
 
     def __init__(self, parent=None, embedded=False):
@@ -2302,16 +2302,6 @@ class PackageProjectWindow(QWidget):
                 self._table.selectAll()
                 return True
         return super().eventFilter(obj, event)
-
-    def mousePressEvent(self, event):  # noqa: N802 — Qt 命名约定
-        """点空白区域收焦点（2026-12-12 用户反馈）：搜索框聚焦后，点窗口
-        背景、静态标签、卡片空白处焦点要离开输入框。QLabel / QFrame 等
-        NoFocus 控件默认忽略点击并把事件向上冒泡到窗口，这里统一接住；
-        表格 / 日志 / 按钮 / 输入类自己消费点击（点击本就移焦点），不受影响。
-        与初始焦点策略同向：空白处点击后窗口自己持焦（见 __init__ 注释）。"""
-        super().mousePressEvent(event)
-        if event.button() == Qt.LeftButton:
-            self.setFocus()
 
     def _ensure_manual_update(self, why):
         """切更新模式到 Manual（已 Manual 不动、不重复记）。

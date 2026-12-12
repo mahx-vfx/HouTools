@@ -12871,6 +12871,17 @@ def main():
     _editor = _pkg_rules_ui.RulesEditorWindow(profile=_sim_p)
     assert _editor.objectName() == "htWindow"
     assert _editor.styleSheet(), "规则编辑器构造时应应用 QSS（只登记不应用=控件裸奔）"
+    # 点空白收焦点（2026-12-12 用户反馈）：NoFocus 控件点击冒泡到窗口层接住
+    from PySide6.QtCore import QPointF as _QPointF, QEvent as _QEvent, Qt as _QtB
+    from PySide6.QtGui import QMouseEvent as _QMouseEvent
+    _press = _QMouseEvent(
+        _QEvent.Type.MouseButtonPress, _QPointF(8, 8), _QPointF(8, 8),
+        _QtB.MouseButton.LeftButton, _QtB.MouseButton.LeftButton,
+        _QtB.KeyboardModifier.NoModifier)
+    _editor._name.setFocus()
+    assert _editor.focusWidget() is _editor._name
+    _editor.mousePressEvent(_press)
+    assert _editor.focusWidget() is _editor, "点空白应把焦点收回窗口"
     # UI 状态写回结构（结构是唯一来源）
     _collected = _editor.collect_profile()
     assert _collected["name"] == "测试"
@@ -13028,6 +13039,39 @@ def main():
 
     _bw = _pkg_batch_ui.BatchWindow(None)
     assert _bw.styleSheet(), "批量窗口构造时应应用 QSS"
+    _bw._search.setFocus()
+    assert _bw.focusWidget() is _bw._search
+    _bw.mousePressEvent(_press)
+    assert _bw.focusWidget() is _bw, "点空白应把焦点收回窗口"
+
+    # 内置「全部打包」（2026-12-12 用户拍板）：批量下拉首项，哨兵不落盘；
+    # 空规则 + 未匹配纳入 = 全命中（行为层默认全量选中，无需人工勾选）
+    _allpack = _pkg_profile.builtin_all_pack()
+    assert _allpack["name"] == "全部打包"
+    assert _allpack["default_unmatched_action"] == "include"
+    assert _allpack["id"] == "builtin-all-pack" and _allpack["fingerprint"]
+    assert _bw._profile_combo.itemData(0) == _pkg_profile.ALL_PACK_SENTINEL
+    assert _bw._profile_combo.currentText() == "全部打包"
+    _ap_refs = [_rref(files=["a.0001.bgeo.sc"]),
+                _rref(raw="D:/p/t.exr", files=["t.exr"], token="")]
+    assert all(v.included for v in _pkg_rules.evaluate_all(
+        _ap_refs, _allpack, "D:/p")), "全部打包应命中所有资产"
+
+    # hython 下拉（2026-12-12 用户拍板）：首项 $HFS（扫盘兜底已取消）+
+    # Automation apps 同目录项；构造即校验存在性（缺失走 htInvalid 警示）
+    assert _bw._hython_combo.objectName() == "pkgHythonCombo"
+    assert _bw._hython_combo.itemText(0) == "当前 Houdini（$HFS）"
+    _hython0 = _bw._hython_combo.itemData(0)
+    assert not _hython0 or os.path.isfile(_hython0), "首项路径必须真实存在"
+    assert hasattr(_bw, "_hython_info_btn"), "ⓘ 信息按钮应存在"
+    assert "hython" in _bw._hython_info_btn.toolTip(), \
+        "信息 tooltip 应随状态填充"
+    if _hython0:
+        assert _bw._hython_combo.property("htInvalid") is not True, \
+            "存在的 hython 不应标警示"
+    else:
+        assert _bw._hython_combo.property("htInvalid") is True, \
+            "无可用 hython 时应标警示"
     assert _bw.objectName() == "htWindow"
     assert not _bw._start_btn.isEnabled(), "空队列不能开始"
     assert _bw.add_hips(["D:/a/shot_v001.hip", "D:/b/shot_v001.hip"]) == 2

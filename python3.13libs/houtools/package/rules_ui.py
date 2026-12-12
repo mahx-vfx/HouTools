@@ -551,7 +551,7 @@ def _build_qss():
     return qss.window_qss(qss.panel_qss() + qss.table_qss())
 
 
-class RulesEditorWindow(QWidget):
+class RulesEditorWindow(components.BlankClickFocusMixin, QWidget):
     """资产规则编辑器（独立配置窗口，左右分栏）。"""
 
     def __init__(self, profile=None, on_saved=None, parent=None):

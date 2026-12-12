@@ -281,7 +281,11 @@ def main():
     run_dir = ticket.get("run_dir") or os.path.dirname(ticket_path)
     _PROGRESS_PATH = os.path.join(run_dir, "progress.jsonl")
 
-    profile = _profile.load_profile(ticket.get("profile_path", ""))
+    ticket_profile_path = ticket.get("profile_path", "")
+    if ticket_profile_path == _profile.ALL_PACK_SENTINEL:
+        profile = _profile.builtin_all_pack()    # 内置「全部打包」不落盘
+    else:
+        profile = _profile.load_profile(ticket_profile_path)
     if profile is None:
         print("方案读取失败: {}".format(ticket.get("profile_path")),
               flush=True)

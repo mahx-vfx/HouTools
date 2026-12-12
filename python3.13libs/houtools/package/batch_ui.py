@@ -21,20 +21,22 @@ from __future__ import annotations
 
 import os
 import queue
+import json
 import threading
 import time
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QPlainTextEdit, QPushButton, QProgressBar, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QTableWidgetItem, QToolTip, QVBoxLayout, QWidget,
 )
 
+from houtools.core.constants import SETTINGS_DIR
 from houtools.core.log import get_logger
 from houtools.package import batch as _batch
 from houtools.package import profile as _profile
-from houtools.ui import components, dialogs, fonts, notify, qss, qtcompat
+from houtools.ui import components, dialogs, fonts, icons, notify, qss, qtcompat
 
 log = get_logger("package.batch_ui")
 
@@ -45,30 +47,96 @@ SOURCE_DISCOVERY = "工程筛选结果"
 
 
 def _find_hython():
-    """定位 hython 可执行文件（``$HFS/bin/hython.exe``）。"""
+    """当前会话自带的 hython（``$HFS/bin/hython.exe``）；拿不到返回空串。
+
+    不扫盘兜底（2026-12-12 用户拍板）：隐式猜版本不可控，跨版本打包
+    交给 Automation_Config.json 的 apps 配置显式选择；$HFS 拿不到时
+    下拉只剩 Automation 项，缺失由警示框标出。
+    """
     hfs = os.environ.get("HFS") or ""
-    candidates = []
-    if hfs:
-        candidates.append(os.path.join(hfs, "bin", "hython.exe"))
-    for base in (r"C:\Program Files\Side Effects Software",
-                 r"D:\Program Files\Side Effects Software"):
-        if os.path.isdir(base):
-            try:
-                names = sorted(os.listdir(base), reverse=True)
-            except OSError:
-                continue
-            for name in names:
-                if name.startswith("Houdini "):
-                    candidates.append(
-                        os.path.join(base, name, "bin", "hython.exe"))
-    for path in candidates:
-        if os.path.isfile(path):
-            return path
-    return ""
+    if not hfs:
+        return ""
+    path = os.path.join(hfs, "bin", "hython.exe")
+    return path if os.path.isfile(path) else ""
+
+
+def _make_icon_button(rel_name, tooltip, fallback_text):
+    """22×22 无边框图标按钮（视频转序列编码器 ⓘ 同款，Automation 同源）。
+
+    图标经 icons.svg_icon 离屏渲染；QtSvg 缺失/渲染失败回退文字
+    （仅极端环境，正常环境都有 QtSvg）。
+    """
+    btn = QPushButton()
+    btn.setObjectName("iconBtn")
+    btn.setFixedSize(22, 22)
+    btn.setToolTip(tooltip)
+    icon = icons.svg_icon(rel_name)
+    if icon is not None:
+        btn.setIcon(icon)
+        btn.setIconSize(QSize(16, 16))
+    else:
+        btn.setText(fallback_text)
+    btn.setStyleSheet(
+        "QPushButton { border: none; padding: 0px; background: transparent; }"
+        "QPushButton:hover { background: rgba(255,255,255,0.15); "
+        "border-radius: 3px; }"
+    )
+    return btn
+
+
+AUTOMATION_CONFIG_FILE = "Automation_Config.json"
+
+
+def _automation_hythons():
+    """Automation_Config.json 的 apps 键 → ``[(id, hython 路径)]``。
+
+    apps 的 exe 指向 ``<安装>/bin/`` 下的启动器（houdini*.exe），hython 在
+    **同目录**。只收文件名 houdini* 开头的应用（自动化里其他软件不适用）；
+    配置缺失 / 损坏 / 键位不对 → 空列表（用户可能没配过，静默降级，下拉
+    只剩 $HFS 项）。直读 JSON 不 import automation 模块——避免 reload
+    依赖序把 automation 排到 package 之前。
+    """
+    path = os.path.join(str(SETTINGS_DIR), AUTOMATION_CONFIG_FILE)
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as exc:
+        log.debug("读 Automation 配置失败（忽略，只剩 $HFS 项）: %s", exc)
+        return []
+    apps = data.get("apps") if isinstance(data, dict) else None
+    out = []
+    for app in apps or []:
+        if not isinstance(app, dict):
+            continue
+        exe = str(app.get("exe") or "").strip()
+        app_id = str(app.get("id") or "").strip()
+        if not exe or not app_id:
+            continue
+        if not os.path.basename(exe.replace("\\", "/")).lower() \
+                .startswith("houdini"):
+            continue                      # 非 Houdini 应用（其他软件）
+        out.append((app_id, os.path.join(os.path.dirname(exe), "hython.exe")))
+    return out
+
+
+class _HythonCombo(QComboBox):
+    """hython 下拉：弹开时重扫候选（同 _ProfileCombo 的弹开重枚举模式）。
+
+    Automation_Config.json 可能被随时编辑，窗口常驻单例不能只靠构建期
+    填充一次。
+    """
+
+    def __init__(self, refresh, parent=None):
+        super().__init__(parent)
+        self._refresh = refresh
+
+    def showPopup(self):
+        self._refresh()
+        super().showPopup()
 
 
 def _build_qss():
-    """窗口 QSS = 基础表 + 配置面板公共片段 + 表格强化（Reload 后解析）。"""
+    """窗口 QSS = 基础表 + 配置面板公共片段 + 表格强化 + hython 警示框。"""
     extra = qss.panel_qss() + qss.render("""
 QTableWidget {
     background-color: {FIELD};
@@ -93,10 +161,10 @@ QTableCornerButton::section {
     border: none;
 }
 """)
-    return qss.window_qss(extra)
+    return qss.window_qss(extra + qss.field_invalid_qss("pkgHythonCombo"))
 
 
-class BatchWindow(QWidget):
+class BatchWindow(components.BlankClickFocusMixin, QWidget):
     """批量工程打包主面板。"""
 
     def __init__(self, parent=None):
@@ -189,9 +257,27 @@ class BatchWindow(QWidget):
         self._pkg_edit.setFixedWidth(120)
         row2.addWidget(self._pkg_edit)
         row2.addWidget(QLabel("hython"))
-        self._hython_edit = QLineEdit(_find_hython())
-        self._hython_edit.setPlaceholderText("hython.exe 绝对路径")
-        row2.addWidget(self._hython_edit, 1)
+        # hython 下拉（2026-12-12 用户拍板，原单行输入框）：首项 = 当前
+        # Houdini（$HFS → 扫盘兜底），其余来自 Automation_Config.json 的
+        # apps 键（应用同目录 hython.exe）。弹开重扫、换选即检存在性，
+        # 缺失按字段级警示标（与 Automation 路径校验同表现）。
+        self._hython_combo = _HythonCombo(self._refresh_hython_items)
+        self._hython_combo.setObjectName("pkgHythonCombo")
+        self._hython_combo.setToolTip(
+            "批量用的无头 Houdini 解释器。\n"
+            "首项「当前 Houdini（$HFS）」自动取当前会话自带版本；其余项来自\n"
+            "{} 的 apps 键（应用同目录的 hython.exe），弹开下拉重新扫描；\n"
+            "选中项文件缺失会以警示框标出。".format(
+                os.path.join(str(SETTINGS_DIR), AUTOMATION_CONFIG_FILE)))
+        self._hython_combo.currentIndexChanged.connect(self._validate_hython)
+        self._hython_combo.setFixedWidth(220)   # 候选都是短 ID，不占满行
+        row2.addWidget(self._hython_combo)
+        # ⓘ 信息按钮（视频转序列编码器旁同款）：悬停 tooltip / 点击强弹，
+        # 显示当前选用的 hython 路径与存在状态，随换选/重扫刷新
+        self._hython_info_btn = _make_icon_button("info.svg", "", "i")
+        self._hython_info_btn.clicked.connect(self._show_hython_info)
+        row2.addWidget(self._hython_info_btn)
+        self._refresh_hython_items()   # 初次填充 + 存在性校验 + 信息刷新
         top_layout.addLayout(row2)
         root.addWidget(top)
 
@@ -336,7 +422,11 @@ class BatchWindow(QWidget):
     def _reload_profiles(self, select_path=""):
         self._profile_combo.blockSignals(True)
         self._profile_combo.clear()
-        self._profile_combo.addItem("（不套方案）", "")
+        # 首项 = 内置「全部打包」（2026-12-12 用户拍板）：批量无人值守必须
+        # 有方案替人决定，占位项「（不套方案）」已移除；哨兵路径不落盘，
+        # 由 batch.py / batch_worker 识别。
+        self._profile_combo.addItem(_profile.ALL_PACK_NAME,
+                                    _profile.ALL_PACK_SENTINEL)
         target = 0
         for item in _profile.list_profiles():
             self._profile_combo.addItem(item["name"], item["path"])
@@ -345,6 +435,58 @@ class BatchWindow(QWidget):
         self._profile_combo.setCurrentIndex(target)
         self._profile_combo.blockSignals(False)
         self._refresh_profile_echo()
+
+    def _refresh_hython_items(self):
+        """重扫 hython 候选：首项 $HFS 链，其余 Automation apps 同目录项。
+
+        只重建条目、按路径保持当前选中（全程 blockSignals），重建后立即
+        校验存在性——Automation_Config.json 随时可被编辑。
+        """
+        keep = self._hython_combo.currentData() or ""
+        self._hython_combo.blockSignals(True)
+        self._hython_combo.clear()
+        self._hython_combo.addItem("当前 Houdini（$HFS）", _find_hython())
+        for app_id, hython_path in _automation_hythons():
+            if hython_path and self._hython_combo.findData(hython_path) < 0:
+                self._hython_combo.addItem(app_id, hython_path)
+        idx = self._hython_combo.findData(keep)
+        self._hython_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self._hython_combo.blockSignals(False)
+        self._validate_hython()
+
+    def _hython_info_text(self):
+        """信息按钮 tooltip：当前选用的 hython 路径与存在状态。"""
+        path = self._hython_combo.currentData() or ""
+        if not path:
+            return ("未找到 hython.exe：$HFS 不可用，且 "
+                    "Automation_Config.json 未配置 Houdini 应用")
+        state = "存在，可直接用于打包" if os.path.isfile(path) \
+            else "不存在（该版本无法用于打包）"
+        return "当前 hython：{}\n{}".format(path, state)
+
+    def _show_hython_info(self):
+        """点击同样弹出路径详情（悬停由 Qt 原生 tooltip 覆盖）。"""
+        QToolTip.showText(
+            self._hython_info_btn.mapToGlobal(
+                self._hython_info_btn.rect().center()),
+            self._hython_info_btn.toolTip(),
+            self._hython_info_btn)
+
+    def _validate_hython(self, *_args):
+        """换选 / 重扫即检存在性：缺失按字段级警示标出（htInvalid）。
+
+        与 Automation 路径校验同表现（set_field_invalid：2px 警示边 +
+        悬停说明，恢复时还原基础 tooltip）。开始打包仍有 isfile 终检。
+        """
+        path = self._hython_combo.currentData() or ""
+        missing = not path or not os.path.isfile(path)
+        self._hython_info_btn.setToolTip(self._hython_info_text())
+        components.set_field_invalid(
+            self._hython_combo, missing,
+            "" if not missing else
+            "hython.exe 不存在：{}\n换选其他版本，或在 "
+            "Automation_Config.json 里修正对应应用的路径".format(
+                path or "（未找到任何 hython）"))
 
     def _refresh_profile_echo(self, *_args):
         name = self._profile_combo.currentText()
@@ -517,17 +659,12 @@ class BatchWindow(QWidget):
             dialogs.warn(self, "批量工程打包",
                          "请选择已存在的批量产物根目录。")
             return
-        hython = self._hython_edit.text().strip()
+        hython = self._hython_combo.currentData() or ""
         if not hython or not os.path.isfile(hython):
             dialogs.warn(self, "批量工程打包",
                          "找不到 hython.exe，请检查路径。")
             return
         profile_path = self._profile_combo.currentData() or ""
-        if not profile_path:
-            dialogs.warn(self, "批量工程打包",
-                         "批量模式必须选择一个打包方案"
-                         "（无人值守不能靠手动勾选）。")
-            return
 
         # 勾选子集按队列顺序提交；run_dir 由 GUI 预生成（暂停标志文件要落这里）
         self._active_rows = [row for row in sorted(self._selected)

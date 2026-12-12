@@ -183,7 +183,7 @@ def _build_qss():
     return qss.window_qss(qss.panel_qss() + qss.table_qss())
 
 
-class DiscoveryConfigWindow(QWidget):
+class DiscoveryConfigWindow(components.BlankClickFocusMixin, QWidget):
     """工程筛选规则配置（独立窗口，左右分栏）。"""
 
     def __init__(self, config=None, on_scanned=None, parent=None):
@@ -748,7 +748,7 @@ class DiscoveryConfigWindow(QWidget):
         super().closeEvent(event)
 
 
-class DiscoveryResultWindow(QWidget):
+class DiscoveryResultWindow(components.BlankClickFocusMixin, QWidget):
     """工程筛选结果（真实文件系统扫描数据，SVG04）。"""
 
     def __init__(self, config, result, on_queued=None, parent=None):

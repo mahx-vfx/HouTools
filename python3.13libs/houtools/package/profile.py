@@ -115,6 +115,29 @@ def new_behavior(name="", action_type="frames", who=None, **params):
 
 
 # ----------------------------------------------------------------------
+# 内置方案「全部打包」（批量面板默认首项，2026-12-12 用户拍板）
+# ----------------------------------------------------------------------
+ALL_PACK_NAME = "全部打包"
+ALL_PACK_SENTINEL = "builtin:all-pack"   # 下拉里的哨兵 data，不对应磁盘文件
+
+
+def builtin_all_pack():
+    """内置方案「全部打包」：纳入所有扫描到的资产，不带行为规则。
+
+    批量无人值守必须有规则替人决定，"全都要"也是一套规则——空规则集 +
+    未匹配默认纳入 = 全进包（``evaluate_all`` 全命中，行为层默认全量
+    选中）。**不落盘**：代码即定义，不与用户方案库互踩；批量链路按
+    ``ALL_PACK_SENTINEL`` 识别（batch.py 取 id/指纹、batch_worker 加载），
+    用户方案照常读 JSON。
+    """
+    data = new_profile(ALL_PACK_NAME)
+    data["id"] = "builtin-all-pack"
+    data["default_unmatched_action"] = "include"
+    data["fingerprint"] = fingerprint(data)
+    return data
+
+
+# ----------------------------------------------------------------------
 # 指纹
 # ----------------------------------------------------------------------
 def fingerprint(profile):

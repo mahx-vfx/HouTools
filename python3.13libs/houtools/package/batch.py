@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 
 from houtools.core.constants import PROJECT_ROOT
 from houtools.core.log import get_logger
+from houtools.package import profile as _profile
 
 log = get_logger("package.batch")
 
@@ -281,7 +282,10 @@ def run_batch(hips, profile_path, output_root, hython_exe,
     result_path = os.path.join(run_dir, "result.json")
     progress_path = os.path.join(run_dir, "progress.jsonl")
 
-    profile = read_json(profile_path) or {}
+    if profile_path == _profile.ALL_PACK_SENTINEL:    # 内置「全部打包」不落盘
+        profile = _profile.builtin_all_pack()
+    else:
+        profile = read_json(profile_path) or {}
     result.profile_id = profile.get("id", "")
     result.profile_fingerprint = profile.get("fingerprint", "")
     ticket = new_ticket(hips, profile_path, output_root, package_name,

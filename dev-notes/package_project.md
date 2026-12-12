@@ -745,9 +745,28 @@ zip 标志时直接打开；「打包+zip」等 `_on_zip_done()` 压缩成功后
 工程筛选在独立窗口。菜单：`Package Rules...` / `Package Batch...`（主菜单，
 标签英文）。
 
+**内置方案「全部打包」（2026-12-12 用户拍板）**：批量下拉首项，占位项
+「（不套方案）」移除（它会被开始校验拦下，纯困惑源）。`profile.builtin_all_pack()`
+= 空规则集 + 未匹配默认纳入（全命中）+ 无行为规则（行为层默认全量选中），
+**不落盘**——下拉 data 是哨兵路径 `builtin:all-pack`，`batch.run_batch`
+按哨兵取 id/指纹写 ticket，`batch_worker` 按哨兵走构造而非读盘；用户
+方案照常读 JSON。开始前的「必须选方案」校验随之删除（首项永远有效）。
+
 **批量面板线程模型**：`threading.Thread` 跑 `batch.run_batch`，`queue.Queue`
 + `QTimer(200ms)` 回主线程更新表格——**不阻塞 GUI 主线程**（AGENTS 铁律）。
 `stop_event` 协作式取消；`is_close_deferred()` + `closeEvent` 实现延迟关闭。
 
-**hython 自动定位**：`$HFS/bin/hython.exe` → `C:/D: Program Files/Side
-Effects Software/Houdini */bin/hython.exe`。
+**hython 下拉（2026-12-12 用户拍板，原单行输入框）**：首项「当前 Houdini
+（$HFS）」走 `$HFS/bin/hython.exe`（**扫盘兜底已取消**——隐式猜版本不可控，
+$HFS 拿不到就只剩 Automation 项）；其余项读
+`{SETTINGS_DIR}/Automation_Config.json` 的 `apps` 键——
+id 作显示名、**应用 exe 同目录**找 hython.exe，只收文件名 houdini* 开头的
+应用，配置缺失/损坏静默降级只剩 $HFS 项。下拉固定 220px；右侧 ⓘ 按钮
+（`icons/info.svg`，视频转序列编码器同款 22×22）悬停 tooltip / 点击强弹，
+显示当前 hython 路径与存在状态，随换选/重扫刷新。下拉是 `_HythonCombo`：
+**弹开重扫**（Automation_Config.json 随时可被编辑，同 _ProfileCombo 模式），
+换选即检存在性——缺失走字段级 `htInvalid` 警示
+（`qss.field_invalid_qss("pkgHythonCombo")`，
+`set_field_invalid` 与 Automation 路径校验同表现）；开始打包仍有 isfile 终检。
+直读 JSON 不 import automation 模块——避免 reload 依赖序把 automation 排到
+package 之前。
