@@ -33,7 +33,7 @@ from houtools.core.log import get_logger
 from houtools.package import behavior as _behavior
 from houtools.package import profile as _profile
 from houtools.package import rules as _rules
-from houtools.ui import components, dialogs, fonts, qss, theme
+from houtools.ui import components, dialogs, fonts, qss, qtcompat, theme
 
 log = get_logger("package.rules_ui")
 
@@ -457,7 +457,7 @@ class _BehaviorRow(QFrame):
 
         self._name = QLineEdit(rule.get("name", ""))
         self._name.setPlaceholderText(
-            "行为名称（写进报告）；条件全部满足才执行，命中资产方案是总前置条件")
+            "行为名称（写进报告）；条件全部满足才执行，命中打包方案是总前置条件")
         self._name.textChanged.connect(self._mark_changed)
         layout.addWidget(self._name)
 
@@ -790,11 +790,14 @@ class RulesEditorWindow(QWidget):
         self._sim_table.verticalHeader().setVisible(False)
         self._sim_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self._sim_table.setAlternatingRowColors(True)
-        header = self._sim_table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.Interactive)
-        header.setSectionResizeMode(1, QHeaderView.Interactive)
-        header.setSectionResizeMode(2, QHeaderView.Stretch)
-        header.setSectionResizeMode(3, QHeaderView.Fixed)
+        # H21 / PySide6 6.5 表头指针可能粘连成祖先类包装（见 ui/qtcompat）：
+        # 取派生 API 前按 C++ 指针重包；失败只少列宽策略，窗口仍要能打开。
+        header = qtcompat.rewrap(self._sim_table.horizontalHeader(), QHeaderView)
+        if hasattr(header, "setSectionResizeMode"):
+            header.setSectionResizeMode(0, QHeaderView.Interactive)
+            header.setSectionResizeMode(1, QHeaderView.Interactive)
+            header.setSectionResizeMode(2, QHeaderView.Stretch)
+            header.setSectionResizeMode(3, QHeaderView.Fixed)
         self._sim_table.setColumnWidth(0, 190)
         self._sim_table.setColumnWidth(1, 110)
         self._sim_table.setColumnWidth(3, 64)

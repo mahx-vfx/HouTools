@@ -192,7 +192,7 @@ def config_fingerprint(config):
 
 
 # ----------------------------------------------------------------------
-# 工程筛选方案存储（一个方案一个 JSON；独立于资产方案库 Package_Profiles）
+# 工程筛选方案存储（一个方案一个 JSON；独立于打包方案库 Package_Profiles）
 # ----------------------------------------------------------------------
 DISCOVERY_SCHEMA_VERSION = 1
 PROFILE_DIR_NAME = "Discovery_Profiles"

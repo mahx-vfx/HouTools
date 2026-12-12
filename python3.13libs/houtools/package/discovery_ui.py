@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 
 from houtools.core.log import get_logger
 from houtools.package import discovery as _discovery
-from houtools.ui import components, dialogs, fonts, qss, theme
+from houtools.ui import components, dialogs, fonts, qss, qtcompat, theme
 
 log = get_logger("package.discovery_ui")
 
@@ -416,7 +416,7 @@ class DiscoveryConfigWindow(QWidget):
         root.addWidget(splitter, 1)
 
     def _reload_profiles(self, select_path=""):
-        """刷新方案下拉（工程筛选方案独立于资产方案，存 Discovery_Profiles/）。"""
+        """刷新方案下拉（工程筛选方案独立于打包方案，存 Discovery_Profiles/）。"""
         self._profile_combo.blockSignals(True)
         self._profile_combo.clear()
         self._profile_combo.addItem("（未保存草稿）", "")
@@ -429,7 +429,7 @@ class DiscoveryConfigWindow(QWidget):
         self._profile_combo.blockSignals(False)
 
     def _on_save_profile(self):
-        """保存方案（SVG03）：结构化 dict 落一个 JSON，独立于资产方案。"""
+        """保存方案（SVG03）：结构化 dict 落一个 JSON，独立于打包方案。"""
         config = self.collect_config()
         problems = _discovery.validate_config(config)
         if problems:
@@ -822,11 +822,14 @@ class DiscoveryResultWindow(QWidget):
         self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QTableWidget.NoEditTriggers)
         self._table.setAlternatingRowColors(True)
-        header = self._table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.Fixed)
-        header.setSectionResizeMode(1, QHeaderView.Interactive)
-        header.setSectionResizeMode(2, QHeaderView.Interactive)
-        header.setSectionResizeMode(4, QHeaderView.Stretch)
+        # H21 / PySide6 6.5 表头指针可能粘连成祖先类包装（见 ui/qtcompat）：
+        # 取派生 API 前按 C++ 指针重包；失败只少列宽策略，窗口仍要能打开。
+        header = qtcompat.rewrap(self._table.horizontalHeader(), QHeaderView)
+        if hasattr(header, "setSectionResizeMode"):
+            header.setSectionResizeMode(0, QHeaderView.Fixed)
+            header.setSectionResizeMode(1, QHeaderView.Interactive)
+            header.setSectionResizeMode(2, QHeaderView.Interactive)
+            header.setSectionResizeMode(4, QHeaderView.Stretch)
         self._table.setColumnWidth(0, 48)
         self._table.setColumnWidth(1, 260)
         self._table.setColumnWidth(2, 220)

@@ -405,7 +405,7 @@ def build_batch_report(result, profile_name="", houdini_version=""):
     lines.append("=" * 60)
     lines.append("生成时间 : {}".format(time.strftime("%Y-%m-%d %H:%M:%S")))
     if profile_name:
-        lines.append("资产方案 : {}".format(profile_name))
+        lines.append("打包方案 : {}".format(profile_name))
     if result.profile_id:
         lines.append("方案 ID  : {}".format(result.profile_id))
     if result.profile_fingerprint:

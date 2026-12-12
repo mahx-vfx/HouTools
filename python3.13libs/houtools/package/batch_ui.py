@@ -1,6 +1,6 @@
 """批量工程打包面板（设计文档 §10，SVG05/06）。
 
-批量面板**保持简洁**：只管理资产方案、工程来源/队列、任务状态与开始操作。
+批量面板**保持简洁**：只管理打包方案、工程来源/队列、任务状态与开始操作。
 复杂筛选在独立配置窗口（``discovery_ui``）完成。
 
 - 队列表带**选择列**（默认全选，勾选决定本次批量提交哪些工程）+ 工程来源
@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 from houtools.core.log import get_logger
 from houtools.package import batch as _batch
 from houtools.package import profile as _profile
-from houtools.ui import components, dialogs, fonts, notify, qss
+from houtools.ui import components, dialogs, fonts, notify, qss, qtcompat
 
 log = get_logger("package.batch_ui")
 
@@ -146,7 +146,7 @@ class BatchWindow(QWidget):
 
         row = QHBoxLayout()
         row.setSpacing(8)
-        row.addWidget(QLabel("资产打包方案"))
+        row.addWidget(QLabel("打包方案"))
         self._profile_combo = QComboBox()
         self._profile_combo.setMinimumWidth(200)
         row.addWidget(self._profile_combo)
@@ -214,14 +214,17 @@ class BatchWindow(QWidget):
         self._table.setEditTriggers(QTableWidget.NoEditTriggers)
         self._table.setAlternatingRowColors(True)
         self._table.itemChanged.connect(self._on_item_changed)
-        header = self._table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.Fixed)
-        header.setSectionResizeMode(1, QHeaderView.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.Interactive)
-        header.setSectionResizeMode(3, QHeaderView.Interactive)
-        header.setSectionResizeMode(4, QHeaderView.Stretch)
-        header.setSectionResizeMode(5, QHeaderView.Interactive)
-        header.setSectionResizeMode(6, QHeaderView.Interactive)
+        # H21 / PySide6 6.5 表头指针可能粘连成祖先类包装（见 ui/qtcompat）：
+        # 取派生 API 前按 C++ 指针重包；失败只少列宽策略，窗口仍要能打开。
+        header = qtcompat.rewrap(self._table.horizontalHeader(), QHeaderView)
+        if hasattr(header, "setSectionResizeMode"):
+            header.setSectionResizeMode(0, QHeaderView.Fixed)
+            header.setSectionResizeMode(1, QHeaderView.Stretch)
+            header.setSectionResizeMode(2, QHeaderView.Interactive)
+            header.setSectionResizeMode(3, QHeaderView.Interactive)
+            header.setSectionResizeMode(4, QHeaderView.Stretch)
+            header.setSectionResizeMode(5, QHeaderView.Interactive)
+            header.setSectionResizeMode(6, QHeaderView.Interactive)
         self._table.setColumnWidth(0, 46)
         self._table.setColumnWidth(2, 200)
         self._table.setColumnWidth(3, 110)
@@ -312,7 +315,7 @@ class BatchWindow(QWidget):
         root.addLayout(bottom)
 
         note = QLabel(
-            "固定执行机制：逐个打开工程 → 扫描真实依赖 → 应用资产方案 → "
+            "固定执行机制：逐个打开工程 → 扫描真实依赖 → 应用打包方案 → "
             "打包并记录报告。失败工程按队列策略记录并继续后续工程；"
             "已完成工程不会因单项失败而回滚。")
         note.setObjectName("htHint")
@@ -340,7 +343,7 @@ class BatchWindow(QWidget):
     def _refresh_profile_echo(self, *_args):
         name = self._profile_combo.currentText()
         self._profile_echo.setText(
-            "资产方案：{}".format(name) if name else "")
+            "打包方案：{}".format(name) if name else "")
 
     def _refresh_sources(self):
         """工程来源下拉（全部来源 + 按来源过滤，SVG05）。"""
@@ -516,7 +519,7 @@ class BatchWindow(QWidget):
         profile_path = self._profile_combo.currentData() or ""
         if not profile_path:
             dialogs.warn(self, "批量工程打包",
-                         "批量模式必须选择一个资产打包方案"
+                         "批量模式必须选择一个打包方案"
                          "（无人值守不能靠手动勾选）。")
             return
 

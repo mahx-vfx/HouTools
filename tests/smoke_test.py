@@ -12963,6 +12963,16 @@ def main():
         "action": {"type": "frames", "frames": [1001]}, "who": _wwho})
     _wpath, _werr = _pkg_profile.save_profile(_wprof)
     assert _werr == ""
+    # 弹开下拉重枚举：窗口常驻单例，构建后新出现的方案也要能选到；
+    # 刷新只重建条目并保持当前选中，不触发切换重算
+    _wpath2, _werr2 = _pkg_profile.save_profile(
+        _pkg_profile.new_profile("后出现的方案"))
+    assert _werr2 == ""
+    _win._refresh_profile_items()
+    assert _win._profile_combo.findData(_wpath2) >= 0, \
+        "弹开下拉应重枚举出后出现的方案"
+    assert _win._profile_combo.currentData() != _wpath2, \
+        "重枚举不得改变当前选中"
     _win._reload_profiles(_wpath)
     _widx = _win._profile_combo.findData(_wpath)
     assert _widx >= 0, "方案应出现在下拉里"
@@ -13114,7 +13124,7 @@ def main():
     assert len(_dcfg2["conditions"]["conditions"]) == 1
     assert _pkg_disc.validate_config(_dcfg2) == []
     assert _dw._filter_desc.text(), "动态筛选逻辑说明非空"
-    # P3 收尾：工程筛选方案存储（独立于资产方案，一个方案一个 JSON）
+    # P3 收尾：工程筛选方案存储（独立于打包方案，一个方案一个 JSON）
     assert _dw._profile_combo.count() >= 1, "方案下拉含草稿项"
     _dcfg_save = _dw.collect_config()
     _dcfg_save["roots"] = ["D:/proj/shot_a"]
@@ -13260,7 +13270,7 @@ def main():
 
     # 统计行
     assert "个引用" in _pg_win._result_stats.text()
-    assert _pg_win._save_profile_btn.isEnabled()
+    assert not hasattr(_pg_win, "_save_profile_btn"), "保存为方案已移除"
     _pg_win.deleteLater()
     print("Package SVG01 group ops/search/attr OK")
 

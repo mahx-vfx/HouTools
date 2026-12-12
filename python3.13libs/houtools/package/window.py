@@ -607,6 +607,24 @@ class _CheckHeader(QHeaderView):
             self.parentWidget())
 
 
+class _ProfileCombo(QComboBox):
+    """方案下拉：弹开时重枚举方案库。
+
+    方案可从菜单入口的编辑器（on_saved 不接线）、手动拷文件等任意途径
+    出现或更新，包窗口是常驻单例，构建期只枚举一次会读到旧列表（用户
+    反馈：方案文件已存在但下拉选不到）。在弹开的瞬间重枚举，选中项按
+    路径保持。
+    """
+
+    def __init__(self, refresh, parent=None):
+        super().__init__(parent)
+        self._refresh = refresh
+
+    def showPopup(self):
+        self._refresh()
+        super().showPopup()
+
+
 class PackageProjectWindow(QWidget):
     """工程打包主窗口（窗口模式）/ 工具页（embedded=True 页面模式）。"""
 
@@ -661,7 +679,7 @@ class PackageProjectWindow(QWidget):
         self._initial_focus_retries = 0
         # 场景指纹：new/open 工程后窗口复用，指纹变化时清空上一工程残留
         self._scene_sig = None
-        # 资产方案（筛选规则 + 行为规则）与它的判定结果（2026-12-09 接入）：
+        # 打包方案（筛选规则 + 行为规则）与它的判定结果（2026-12-09 接入）：
         #   _profile    当前选中的方案（None = 不套方案，全部按默认走）
         #   _verdicts   与 _refs 同序的筛选判定（Verdict）
         #   _selections {ref_index: AssetSelection} 行为执行结果
@@ -857,16 +875,18 @@ class PackageProjectWindow(QWidget):
 
         # 顶栏三行分组（2026-12-11 用户拍板：原单行 12 个控件挤压重叠）。
         # 行 1 = 方案与模式；行 2 = 输出三件套；行 3 = 扫描与动作。
-        # 模式不再用下拉选择（方案 A 完全互斥）：「资产方案」下拉是唯一
+        # 模式不再用下拉选择（方案 A 完全互斥）：「打包方案」下拉是唯一
         # 驱动源——不套方案 = 手动模式；选了方案 = 条件规则模式；手动改
         # 勾选即脱离方案（勾选保持不变）。模式只做信息展示。
         row1 = QHBoxLayout()
         row1.setSpacing(8)
-        row1.addWidget(QLabel("资产方案"))
-        self._profile_combo = QComboBox()
+        row1.addWidget(QLabel("打包方案"))
+        # 弹开下拉时重枚举方案库（见 _ProfileCombo）：方案可从菜单入口的
+        # 编辑器等任意途径新增，窗口常驻单例不能只靠构建期枚举一次。
+        self._profile_combo = _ProfileCombo(self._refresh_profile_items)
         self._profile_combo.setMinimumWidth(180)
         self._profile_combo.setToolTip(
-            "资产打包方案：筛选规则决定哪些资产进包，行为规则决定命中资产\n"
+            "打包方案：筛选规则决定哪些资产进包，行为规则决定命中资产\n"
             "带多少帧（如序列帧只打包 1001）。选「（不套方案）」则回到手动\n"
             "模式（全部按默认行为打包）。方案在「规则…」里编辑。")
         self._profile_combo.currentIndexChanged.connect(self._on_profile_changed)
@@ -1088,15 +1108,8 @@ class PackageProjectWindow(QWidget):
         btn_row = QHBoxLayout()
         # 「全选 / 清空」按钮已移除（2026-12-11 用户反馈）：表头三态勾选框、
         # 分类分隔行的全选/清空、Ctrl+A / 空格已覆盖同一功能
-        # 「保存为方案」（SVG01）：把当前勾选 + 行为结果固化成方案，供批量复用。
-        self._save_profile_btn = QPushButton("保存为方案")
-        self._save_profile_btn.setEnabled(False)
-        self._save_profile_btn.setToolTip(
-            "把当前勾选结果存成资产打包方案（筛选规则），供批量模式复用。\n"
-            "只保存「哪些资产进包」的规则，不保存本次扫描的具体文件。")
-        self._save_profile_btn.clicked.connect(self._on_save_selection_as_profile)
-        btn_row.addWidget(self._save_profile_btn)
-        btn_row.addSpacing(16)
+        # 「保存为方案」已移除（2026-12-12 用户拍板）：勾选归纳成（分类+形态）
+        # 规则的泛化偏差不可控，方案一律在规则编辑器（「规则…」）里手动配置。
         self._apply_btn = components.PrimaryButton("打包")
         self._apply_btn.setEnabled(False)
         self._apply_btn.setToolTip(
@@ -1150,22 +1163,33 @@ class PackageProjectWindow(QWidget):
         self._update_mode_pill()    # 初始化同步：未选方案 = 手动模式
 
     # ------------------------------------------------------------------
-    # 资产方案
+    # 打包方案
     # ------------------------------------------------------------------
-    def _reload_profiles(self, select_path=""):
-        """重新枚举方案库填充下拉。``select_path`` 指定要选中的方案文件。"""
-        if not hasattr(self, "_profile_combo"):
-            return
+    def _refresh_profile_items(self, select_path=None):
+        """重枚举方案库填充下拉条目（全程 blockSignals，不发切换信号）。
+
+        ``select_path`` 指定要选中的方案文件；缺省保持当前选中（按路径），
+        都没有则落「（不套方案）」。只重建条目，不调 _on_profile_changed
+        ——弹开下拉时刷新用（不打断当前模式与勾选），切换语义留给调用方。
+        """
+        target_path = select_path if select_path is not None \
+            else (self._profile_combo.currentData() or "")
         self._profile_combo.blockSignals(True)
         self._profile_combo.clear()
         self._profile_combo.addItem("（不套方案）", "")
         target = 0
         for item in profile_store.list_profiles():
             self._profile_combo.addItem(item["name"], item["path"])
-            if select_path and item["path"] == select_path:
+            if item["path"] == target_path:
                 target = self._profile_combo.count() - 1
         self._profile_combo.setCurrentIndex(target)
         self._profile_combo.blockSignals(False)
+
+    def _reload_profiles(self, select_path=""):
+        """重新枚举方案库填充下拉。``select_path`` 指定要选中的方案文件。"""
+        if not hasattr(self, "_profile_combo"):
+            return
+        self._refresh_profile_items(select_path=select_path or None)
         self._on_profile_changed()
 
     def _on_profile_changed(self, *_args):
@@ -1193,7 +1217,7 @@ class PackageProjectWindow(QWidget):
             self._mode_pill.setStyleSheet(components.pill_style())
             self._mode_pill.setToolTip(
                 "手动模式：扫描结果由你逐项勾选，不套任何方案。\n"
-                "选择资产方案即进入条件规则模式。")
+                "选择打包方案即进入条件规则模式。")
         else:
             name = self._profile.get("name") or "方案"
             self._mode_pill.setText("条件规则 · {}".format(name))
@@ -1230,74 +1254,6 @@ class PackageProjectWindow(QWidget):
         """搜索词变化：只过滤表格显示，不改勾选集合与统计。"""
         self._search_text = text or ""
         self._fill_table()
-
-    def _on_save_selection_as_profile(self):
-        """「保存为方案」（SVG01）：把当前勾选结果拟成规则草案，打开编辑器让
-        用户审阅后再存。
-
-        **不直接落盘**——规划稿 §7.4「不把单工程手动勾选结果默认为通用资产
-        规则」：单次扫描的勾选是具体文件，直接固化成规则会把「这个工程恰好
-        勾了这些」当成通用策略。这里只生成**按分类 + 形态归纳**的草案，
-        由用户在编辑器里确认或修改后才保存。
-        """
-        if not self._refs:
-            return
-        checked = sorted(self._checked)
-        if not checked:
-            dialogs.warn(self, "保存为方案", "没有勾选任何资产。")
-            return
-
-        combos = {}
-        for index in checked:
-            ref = self._refs[index]
-            key = (collect.group_key_for(ref), form.form_of(ref))
-            combos.setdefault(key, 0)
-            combos[key] += 1
-
-        draft = profile_store.new_profile("由勾选生成")
-        group = profile_store.new_group("OR")
-        for (category, kind) in sorted(combos):
-            group["conditions"].append(profile_store.new_condition(
-                "category", "eq", category))
-            # 形态拆成独立条件行 AND 进同一个分支
-            group["conditions"][-1]["field"] = "category"
-        # AND/OR 组合需要嵌套：每个「分类 + 形态」组合是一个 AND 分支
-        group["logic"] = "OR"
-        group["conditions"] = []
-        for (category, kind) in sorted(combos):
-            branch = profile_store.new_group("AND")
-            branch["conditions"].append(
-                profile_store.new_condition("category", "eq", category))
-            branch["conditions"].append(
-                profile_store.new_condition("form", "eq", kind))
-            group["branches"].append(branch)
-        draft["include_rules"].append(group)
-        draft["default_unmatched_action"] = "exclude"
-
-        from houtools.package.rules_ui import RulesEditorWindow
-        from houtools.ui import window_manager
-
-        # 编辑器已开时 open_window 只会弹旧窗口、新草案被静默丢弃——
-        # 先征询：重载草案会丢弃编辑器里未保存的修改
-        if window_manager.has_window("package_rules"):
-            if not dialogs.question(
-                    self, "保存为方案",
-                    "规则编辑器已打开，重新载入草案会丢弃其中未保存的修改。"
-                    "继续？"):
-                return
-            window_manager.close_window("package_rules")
-
-        parent = self.window() if self._embedded else None
-
-        def _factory():
-            return RulesEditorWindow(
-                profile=draft,
-                on_saved=lambda data, path: self._reload_profiles(path),
-                parent=parent)
-
-        window_manager.open_window("package_rules", _factory)
-        self._log("[信息] 已按当前勾选（{} 项 / {} 个分类组合）生成规则草案，"
-                  "请在编辑器里审阅后保存。".format(len(checked), len(combos)))
 
     def _on_open_rules(self):
         """打开资产规则编辑器；保存后刷新方案列表并选中它。"""
@@ -2239,9 +2195,6 @@ class PackageProjectWindow(QWidget):
         self._set_hint(" · ".join(parts), error=bool(conflicts))
         self._refresh_sep_stats()
         self._update_result_stats()
-        if hasattr(self, "_save_profile_btn"):
-            self._save_profile_btn.setEnabled(
-                bool(self._refs) and self._active_worker() is None)
         self._apply_btn.setEnabled(bool(refs) and not conflicts)
         # 「打包」/「打包+zip」是两个平级选项：只要勾选了引用且布局无冲突
         # 就都可用；后者不需要先单独打包一次（自动压缩在打包成功后触发）。
@@ -2883,7 +2836,6 @@ class PackageProjectWindow(QWidget):
         与在跑的复制错位。解锁后由调用方 _update_status 恢复按钮态。"""
         for widget in (self._scan_btn, self._reset_btn, self._apply_btn,
                        self._zip_btn, self._report_btn,
-                       self._save_profile_btn,
                        self._profile_combo, self._search_edit,
                        self._table, self._root_combo, self._pkg_edit):
             widget.setEnabled(not busy)

@@ -9,7 +9,7 @@
 
 **每个工程的链路**：
 
-    打开 HIP → 扫描依赖 → 应用资产方案（筛选）→ 执行行为规则
+    打开 HIP → 扫描依赖 → 应用打包方案（筛选）→ 执行行为规则
     → 预检 → 复制 → 改写参数 → HDA 内嵌 → 另存 → 写报告
 
 **无人值守约束**：零文件/帧不存在等异常**只写报告不弹窗**；单个工程失败记录
@@ -121,7 +121,7 @@ def _process_one(index, hip_path, ticket, profile, run_dir):
             len(refs), {**gather_stats, **resolve_stats}))
 
         _emit(index, _batch.STATE_EVALUATING, stage="应用方案",
-              detail="正在应用资产方案", scanned=len(refs))
+              detail="正在应用打包方案", scanned=len(refs))
         verdicts = _rules.evaluate_all(refs, profile, hip_dir)
         included = {i for i, v in enumerate(verdicts) if v.included}
         job["included"] = len(included)
