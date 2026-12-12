@@ -14095,6 +14095,238 @@ def main():
     assert _ee_src.index("self._headless and task.task_type == TaskType.FLIPBOOK") \
         < _ee_src.index("self._execute_button_click(task.params)"), \
         "Flipbook 的跳过必须发生在派发之前"
+
+    # ── 无头子实例的控制台进度（2026-12-13 用户拍板）─────────────────
+    # hython 没有界面，Houdini 自己的渲染进度弹窗没人画：无头子实例带一个
+    # 控制台窗口，bootstrap 把它的日志尾随进去并画一条进度条。这里无 hou、
+    # 无控制台：纯逻辑 + 真实的文件尾随/线程（测试进程的标准输出临时指向
+    # 文件）+ 进度开关的假 hou + 源码守卫。真 hython 链路见
+    # tests/probe_external_run.py
+    from houtools.automation import external_progress as _xp
+    import unicodedata as _xp_ud
+
+    # 启动参数：默认带控制台窗口（stdio 不重定向，窗口就是它的标准输出）；
+    # 测试 / 探针经环境变量或显式参数关窗口 → 与改动前完全相同的
+    # DEVNULL + CREATE_NO_WINDOW
+    with _ca_patch.dict(os.environ, {}, clear=False):
+        os.environ.pop(_xr.ENV_HEADLESS_HIDDEN, None)
+        assert _xr.headless_launch_kwargs() == {
+            "stdin": None, "stdout": None, "stderr": None, "creationflags": 0}
+    with _ca_patch.dict(os.environ, {_xr.ENV_HEADLESS_HIDDEN: "1"}):
+        assert _xr.headless_launch_kwargs() == {
+            "stdin": _subprocess.DEVNULL, "stdout": _subprocess.DEVNULL,
+            "stderr": _subprocess.DEVNULL,
+            "creationflags": (_subprocess.CREATE_NO_WINDOW
+                              if os.name == "nt" else 0)}
+        # 显式参数优先于环境变量
+        assert _xr.headless_launch_kwargs(
+            show_console=True)["creationflags"] == 0
+        assert _xr.headless_launch_kwargs(
+            show_console=False)["stdout"] is _subprocess.DEVNULL
+
+    # 进度行解析 / 时长 / 列宽 / 进度条 / 预估
+    assert _xp.parse_alf_progress("ALF_PROGRESS 42%") == 42.0
+    assert _xp.parse_alf_progress("  alf_progress 100%\r") == 100.0
+    assert [_xp.parse_alf_progress(v) for v in
+            ("", None, "ALF_PROGRESS", "x ALF_PROGRESS 5%", "进度 42%")] \
+        == [None] * 5
+    assert [_xp.format_duration(v) for v in (0, 3723, 144000, -5, 59.9)] == [
+        "00:00:00", "01:02:03", "40:00:00", "00:00:00", "00:00:59"]
+    assert (_xp.display_width("abc"), _xp.display_width("已用时"),
+            _xp.display_width("")) == (3, 6, 0)
+    assert [_xp.render_bar(p) for p in (None, 0, 50, 100, 150, -5)] == [
+        "[--------------------]", "[--------------------]",
+        "[##########----------]", "[####################]",
+        "[####################]", "[--------------------]"]
+    assert (_xp.estimate_remaining(100, 9), _xp.estimate_remaining(10, 50),
+            _xp.estimate_remaining(90, 90)) == (None, 10.0, 10.0)
+
+    # 任务描述：Webhook 只写类型名（URL 是调用凭证，不进日志）
+    assert _xp.task_label(
+        "BUTTON_CLICK", _tt.ButtonClickParams("/obj/n", "doit")) \
+        == "按钮点击 /obj/n doit"
+    assert _xp.task_label(
+        "HOME_ASSISTANT", _tt.HomeAssistantParams("http://secret/key")) \
+        == "Webhook"
+    assert _xp.task_label("EXTERNAL_RUN", _item_h.params) \
+        == "跨应用执行 B.hip / Render（无头模式）"
+    assert _xp.task_label("WHATEVER") == "WHATEVER"
+    assert _xp.task_label("") == "未知任务"
+
+    # 状态行渲染（纯逻辑）：擦除靠回车 + 空格覆盖，宽度必须可算
+    _r = _xp.ProgressRenderer(2, run_started=1000.0)
+    _s1 = _r.feed_line("ALF_PROGRESS 100%", now=1001.0)
+    assert "100%" in _s1 and _s1.startswith("0/2 [") and "\r" not in _s1
+    _r.task_started(0)
+    _s2 = _r.tick(now=1002.0)
+    assert _s2.startswith("\r1/2 [--------------------]   --%")
+    _s3 = _r.feed_line("plain line", now=1002.5)
+    assert _s3.startswith("\r" + " " * _xp.display_width(_s2[1:])
+                          + "\rplain line\n1/2 ")
+    assert _s3.endswith("--%   已用时 00:00:02")
+    # 同一时刻文字没变不重画；新阶段从 0% 重来，比上一行短时补空格盖掉
+    # 上一行多出来的「预计剩余」
+    _r.feed_line("ALF_PROGRESS 50%", now=1003.0)
+    _s4 = _r.feed_line("ALF_PROGRESS 100%", now=1004.0)
+    assert "预计剩余 00:00:00" in _s4
+    _s5 = _r.feed_line("ALF_PROGRESS 0%", now=1005.0)
+    assert _s5.startswith("\r1/2 [--------------------]  0%")
+    assert _xp.display_width(_s5[1:]) >= _xp.display_width(_s4[1:])
+    assert _r.tick(now=1005.0) is None
+    _t6 = _r.tick(now=1006.0)
+    assert _t6.startswith("\r1/2 [--------------------]  0%   已用时 00:00:06")
+    assert _xp.display_width(_t6[1:]) == _xp.display_width(_s4[1:]), \
+        "新行更短时要补空格到与上一行等宽，盖掉多出来的「预计剩余」"
+    assert _r.finish().startswith("\r") and _r.tick(now=1007.0) is None
+    assert _r.finish() is None, "屏幕上已无状态行：擦除必须是幂等的"
+    # 最宽的状态行（三位数序号 + 40 小时已用时 + 预估）也不到 80 列——
+    # 一旦换行，回车就回不到行首；且不含宽度有歧义的字符（█ · …）
+    _widest = _xp.ProgressRenderer(120, run_started=1000.0).feed_line(
+        "ALF_PROGRESS 89%", now=1001.0 + 143999)
+    assert "已用时 40:00:00" in _widest and _xp.display_width(_widest) <= 80
+    assert all(_xp_ud.east_asian_width(c) != "A" for c in _widest)
+
+    # 进度开关（假 hou）：只翻「普通关」；表达式 / 已开 / 带关键帧的原样
+    # 不碰；改不动的跳过不影响其余；恢复幂等、节点被删不抛
+    class _Parm:
+        def __init__(self, raw, keys=()):
+            self.raw, self.keys, self.fail, self.sets = raw, keys, False, []
+
+        def rawValue(self):
+            return self.raw
+
+        def keyframes(self):
+            return list(self.keys)
+
+        def set(self, value):
+            if self.fail:
+                raise RuntimeError("locked")
+            self.sets.append(value)
+            self.raw = "on" if value else "off"
+
+    _off, _expr, _on = _Parm("off"), _Parm('ch("../alfprogress")'), _Parm("on")
+    _keyed, _locked, _gone = _Parm("off", keys=(1,)), _Parm("0"), _Parm("off")
+    _locked.fail = True
+
+    class _Node:
+        def __init__(self, parm=None):
+            self._parm = parm
+
+        def parm(self, name):
+            return self._parm if name == _xp.ALF_PARM else None
+
+    class _Root:
+        @staticmethod
+        def allNodes():
+            return [_Node(_off), _Node(), _Node(_expr), _Node(_on),
+                    _Node(_keyed), _Node(_locked), _Node(_gone)]
+
+    class _Hou:
+        @staticmethod
+        def node(path):
+            return _Root
+
+    _restore = _xp.enable_alf_progress(_Hou)
+    assert (_off.raw, _expr.raw, _on.raw, _keyed.raw, _locked.raw) == (
+        "on", 'ch("../alfprogress")', "on", "off", "0")
+    _gone.fail = True        # 按钮回调把这个节点删了
+    _restore()
+    _restore()
+    assert (_off.raw, _expr.raw, _on.raw, _keyed.raw) == (
+        "off", 'ch("../alfprogress")', "on", "off")
+    assert _off.sets == [1, 0] and _keyed.sets == [] and _on.sets == []
+
+    # 失败停留：到点或按键即走；写不出去（窗口被关）立刻走，不空转
+    _held = []
+    _hold_started = time.time()
+    _xp.hold_before_exit(0.0, lambda text: _held.append(text) or True)
+    assert time.time() - _hold_started < 1.0
+    assert any("按任意键" in text for text in _held) and _held[-1] == "\n"
+    del _held[:]
+    _hold_started = time.time()
+    _xp.hold_before_exit(30.0, lambda text: _held.append(text) or False)
+    assert len(_held) == 1 and time.time() - _hold_started < 1.0
+
+    # 真实的尾随链路：标准输出改指日志文件，尾随线程把日志搬到「控制台」
+    # （这里 = 测试进程原来的标准输出，临时指到一个文件）。任务起止的状态
+    # 变更排在日志位置上，必须跟日志行同序——任务开始后的状态行不许带着
+    # 上一个任务的进度
+    _xp_dir = Path(tempfile.mkdtemp(prefix="houtools_ext_progress."))
+    _xp_log, _xp_view = _xp_dir / "child.log", _xp_dir / "view.txt"
+    _keep_out, _keep_err = os.dup(1), os.dup(2)
+    _keep_sys_out, _keep_sys_err = sys.stdout, sys.stderr
+    _view_fd = os.open(_xp_view, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+
+    class _Signal:
+        def __init__(self):
+            self.slots = []
+
+        def connect(self, slot):
+            self.slots.append(slot)
+
+    class _FakeEngine:
+        task_started = _Signal()
+        task_completed = _Signal()
+
+    _fake_engine = _FakeEngine()
+    try:
+        os.dup2(_view_fd, 1)
+        _prog = _xp.ConsoleProgress.install(
+            str(_xp_log), run_started=time.monotonic() - 2)
+        _prog.bind(_fake_engine, [_item, _item_h])
+        print("tail me")
+        _fake_engine.task_started.slots[0](0, "EXTERNAL_RUN", "12:00:00")
+        _fake_engine.task_completed.slots[0](0, True, "", 0.5)
+        print("ALF_PROGRESS 50%")      # 上一个任务留下的进度行
+        _fake_engine.task_started.slots[0](1, "EXTERNAL_RUN", "12:00:01")
+        print("after start")
+        _prog.close()
+        _prog.hold(0.0)     # 没有看得见的控制台窗口：不停留
+    finally:
+        os.dup2(_keep_out, 1)
+        os.dup2(_keep_err, 2)
+        os.close(_keep_out)
+        os.close(_keep_err)
+        os.close(_view_fd)
+        sys.stdout, sys.stderr = _keep_sys_out, _keep_sys_err
+    _xp_body = _xp_log.read_text(encoding="utf-8")
+    _xp_text = _xp_view.read_bytes().decode("utf-8", "replace")
+    assert "tail me" in _xp_body and _xp_body.count("ALF_PROGRESS") == 1
+    assert "任务 1/2 开始：跨应用执行 B.hip / Render（界面模式）" in _xp_body
+    assert "任务 1/2 完成，用时 0.5 秒" in _xp_body, "每条任务在日志里有始有终"
+    assert "\r" not in _xp_body, "日志统一用 LF：C++ 进度行就是 LF"
+    assert "tail me" in _xp_text and "after start" in _xp_text
+    assert "ALF_PROGRESS" not in _xp_text, "原始进度行不进控制台"
+    assert "[##########----------] 50%" in _xp_text, "进度行换算成进度条"
+    assert "HouTools" not in _xp_text, "表头由 bootstrap 打印，模块自身不打印"
+    _at = _xp_text.find("任务 2/2 开始：")
+    assert _at > 0
+    _after = _xp_text[_at:].split("\n", 1)[1]
+    assert _after.startswith("2/2 [--------------------]   --%"), \
+        "任务开始后的状态行必须是新任务的空进度，不能带着上一任务的百分比"
+    # 收尾把状态行擦干净：回车 + 等宽空格 + 回车，光标留在空行行首
+    _last = "2/2 [--------------------]   --%   已用时 00:00:02"
+    assert _xp_text.endswith(
+        _last + "\r" + " " * _xp.display_width(_last) + "\r"), \
+        "close() 之后屏幕上不能留着状态行"
+    shutil.rmtree(_xp_dir, ignore_errors=True)
+
+    # 源码守卫：引擎用同一份启动参数（嵌套的无头保持隐藏）；进度开关只在
+    # 按下按钮的一小段内打开、按完必恢复；dl_Submit 的前置保存不在开关
+    # 窗口内（存盘时开关已是原值）；界面模式的 Tee 原样保留
+    assert "ext.headless_launch_kwargs(show_console=not self._headless)" in _ee_src
+    assert "extp.enable_alf_progress(hou)" in _ee_src
+    assert _ee_src.index("extp.enable_alf_progress(hou)") \
+        < _ee_src.index("target_parm.pressButton()")
+    assert _ee_src.index("hou.hipFile.save()") \
+        < _ee_src.index("extp.enable_alf_progress(hou)")
+    assert "restore_progress()" in _ee_src
+    assert "extp.ConsoleProgress.install(" in _bs_src
+    assert "progress.bind(_ENGINE, task_items)" in _bs_src
+    assert "progress.close()" in _bs_src and "progress.hold()" in _bs_src
+    assert "_install_log(log_path)" in _bs_src
+    assert "elif headless:\n            _hold_on_failure()" in _bs_src, \
+        "界面模式没有控制台可停：失败停留只在无头分支"
     shutil.rmtree(_ca_dir, ignore_errors=True)
     # 设置窗口保存 Automation 页后 → 通知存活面板重测路径类字段的红框
     # （跨应用执行三字段 + 打开DW 提示标签）

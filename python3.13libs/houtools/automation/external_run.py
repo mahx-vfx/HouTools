@@ -36,6 +36,10 @@ Automation — 跨应用执行（纯逻辑层）
   ``hython.exe`` 就明确报错（面板标红）。hython 实测（H22.0.429）：
   ``hdefereval`` 不可导入（引擎的派发自动退化为直接执行）、没有 ``hou.ui``
   （Flipbook 需要视口，由引擎单条跳过）、按钮点击 / 保存 / 退出均可用。
+- **无头子进程带控制台窗口**（``headless_launch_kwargs``）：hython 没有
+  界面，Houdini 自己的渲染进度弹窗没人画，窗口里由
+  ``external_progress`` 画进度条。窗口只是子进程自己的视图，不是通道
+  ——A 仍然只等进程句柄、只读回执，不读它的输出。
 """
 
 import json
@@ -79,8 +83,34 @@ HYTHON_EXE_NAME = "hython.exe"
 # 同名，不会被 Houdini 包 env 覆盖；也不在命令行里塞长路径。
 ENV_TICKET = "HOUTOOLS_AUTORUN_TICKET"
 
+# 仅供测试 / 探针：置非空值后无头子进程不弹控制台窗口（stdio 全 DEVNULL
+# + CREATE_NO_WINDOW），免得自动化验证时在桌面上弹窗。正常运行不该设置。
+ENV_HEADLESS_HIDDEN = "HOUTOOLS_EXT_HEADLESS_HIDDEN"
+
 STARTUP_TIMEOUT_S = 90.0      # 启动阶段有界；仅覆盖到启动脚本第一行
 POLL_INTERVAL_S = 1.0         # 可中断等待的唤醒间隔，不是状态轮询
+
+
+def headless_launch_kwargs(show_console: Optional[bool] = None) -> dict:
+    """无头子进程的 ``Popen`` 关键字参数（stdio 与窗口标志），直接展开给 ``Popen``。
+
+    默认带控制台窗口（``show_console=None`` 时按 ``ENV_HEADLESS_HIDDEN``
+    判定）：hython 是控制台程序，主程序是 GUI 进程、没有控制台可继承，
+    不加隐藏标志它就会得到一个新窗口。stdio 一并不重定向——这个窗口就是
+    它的标准输出 / 输入，bootstrap 把进度条画在里面，失败停留时的「按
+    任意键」也读它。
+    """
+    if show_console is None:
+        show_console = not (os.environ.get(ENV_HEADLESS_HIDDEN) or "").strip()
+    if show_console:
+        return {"stdin": None, "stdout": None, "stderr": None,
+                "creationflags": 0}
+    return {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "creationflags": subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+    }
 
 
 def apps_config_path() -> str:

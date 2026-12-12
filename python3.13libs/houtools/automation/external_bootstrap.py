@@ -39,7 +39,10 @@ Automation — 跨应用子实例启动脚本
   不可导入（派发自动退化成直接执行），且主线程脚本一返回进程就结束、
   不等后台线程——所以引擎**同步直跑**（``run_sync``），跑完在同一层写
   回执、退出。配置里的 Flipbook 任务需要视口，由引擎单条跳过并在回执
-  里记 ``skipped``，其余任务照常执行。
+  里记 ``skipped``，其余任务照常执行。hython 没有界面，Houdini 自己的
+  渲染进度弹窗没人画——所以无头分支把标准输出直接指向 B 的日志文件，
+  再由 ``external_progress`` 把日志尾随到子进程自己的控制台窗口、画
+  一条进度条（成功即关，有失败才停留）。
 """
 
 import os
@@ -66,6 +69,7 @@ def _ensure_import_path():
 _ensure_import_path()
 
 from houtools.automation import external_run as ext  # noqa: E402
+from houtools.automation import external_progress as extp  # noqa: E402
 
 # 引擎不能被 GC：启动脚本执行完就返回，QThread 靠模块级引用活到收尾
 _ENGINE = None
@@ -98,10 +102,36 @@ class _Tee:
 
 
 def _install_log(log_path):
+    """界面模式：子实例的 stdout/stderr 同时写进 B 工程的日志（A 侧日志另算）。
+
+    无头模式不走这里——它的标准输出直接指向日志文件
+    （``extp.ConsoleProgress.install``），C++ 写的进度行也一并落盘。
+    """
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
-    stream = open(log_path, "a", encoding="utf-8", errors="replace")
+    stream = open(log_path, "a", encoding="utf-8")
     sys.stdout = _Tee(sys.stdout, stream)
     sys.stderr = _Tee(sys.stderr, stream)
+
+
+def _hold_on_failure():
+    """hython 会话且控制台窗口看得见：失败后停留一会儿，让人来得及读错误。
+
+    用于还没装上控制台进度就失败的两条早退路径（缺 ticket / ticket 损
+    坏）——那时 ``sys.stdout`` 就是控制台本身。
+    """
+    try:
+        import hdefereval  # noqa: F401 — 图形界面才有；能导入 = 不是 hython
+        return
+    except ImportError:
+        pass
+    if extp.console_is_visible():
+
+        def _write(text):
+            sys.stdout.write(text)
+            sys.stdout.flush()
+            return True
+
+        extp.hold_before_exit(extp.FAILURE_HOLD_S, _write)
 
 
 def _exit_app(hou, headless=False):
@@ -162,12 +192,14 @@ def main():
     ticket_path = (os.environ.get(ext.ENV_TICKET) or "").strip()
     if not ticket_path:
         print("缺少 ticket 环境变量，直接退出")
+        _hold_on_failure()
         _exit_app(hou)
         return
 
     ticket = ext.read_ticket(ticket_path)
     if not ticket:
         print("ticket 不存在或已损坏，直接退出: {}".format(ticket_path))
+        _hold_on_failure()
         _exit_app(hou)
         return
 
@@ -189,6 +221,7 @@ def main():
         print("回写启动标记失败: {}".format(exc))
 
     log_path = ""
+    progress = None
     try:
         log_dir = os.path.join(os.path.dirname(os.path.abspath(hip_path)),
                                "HouTools_cfg", "Automation_logs")
@@ -198,9 +231,19 @@ def main():
                     or ext.log_basename(
                         str(ticket.get("host_config") or ""), run_id))
         log_path = os.path.join(log_dir, log_name)
-        _install_log(log_path)
-        # 完整运行信息只写进日志文件（子实例 stdout 已 DEVNULL，不会进
-        # A 的控制台）——控制台精简，日志内容一律不缩减
+        if headless:
+            # 无头：标准输出直接指向日志文件，控制台是日志的尾随视图
+            # （已用时从启动标记算起，与回执的 elapsed_s 同一个起点）
+            progress = extp.ConsoleProgress.install(
+                log_path,
+                run_started=time.monotonic() - (time.time() - started))
+            print(extp.CONSOLE_TITLE)
+            print("关闭本窗口会中断任务；需要中止请在主程序里停止。")
+        else:
+            _install_log(log_path)
+        # 完整运行信息照旧全写：子实例的输出从不进 A 的控制台（界面模式
+        # stdout 已 DEVNULL；无头模式 stdout 就是这份日志）——控制台视图
+        # 自然会显示它，日志内容一律不缩减
         print("运行信息: run_id={} app_id={} mode={} hip_path={} config_name={} "
               "host_config={} log_name={}\n"
               "  ticket={}\n  result={}\n  日志完整路径={}".format(
@@ -211,6 +254,7 @@ def main():
     except Exception as exc:
         print("日志安装失败（继续执行）: {}".format(exc))
         log_path = ""
+        progress = None
 
     # hou API 在主线程预读，避免引擎线程的信号回调里碰 HOM
     try:
@@ -240,6 +284,14 @@ def main():
         except Exception as exc:
             # 回执写不出来 = A 会按「崩溃」记失败并继续队列，不会卡住
             print("回执写入失败: {}".format(exc))
+        if progress is not None:
+            # 先搬完日志尾部、擦掉状态行，再退出；回执已在上面写好，
+            # 停留期间 A 只是多等这一会儿（无人值守时有上限）
+            progress.close()
+            if status != "completed" or fail > 0:
+                progress.hold()
+        elif headless:
+            _hold_on_failure()
         _exit_app(hou, headless=headless)
 
     try:
@@ -281,6 +333,9 @@ def main():
         if headless:
             # 无头：同步跑完整条队列再回到这里写回执、退出（见模块文档）。
             # Flipbook 由引擎单条跳过，不计成功也不计失败。
+            if progress is not None:
+                # 每条任务在日志里有始有终（失败原因也落日志），状态行跟着报序号
+                progress.bind(_ENGINE, task_items)
             _ENGINE.run_sync()
             print("执行结束：成功 {} / 失败 {} / 跳过 {}".format(
                 _ENGINE.success_count, _ENGINE.fail_count,

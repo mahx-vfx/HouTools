@@ -40,6 +40,7 @@ from .task_types import (
 )
 from .data_manager import AutomationDataManager
 from . import external_run as ext
+from . import external_progress as extp
 
 # 尝试导入 hdefereval — Houdini 环境外不可用，此时为 None
 try:
@@ -369,7 +370,16 @@ class ExecutionEngine(QThread):
                         f"保存工程失败，已跳过 dl_Submit 点击：{e}"
                     ) from e
 
-            target_parm.pressButton()
+            # 无头模式没有界面可看进度：按下按钮前临时打开全场景的进度
+            # 开关（缓存 / 渲染会逐帧打印百分比），按完立刻恢复——开关只
+            # 在这一小段内是开的，不会随任务中途的保存写进工程
+            restore_progress = (extp.enable_alf_progress(hou)
+                                if self._headless else None)
+            try:
+                target_parm.pressButton()
+            finally:
+                if restore_progress is not None:
+                    restore_progress()
 
         self._run_deferred(impl)
 
@@ -512,6 +522,11 @@ class ExecutionEngine(QThread):
         等待由 ``external_run.wait_for_exit`` 阻塞在进程句柄上，内核在
         子进程退出时唤醒，期间零 CPU、不读状态文件、不写心跳。
 
+        无头子进程带一个控制台窗口：hython 没有界面，Houdini 自己的渲染
+        进度弹窗没人画，bootstrap 把进度条画在这个窗口里（见
+        ``external_progress``）。窗口只是视图——等待、判定、取消与界面
+        模式完全同一条路，A 不读它的输出。
+
         完成判定只认 ``result.json`` 回执：有 = 正常完成，无 = 崩溃/
         被杀/许可失败/手动关窗（记失败并继续队列，用户拍板「崩溃不卡
         住」）。进程退出码仅用于报错文案，不作为完成信号。
@@ -604,17 +619,26 @@ class ExecutionEngine(QThread):
                 self._host_config_name, log_name,
                 ticket_path, result_path))
         try:
-            # stdio 全 DEVNULL：GUI 可执行文件不向管道写 stdout（实测），
-            # 子进程若继承控制台会刷 Houdini 启动日志进主程序；无头 hython
-            # 是控制台程序，CREATE_NO_WINDOW 让它不弹黑框——它的输出由
-            # bootstrap 自己 Tee 进 B 的日志文件，不靠控制台。
-            proc = subprocess.Popen(
-                cmd, env=ext.child_env(ticket_path),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=(subprocess.CREATE_NO_WINDOW
-                               if os.name == "nt" else 0))
+            if headless:
+                # 无头子进程带一个控制台窗口：hython 没有界面，Houdini 自己
+                # 的渲染进度弹窗没人画，用户靠这个窗口看缓存 / 渲染跑到哪
+                # （进度条由 bootstrap 的 ConsoleProgress 画在里面）。嵌套
+                # ——无头子实例里再排无头——保持隐藏：它的输出会灌进外层
+                # 子实例的控制台视图，没有自己的读者
+                proc = subprocess.Popen(
+                    cmd, env=ext.child_env(ticket_path),
+                    **ext.headless_launch_kwargs(show_console=not self._headless))
+            else:
+                # stdio 全 DEVNULL：GUI 可执行文件不向管道写 stdout（实测），
+                # 子进程若继承控制台会刷 Houdini 启动日志进主程序；
+                # CREATE_NO_WINDOW 防配置成控制台程序时弹黑框
+                proc = subprocess.Popen(
+                    cmd, env=ext.child_env(ticket_path),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=(subprocess.CREATE_NO_WINDOW
+                                   if os.name == "nt" else 0))
         except OSError as e:
             raise ValueError(
                 "启动外部 {} 失败: {} ({})".format(
