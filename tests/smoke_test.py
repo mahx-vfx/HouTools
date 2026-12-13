@@ -2383,6 +2383,136 @@ def main():
     assert not pam._path_like_text("")
     print("paste_as_object_merge parsing OK")
 
+    # 粘贴为 Object Merge：OBJ 相机 → LOP 改走 Scene Import (Cameras)
+    # （假 hou 直测规则判定与节点创建，零 GUI / 零 Houdini 会话）
+    import types as _pam_types
+
+    class _PamCat:
+        def nodeTypes(self):
+            return _pam_node_types
+
+    _pam_node_types = {"sceneimport::2.0": object(), "sopimport": object()}
+    _pam_cats = {n: _PamCat() for n in
+                 ("Lop", "Sop", "Object", "Rop", "Dop", "Cop")}
+
+    class _PamSrc:
+        def __init__(self, cat, type_name):
+            self._cat, self._type_name = cat, type_name
+
+        def type(self):
+            return _pam_types.SimpleNamespace(category=lambda: self._cat,
+                                              name=lambda: self._type_name)
+
+        def color(self):
+            return None
+
+    _pam_sources = {
+        "/obj/cam1": _PamSrc(_pam_cats["Object"], "cam"),
+        "/obj/cam2": _PamSrc(_pam_cats["Object"], "cam::2.0"),
+        "/obj/geo1": _PamSrc(_pam_cats["Object"], "geo"),
+        "/obj/geo1/box1": _PamSrc(_pam_cats["Sop"], "box"),
+    }
+    _pam_fake_hou = _pam_types.SimpleNamespace(
+        lopNodeTypeCategory=lambda: _pam_cats["Lop"],
+        sopNodeTypeCategory=lambda: _pam_cats["Sop"],
+        objNodeTypeCategory=lambda: _pam_cats["Object"],
+        ropNodeTypeCategory=lambda: _pam_cats["Rop"],
+        dopNodeTypeCategory=lambda: _pam_cats["Dop"],
+        copNodeTypeCategory=lambda: _pam_cats["Cop"],
+        node=lambda path: _pam_sources.get(path),
+    )
+
+    class _PamParm:
+        def __init__(self, node, name):
+            self._node, self._name, self.value = node, name, None
+
+        def set(self, value):
+            self.value = value
+            self._node.set_order.append(self._name)
+
+    class _PamNode:
+        def __init__(self, node_type, name):
+            self.node_type, self.name = node_type, name
+            self.parms, self.set_order = {}, []
+
+        def parm(self, name):
+            return self.parms.setdefault(name, _PamParm(self, name))
+
+        def setPosition(self, position):
+            pass
+
+        def move(self, delta):
+            pass
+
+        def setColor(self, color):
+            pass
+
+        def setSelected(self, flag, **kwargs):
+            pass
+
+    class _PamContext:
+        def __init__(self):
+            self.created = []
+
+        def type(self):
+            return _pam_types.SimpleNamespace(
+                childTypeCategory=lambda: _pam_cats["Lop"])
+
+        def createNode(self, node_type, name):
+            node = _PamNode(node_type, name)
+            self.created.append(node)
+            return node
+
+    _pam_base = ("sopimport", "soppath", "SOP_", {})
+    _pam_cam_rule = ("sceneimport::2.0", "objects", "CAM_",
+                     {"filter": "!!OBJ/CAMERA!!"})
+    _pam_saved_hou = sys.modules.get("hou")
+    _pam_saved_items = pam._source_items
+    try:
+        sys.modules["hou"] = _pam_fake_hou
+        assert pam._reference_rules()[_pam_cats["Lop"]][_pam_cats["Object"]] \
+            == _pam_base, "非相机 OBJ→LOP 必须仍走 sopimport"
+        assert pam._rule_for(_pam_cats["Lop"], _pam_sources["/obj/cam1"],
+                             _pam_base) == _pam_cam_rule
+        assert pam._rule_for(_pam_cats["Lop"], _pam_sources["/obj/cam2"],
+                             _pam_base) == _pam_cam_rule, \
+            "cam::2.0 形态也要命中相机规则"
+        assert pam._rule_for(_pam_cats["Lop"], _pam_sources["/obj/geo1"],
+                             _pam_base) == _pam_base
+        assert pam._rule_for(_pam_cats["Sop"], _pam_sources["/obj/cam1"],
+                             _pam_base) == _pam_base, \
+            "非 LOP 上下文不受影响"
+        assert pam._scene_import_cameras_type() == "sceneimport::2.0"
+        _pam_node_types.clear()
+        assert pam._scene_import_cameras_type() == "sceneimport"
+        _pam_node_types["sceneimport::2.0"] = object()
+
+        pam._source_items = lambda: ["/obj/cam1", "/obj/geo1",
+                                     "/obj/geo1/box1"]
+        _pam_ctx = _PamContext()
+        pam._paste_reference_nodes(
+            _pam_ctx, (0.0, 0.0),
+            pam._reference_rules()[_pam_cats["Lop"]])
+    finally:
+        pam._source_items = _pam_saved_items
+        if _pam_saved_hou is None:
+            sys.modules.pop("hou", None)
+        else:
+            sys.modules["hou"] = _pam_saved_hou
+
+    assert [(n.node_type, n.name) for n in _pam_ctx.created] == [
+        ("sceneimport::2.0", "CAM_cam1"),
+        ("sopimport", "SOP_geo1"),
+        ("sopimport", "SOP_box1"),
+    ]
+    _pam_cam_node = _pam_ctx.created[0]
+    assert _pam_cam_node.parms["objects"].value == "/obj/cam1"
+    assert _pam_cam_node.parms["filter"].value == "!!OBJ/CAMERA!!"
+    assert _pam_cam_node.set_order == ["filter", "objects"], \
+        "附加参数必须先于路径参数设置"
+    assert _pam_ctx.created[1].parms["soppath"].value == "/obj/geo1"
+    print("paste_as_object_merge LOP camera rule OK")
+
     # 视窗截图嵌入：路径→文件名编码（"-" 转义为 "~" 后 "/" 转 "-"，
     # 可逆且单射——不同节点不得映射同名，同一节点永远同名=重截覆盖）
     from houtools.tools import capture_viewport_embed as cve

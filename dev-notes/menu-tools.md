@@ -57,7 +57,9 @@ _houtools_dispatcher.run("<tool_id>")
 | SOP | OBJ | `object_merge` `Merge_XXX`（引用整个物体） |
 | SOP | LOP | `lopimport` `LOP_XXX` |
 | OBJ | SOP | `geo(XXX)` 内含 `object_merge(Merge_XXX)` |
-| LOP | SOP / OBJ | `sopimport` `SOP_XXX` |
+| LOP | SOP | `sopimport` `SOP_XXX` |
+| LOP | OBJ 相机 | `sceneimport::2.0` `CAM_XXX`（`objects`=相机路径，`filter`=`!!OBJ/CAMERA!!`） |
+| LOP | OBJ 非相机 | `sopimport` `SOP_XXX` |
 | LOP | LOP | `fetch` `LOP_XXX` |
 | ROP | LOP | `usdrender` `XXX` |
 | ROP | SOP | `fetch` `SOP_XXX`（源为 File Cache 时路径追加 `/render`） |
@@ -67,6 +69,8 @@ _houtools_dispatcher.run("<tool_id>")
 未列组合跳过；每个引用节点横向偏移 `n*2`；首个新节点带 `clear_all_selected`；整次操作一个 `hou.undos.group`（单 undo 槽）。
 
 **源解析只信 OS 剪贴板文本**：内部节点剪贴板无法反查原件路径。文本失效按原因区分文案（原件已不存在 / 剪贴板被其他复制覆盖 / 从未复制），**不粘贴副本兜底**——副本污染目标网络且引用冻结快照。
+
+**OBJ 相机 → LOP 走 Scene Import (Cameras)**（H22.0.466 无头 cook 实测）：`sopimport` 指向 `/obj/cam1` 只会把相机视锥曲线导成 `Xform` + `BasisCurves`，舞台里没有 Camera prim；`sceneimport::2.0` 设 `objects=/obj/cam1`、`filter='!!OBJ/CAMERA!!'` 则产出 `/cam1:Camera`。`sceneimportcameras` 是 shelf 工具创建的**节点名**（`sceneimportcameras1`），H22 的 LOP 类别里没有这个节点类型；shelf `lop_sceneimportcams`（「Scene Import (Cameras)」）用的就是 `sceneimport::2.0` + `objects='*'` + `!!OBJ/CAMERA!!`，本工具把 `objects` 收窄成被复制的相机路径，`filter` 菜单值只有 `!!OBJ!!` / `!!OBJ/LIGHT!!` / `!!OBJ/CAMERA!!` / `!!OBJ/GEOMETRY!!` 四种。相机判定与 `reset_viewport_camera.scene_cameras()` 同口径（OBJ 类别 + 类型名基段 `cam`，兼容 `cam::2.0`）；非 LOP 上下文、SOP 源与 OBJ 几何源一律沿用查表规则。H21 侧未实测，类型名用 `nodeTypes()` 能力探测回退。
 
 ## Paste Bounding Box（节点右键子菜单）
 
