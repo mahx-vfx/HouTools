@@ -14,6 +14,7 @@ Usage:
 """
 
 import atexit
+import json
 import os
 import shutil
 import sys
@@ -74,9 +75,10 @@ SHOT_W, SHOT_H = 1080, 620
 
 # 用户提供的精修展示图：只校验在位，不参与离屏重生成。
 # 删掉或改坏时脚本会失败，提醒从源图/版本库恢复，绝不回退到合成截图。
-# hdr.png = 用户精修的 HDR Library 图；automation.png = 用户 2026-12 提供
-# 的实机截图（五种任务类型 + 字段校验红框，642×533，轮播 contain 兜底）
-CURATED_SHOTS = ("hdr.png", "automation.png")
+# hdr.png = 用户精修的 HDR Library 图（唯一固定资产）。
+# automation.png 曾是用户实机图；2026-12-14 起改离屏生成（shot_automation，
+# 覆盖 12-13 新增的执行模式下拉）——CURATED_SHOTS 只剩 hdr.png。
+CURATED_SHOTS = ("hdr.png",)
 
 from PySide6 import QtGui, QtWidgets  # noqa: E402
 from unittest.mock import patch  # noqa: E402
@@ -378,6 +380,62 @@ def shot_batch(tmp: Path):
     return ok
 
 
+# -------------------------------------------------------------------
+# 7) Automation — 演示任务队列：EXTERNAL_RUN + 无头模式下拉（真实窗口 UI）。
+#    前身是用户实机图（CURATED），2026-12-14 起改离屏生成，随 UI 迭代重截
+# -------------------------------------------------------------------
+def shot_automation(tmp: Path):
+    from unittest.mock import patch
+
+    from houtools.automation.data_manager import AutomationDataManager
+    from houtools.automation.window import AutomationWindow
+
+    # 面板配置根接管到隔离目录 + 配置名改中性名：默认落真实 %TEMP% 且以
+    # 真实主机名命名——主机名/用户目录进公开文档是隐私红线
+    demo_base = tmp / "panel_cfg"
+    demo_base.mkdir(parents=True, exist_ok=True)
+
+    # hip 演示文件放 %PUBLIC%（真实存在 → 路径存在性检测不挂红框；路径
+    # 文本不含用户名），拍完即删
+    pub = Path(os.environ.get(
+        "PUBLIC", os.environ.get("SystemDrive", "C:") + r"\Users\Public"))
+    demo_dir = pub / "HouTools_demo" / "ext_hip"
+    cfg_root = demo_dir / "HouTools_cfg" / "Automation_json"
+    cfg_root.mkdir(parents=True)
+    for name in ("CacheSubmit", "CacheSubmit_LQ"):
+        (cfg_root / (name + ".json")).write_text(
+            json.dumps({"tasks": [], "rev": 1}), encoding="utf-8")
+    (demo_dir / "kitchen_shot_v012.hip").write_bytes(b"")
+
+    try:
+        with patch.object(AutomationDataManager, "_hip_base",
+                          classmethod(lambda cls: str(demo_base))), \
+             patch.object(AutomationDataManager, "config_hostname",
+                          classmethod(lambda cls: "Workstation")):
+            win = AutomationWindow()
+            slot = win._slot_widgets[0]
+            slot.findChild(QtWidgets.QComboBox,
+                           "taskType").setCurrentIndex(4)
+            hip = slot.findChild(QtWidgets.QLineEdit, "externalHipPath")
+            hip.setText(str(demo_dir / "kitchen_shot_v012.hip"))
+            hip.editingFinished.emit()  # 回车/失焦才枚举配置（不在逐键上）
+            slot.findChild(QtWidgets.QComboBox,
+                           "externalApp").setCurrentText("H22")
+            slot.findChild(QtWidgets.QComboBox, "externalConfig").setCurrentText(
+                "CacheSubmit")
+            # 执行模式下拉（2026-12-13 新增）：选「无头模式」，截图体现最新 UI
+            slot.findChild(QtWidgets.QComboBox,
+                           "externalMode").setCurrentIndex(1)
+            win.resize(760, 660)
+            win.show()
+            _settle(win, 500)
+            ok = _grab(win, "automation.png")
+            win.deleteLater()
+    finally:
+        shutil.rmtree(demo_dir.parent, ignore_errors=True)
+    return ok
+
+
 def _save_tmp_png(tmp: Path, pm: QtGui.QPixmap) -> str:
     p = tmp / ("thumb_%d.png" % int(time.time() * 1000))
     pm.save(str(p), "PNG")
@@ -419,6 +477,7 @@ def main():
             shot_package(tmp),
             shot_rules(tmp),
             shot_batch(tmp),
+            shot_automation(tmp),
         ]
     # 精修图只读校验：缺失即失败，绝不用合成图兜底覆盖。
     for name in CURATED_SHOTS:

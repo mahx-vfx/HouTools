@@ -239,14 +239,17 @@ def check_resources(src):
 
 
 def check_curated_shots():
-    """精修展示图（hdr.png / automation.png 等用户提供的实机图）：生成脚本
-    只能校验在位，不能重生成——CURATED_SHOTS 里每一张都照此办理。"""
+    """精修展示图（hdr.png 等用户提供的实机图）：生成脚本只能校验在位，
+    不能重生成——CURATED_SHOTS 里每一张都照此办理。
+
+    automation.png 曾在名单里；2026-12-14 起改离屏生成（shot_automation，
+    覆盖无头模式下拉），守卫只锁 hdr.png。"""
     gen = (ROOT / "tests" / "gen_about_shots.py").read_text(encoding="utf-8")
     match = re.search(r"CURATED_SHOTS\s*=\s*\(([^)]*)\)", gen)
     assert match, "gen_about_shots.py must declare CURATED_SHOTS"
     curated = re.findall(r'"([^"]+)"', match.group(1))
     assert curated, "CURATED_SHOTS must not be empty"
-    assert not re.search(r"_grab\([^)]*(?:hdr|automation)\.png", gen), (
+    assert not re.search(r"_grab\([^)]*hdr\.png", gen), (
         "gen_about_shots.py must not grab/regenerate curated shots")
     for name in curated:
         assert (DOCS / "about_shots" / name).is_file(), (

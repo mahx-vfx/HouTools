@@ -39,7 +39,7 @@
 ## 轮播与截图
 
 - 真实窗口截图在 `docs/about_shots/`：`tests/gen_about_shots.py` 离屏生成 home / videoseq / recipe / package / rules / batch 六张（QApplication 暗色 QPalette + 打桩演示数据；rules/batch 2026-12-14 起入镜，shot_batch 进程内补 `HFS` 防 hython 下拉挂 htInvalid 红框）。README 界面表格与手册轮播引用同一目录，重生成即两处同步生效。
-- `CURATED_SHOTS = ("hdr.png", "automation.png")`：提供的固定资产，脚本只校验在位、**绝不重新生成**；`test_about_sync.check_curated_shots` 泛化校验全部登记项。截图缺失/保存失败脚本退出非零。
+- `CURATED_SHOTS = ("hdr.png",)`：提供的固定资产，脚本只校验在位、**绝不重新生成**；`test_about_sync.check_curated_shots` 泛化校验全部登记项（守卫只锁 hdr）。截图缺失/保存失败脚本退出非零。automation.png 曾是用户实机图（等真机补图会滞后 UI），2026-12-14 起改离屏生成（`shot_automation`，EXTERNAL_RUN + 无头模式下拉 + 演示配置下拉），随发版流程自动重截。
 - 轮播为原生 JS（自动播放 / hover 暂停 / 显式暂停按钮 / 箭头 / 圆点 / 触摸滑动；`prefers-reduced-motion` 时默认不自动播放，`aria-pressed` 反映状态）。网络编辑器场景离屏截不了的新工具，按 880×320 内联 SVG 示意补一张，色值只能取 `theme.TOKENS`。
 - **`mplay-sequence-to-mp4`（MPlay）按约定不配截图、不进工具速览轮播**：该功能无需图片展示，正文说明足够；`check_anchors` 只要求章节存在，不要求每个章节都有 slide。
 - `gen_about_shots` 在首个 houtools import 前隔离 `HOUTOOLS_SETTINGS_DIR` 并打桩 `_SCAN_INDEX`，防演示快照覆盖真实 `hdr_scan_index.json`。
