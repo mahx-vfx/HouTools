@@ -13213,7 +13213,7 @@ def main():
         ["a.1001.bgeo.sc"], "行为降级只带 1001"
     assert _wrefs[0].files == _wseq, "行为层不得修改 ref.files"
     assert _wrefs[0].missing is False, "ref.missing 语义不得被污染"
-    # 方案 A：手动勾选与方案完全互斥——方案回落「不套方案」、勾选保持
+    # 方案 A：手动勾选与方案完全互斥——方案回落首项「手动模式」、勾选保持
     _win._detach_profile_manual()
     assert _win._profile_combo.currentIndex() == 0, "下拉自动回落"
     assert _win._profile is None and _win._selections == {}
@@ -13233,7 +13233,7 @@ def main():
     _win._checked = {0, 1}
     _wr2, _ws2 = _win._selected_map()
     assert len(_wr2) == 2 and len(_ws2[1]) == 1
-    # 切回「不套方案」→ 完全复位
+    # 切回首项「手动模式」→ 完全复位
     _win._profile_combo.setCurrentIndex(0)
     assert _win._profile is None and _win._selections == {}
     assert _win._checked == {0, 1}

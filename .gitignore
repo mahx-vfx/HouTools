@@ -15,5 +15,5 @@ settings/
 .DS_Store
 Thumbs.db
 
-# WorkBuddy 工作区记忆（本地沉淀，不进仓库）
-.workbuddy/memory/
+# WorkBuddy （本地沉淀，不进仓库）
+.workbuddy/

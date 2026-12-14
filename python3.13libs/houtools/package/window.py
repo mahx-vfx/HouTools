@@ -700,7 +700,7 @@ class PackageProjectWindow(components.BlankClickFocusMixin, QWidget):
         # 场景指纹：new/open 工程后窗口复用，指纹变化时清空上一工程残留
         self._scene_sig = None
         # 打包方案（筛选规则 + 行为规则）与它的判定结果（2026-12-09 接入）：
-        #   _profile    当前选中的方案（None = 不套方案，全部按默认走）
+        #   _profile    当前选中的方案（None = 手动模式，全部按默认走）
         #   _verdicts   与 _refs 同序的筛选判定（Verdict）
         #   _selections {ref_index: AssetSelection} 行为执行结果
         # 行为只作用复制侧：选中文件集由 _selections 派生，**不改 ref.files**
@@ -895,8 +895,9 @@ class PackageProjectWindow(components.BlankClickFocusMixin, QWidget):
         # 顶栏三行分组（2026-12-11 用户拍板：原单行 12 个控件挤压重叠）。
         # 行 1 = 方案与模式；行 2 = 输出三件套；行 3 = 扫描与动作。
         # 模式不再用下拉选择（方案 A 完全互斥）：「打包方案」下拉是唯一
-        # 驱动源——不套方案 = 手动模式；选了方案 = 条件规则模式；手动改
-        # 勾选即脱离方案（勾选保持不变）。模式只做信息展示。
+        # 驱动源——下拉首项「手动模式」= 手动勾选；选了方案 = 条件规则
+        # 模式；手动改勾选即脱离方案（下拉回落首项，勾选保持不变）。
+        # 模式只做信息展示。
         row1 = QHBoxLayout()
         row1.setSpacing(8)
         row1.addWidget(QLabel("打包方案"))
@@ -906,8 +907,8 @@ class PackageProjectWindow(components.BlankClickFocusMixin, QWidget):
         self._profile_combo.setMinimumWidth(180)
         self._profile_combo.setToolTip(
             "打包方案：筛选规则决定哪些资产进包，行为规则决定命中资产\n"
-            "带多少帧（如序列帧只打包 1001）。选「（不套方案）」则回到手动\n"
-            "模式（全部按默认行为打包）。方案在「规则…」里编辑。")
+            "带多少帧（如序列帧只打包 1001）。选「手动模式」则全部按默认\n"
+            "行为打包、扫描结果由你逐项勾选。方案在「规则…」里编辑。")
         self._profile_combo.currentIndexChanged.connect(self._on_profile_changed)
         row1.addWidget(self._profile_combo)
         self._rules_btn = QPushButton("规则…")
@@ -1173,14 +1174,14 @@ class PackageProjectWindow(components.BlankClickFocusMixin, QWidget):
         """重枚举方案库填充下拉条目（全程 blockSignals，不发切换信号）。
 
         ``select_path`` 指定要选中的方案文件；缺省保持当前选中（按路径），
-        都没有则落「（不套方案）」。只重建条目，不调 _on_profile_changed
+        都没有则落首项「手动模式」。只重建条目，不调 _on_profile_changed
         ——弹开下拉时刷新用（不打断当前模式与勾选），切换语义留给调用方。
         """
         target_path = select_path if select_path is not None \
             else (self._profile_combo.currentData() or "")
         self._profile_combo.blockSignals(True)
         self._profile_combo.clear()
-        self._profile_combo.addItem("（不套方案）", "")
+        self._profile_combo.addItem("手动模式", "")
         target = 0
         for item in profile_store.list_profiles():
             self._profile_combo.addItem(item["name"], item["path"])
@@ -1199,7 +1200,7 @@ class PackageProjectWindow(components.BlankClickFocusMixin, QWidget):
     def _on_profile_changed(self, *_args):
         """切换方案：重算筛选判定与行为结果，勾选集合按判定重置。
 
-        方案下拉是唯一模式驱动源（方案 A）：选「（不套方案）」= 手动模式
+        方案下拉是唯一模式驱动源（方案 A）：选首项「手动模式」= 手动模式
         （勾选回默认集合）；选方案 = 条件规则模式。
         """
         path = self._profile_combo.currentData() or ""
@@ -1235,7 +1236,7 @@ class PackageProjectWindow(components.BlankClickFocusMixin, QWidget):
         """方案 A（2026-12-11 用户拍板）：手动勾选操作与方案完全互斥。
 
         手动改勾选（单项 / 表头全选 / 分类全选清空 / 空格批切）即脱离方案
-        ——方案下拉自动回落「（不套方案）」，**勾选集合保持当前显示不变**
+        ——方案下拉自动回落首项「手动模式」，**勾选集合保持当前显示不变**
         （判定与行为选中集一并清空，打包按勾选全带走）。重新选择方案可
         回到条件规则模式。
         """
