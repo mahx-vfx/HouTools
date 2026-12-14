@@ -13,7 +13,9 @@
   规则 8    SOP → ROP   fetch ``SOP_XXX``（source；源为 File Cache 时
                         路径追加 ``/render``，指向其内部缓存 ROP）
   规则 9    SOP → COP   sopimport ``SOP_XXX``（soppath；仅新 COP，且需置 usesoppath=1）
-  规则 10   OBJ → LOP   sopimport ``SOP_XXX``（soppath，可填 obj 路径）
+  规则 10   OBJ → LOP   OBJ 相机走 sceneimport::2.0 ``CAM_XXX``（objects，
+                        filter=!!OBJ/CAMERA!!）；其余 OBJ 走 sopimport
+                        ``SOP_XXX``（soppath，可填 obj 路径）
   规则 11   OBJ → SOP   object_merge ``Merge_XXX``（objpath1 指向物体）
 
 前置规则：粘贴出的节点颜色与源节点一致（规则 2 的 geo 容器同样着色）。
@@ -93,14 +95,15 @@ def _reference_rules() -> dict:
     覆盖命名规则 3/4/6/7/8/9/10；规则 1/2/11 在 _paste_into_sop /
     _paste_into_obj 里单独处理（SOP 网络有内部剪贴板兜底、OBJ 网络要建
     geo 容器）。名称前缀为空串表示直接用源节点名；附加参数在路径参数
-    之前设置。
+    之前设置。规则 10 的 OBJ 相机由 _rule_for 换成 Scene Import (Cameras)。
     """
     import hou
 
     sop = hou.sopNodeTypeCategory()
     lop = hou.lopNodeTypeCategory()
     rules = {
-        # 规则 3 SOP→LOP / 规则 10 OBJ→LOP / 规则 7 LOP→LOP
+        # 规则 3 SOP→LOP / 规则 10 OBJ→LOP（OBJ 相机由 _rule_for 改走
+        # Scene Import (Cameras)）/ 规则 7 LOP→LOP
         lop: {
             sop: ("sopimport", "soppath", "SOP_", {}),
             hou.objNodeTypeCategory(): ("sopimport", "soppath", "SOP_", {}),
@@ -121,6 +124,51 @@ def _reference_rules() -> dict:
         },
     }
     return rules
+
+
+def _is_camera_object(src) -> bool:
+    """OBJ 类别 + 类型名基段 ``cam``（与 reset_viewport_camera 同口径）。
+
+    兼容 ``cam::2.0`` 等 namespace 版本形态；比类型名不是节点名，
+    ``camera_rig`` 之类派生类型不命中。异常一律当非相机，不掀翻粘贴。
+    """
+    import hou
+
+    try:
+        return (src.type().category() == hou.objNodeTypeCategory()
+                and src.type().name().split("::", 1)[0] == "cam")
+    except Exception:
+        return False
+
+
+def _scene_import_cameras_type() -> str:
+    """Scene Import (Cameras) 的节点类型（H21/H22 差异用能力探测）。
+
+    H22.0.466 的 shelf「Scene Import (Cameras)」创建 ``sceneimport::2.0``、
+    节点名 ``sceneimportcameras1``，置 ``objects='*'`` /
+    ``filter='!!OBJ/CAMERA!!'``；``sceneimportcameras`` 是**节点名**不是
+    节点类型名，本机 LOP 类别里没有该类型（无头探针实测）。
+    """
+    import hou
+
+    types = hou.lopNodeTypeCategory().nodeTypes()
+    return "sceneimport::2.0" if "sceneimport::2.0" in types else "sceneimport"
+
+
+def _rule_for(context_type, src, rule):
+    """按源节点微调规则：LOP 目标 + OBJ 相机 → Scene Import (Cameras)。
+
+    ``sopimport`` 指向相机只把视锥曲线导成 Xform + BasisCurves，舞台上
+    没有 Camera prim（H22.0.466 无头 cook 实测）；Scene Import (Cameras)
+    把 OBJ 相机映射成 UsdGeomCamera，``objects`` 填被复制的相机路径、
+    ``filter`` 限定只导入相机。其余组合一律沿用查表规则。
+    """
+    import hou
+
+    if context_type == hou.lopNodeTypeCategory() and _is_camera_object(src):
+        return (_scene_import_cameras_type(), "objects", "CAM_",
+                {"filter": "!!OBJ/CAMERA!!"})
+    return rule
 
 
 def _paste_into_sop(context, position):
@@ -182,7 +230,11 @@ def _paste_into_obj(context, position):
 
 
 def _paste_reference_nodes(context, position, rules):
-    """通用引用粘贴（命名规则 3/4/6/7/8/9/10）：按源类别查表创建引用节点。"""
+    """通用引用粘贴（命名规则 3/4/6/7/8/9/10）：按源类别查表创建引用节点。
+
+    OBJ 相机 → LOP 由 _rule_for 换成 Scene Import (Cameras)，其余组合走
+    查表结果；附加参数在路径参数之前设置。
+    """
     import hou
 
     src_items = _source_items()
@@ -198,7 +250,7 @@ def _paste_reference_nodes(context, position, rules):
         rule = rules.get(src.type().category())
         if rule is None:
             continue  # 未定义的"目标 × 源"组合，跳过
-        node_type, parm_name, prefix, extra_parms = rule
+        node_type, parm_name, prefix, extra_parms = _rule_for(context_type, src, rule)
         node = context.createNode(node_type, prefix + item.rsplit("/", 1)[-1])
         for extra_name, extra_value in extra_parms.items():
             node.parm(extra_name).set(extra_value)

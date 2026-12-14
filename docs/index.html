@@ -1312,13 +1312,14 @@ body.ds{ font-size:15px; }
     <tr><td>SOP → DOP</td><td>staticobject <code>Object_XXX</code></td></tr>
     <tr><td>SOP → ROP</td><td>fetch <code>SOP_XXX</code>(源为 File Cache 时路径追加 <code>/render</code>)</td></tr>
     <tr><td>OBJ → SOP</td><td>object_merge <code>Merge_XXX</code></td></tr>
-    <tr><td>OBJ → LOP</td><td>sopimport <code>SOP_XXX</code></td></tr>
+    <tr><td>OBJ → LOP</td><td>OBJ 相机:sceneimport::2.0 <code>CAM_XXX</code>(<code>objects</code>=相机路径,<code>filter</code>=!!OBJ/CAMERA!!);其余:sopimport <code>SOP_XXX</code></td></tr>
     <tr><td>LOP → SOP</td><td>lopimport <code>LOP_XXX</code></td></tr>
     <tr><td>LOP → LOP</td><td>fetch <code>LOP_XXX</code></td></tr>
     <tr><td>LOP → ROP</td><td>usdrender <code>XXX</code></td></tr>
   </table>
   </div>
   <ul>
+    <li>OBJ 相机粘贴到 LOP 走 Scene Import (Cameras):<code>sopimport</code> 只会把相机视锥曲线当几何导入,舞台里没有 Camera prim。</li>
     <li>未列出的组合一律跳过(左下角 Toast 提示)。</li>
     <li>整次操作占用单个 undo 槽,<code>Ctrl+Z</code> 一步撤回。</li>
     <li>源路径取 OS 剪贴板文本;文本失效时左下角 Toast 按原因提示重新复制(不粘贴副本)。</li>
