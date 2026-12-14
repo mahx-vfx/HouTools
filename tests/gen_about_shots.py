@@ -381,7 +381,8 @@ def shot_batch(tmp: Path):
 
 
 # -------------------------------------------------------------------
-# 7) Automation — 演示任务队列：EXTERNAL_RUN + 无头模式下拉（真实窗口 UI）。
+# 7) Automation — 五种任务类型同框：按钮点击 / Flipbook / Webhook /
+#    打开DW / 跨应用执行（含无头模式下拉），全部参数页一次入镜。
 #    前身是用户实机图（CURATED），2026-12-14 起改离屏生成，随 UI 迭代重截
 # -------------------------------------------------------------------
 def shot_automation(tmp: Path):
@@ -413,22 +414,43 @@ def shot_automation(tmp: Path):
              patch.object(AutomationDataManager, "config_hostname",
                           classmethod(lambda cls: "Workstation")):
             win = AutomationWindow()
-            slot = win._slot_widgets[0]
-            slot.findChild(QtWidgets.QComboBox,
-                           "taskType").setCurrentIndex(4)
-            hip = slot.findChild(QtWidgets.QLineEdit, "externalHipPath")
+            while len(win._slot_widgets) < 5:
+                win._add_slot()
+            slots = win._slot_widgets[:5]
+            # 每个槽一种类型：0 按钮点击 / 1 Flipbook / 2 Webhook /
+            # 3 打开DW / 4 跨应用执行（枚举序 = 页序）
+            for i, slot in enumerate(slots):
+                slot.findChild(QtWidgets.QComboBox,
+                               "taskType").setCurrentIndex(i)
+            slots[0].findChild(QtWidgets.QLineEdit, "parmPath").setText(
+                "/obj/geo1/cache1/execute")
+            slots[1].findChild(QtWidgets.QLineEdit,
+                               "flipbookStartFrame").setText("1001")
+            slots[1].findChild(QtWidgets.QLineEdit,
+                               "flipbookEndFrame").setText("1041")
+            slots[1].findChild(QtWidgets.QCheckBox,
+                               "flipbookSaveToDisk").setChecked(True)
+            slots[1].findChild(QtWidgets.QLineEdit,
+                               "flipbookOutputPath").setText(
+                "$HIP/FlipBook/$HIPNAME/$HIPNAME.$F4.jpg")
+            slots[2].findChild(QtWidgets.QLineEdit, "webhookUrl").setText(
+                "http://homeassistant.local:8123/api/webhook/hou_cache_done")
+            hip = slots[4].findChild(QtWidgets.QLineEdit, "externalHipPath")
             hip.setText(str(demo_dir / "kitchen_shot_v012.hip"))
             hip.editingFinished.emit()  # 回车/失焦才枚举配置（不在逐键上）
-            slot.findChild(QtWidgets.QComboBox,
-                           "externalApp").setCurrentText("H22")
-            slot.findChild(QtWidgets.QComboBox, "externalConfig").setCurrentText(
+            slots[4].findChild(QtWidgets.QComboBox,
+                               "externalApp").setCurrentText("H22")
+            slots[4].findChild(
+                QtWidgets.QComboBox, "externalConfig").setCurrentText(
                 "CacheSubmit")
             # 执行模式下拉（2026-12-13 新增）：选「无头模式」，截图体现最新 UI
-            slot.findChild(QtWidgets.QComboBox,
-                           "externalMode").setCurrentIndex(1)
-            win.resize(760, 660)
+            slots[4].findChild(QtWidgets.QComboBox,
+                               "externalMode").setCurrentIndex(1)
+            # 900 高会留下大片空白 stretch：实拍五槽内容约 460px，收到 500
+            win.resize(760, 500)
             win.show()
             _settle(win, 500)
+            _settle(win, 300)
             ok = _grab(win, "automation.png")
             win.deleteLater()
     finally:
