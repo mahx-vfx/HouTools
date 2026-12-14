@@ -17,6 +17,8 @@ Houdini 21/22 插件工具集——一份代码两版通用（21.0 走 Python 3.
 | ![Video to Sequence](docs/about_shots/videoseq.png) | ![HDR Library](docs/about_shots/hdr.png) |
 | **Recipe Library** | **Pack Project** |
 | ![Recipe Library](docs/about_shots/recipe.png) | ![Pack Project](docs/about_shots/package.png) |
+| **Pack Rules** | **Pack Batch** |
+| ![Pack Rules](docs/about_shots/rules.png) | ![Pack Batch](docs/about_shots/batch.png) |
 
 ## 安装
 

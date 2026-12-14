@@ -52,8 +52,10 @@ description: HouTools 发版流程（版本号更新、README/About 手册同步
 | `python3.13libs/houtools/__init__.py` | `__version__ = "X.Y.Z"`（无 v） |
 | `docs/index.html` 头部横幅 | `<h1>HouTools<span class="v">vX.Y.Z</span></h1>`（带 v） |
 
-改完用旧版本号 grep 确认无残留：
-`grep -rnE "v?旧版本号" --include="*.py" --include="*.html" --include="*.md" .`
+改完用旧版本号 grep 确认无残留。**只查两个目标文件**——全仓库 grep 会
+命中 skill 自带文件的示例版本（create_release.py docstring 的 v1.6.0、
+本文件的 v1.4.0 举例、dev-notes 历史记录），全是噪音：
+`grep -nE "v?旧版本号" python3.13libs/houtools/__init__.py docs/index.html`
 
 ## 2. 文档同步（自上一个 tag 以来的改动决定改什么）
 
@@ -62,10 +64,14 @@ description: HouTools 发版流程（版本号更新、README/About 手册同步
   参数与边界条件写入 docs/index.html（工具目录 nav + section 小节；网络编辑器类功能加
   轮播 SVG 示意卡——离屏截不了网络编辑器，参照现有 slide 风格：880×320、#241d1c 底、
   标题栏三色点、#2d2d2d 网格线、左下角操作提示文字）。两处不重复维护大段相同内容。
-- 工具窗口 UI 有改动 → 用 Houdini 自带 python 重生成四张离屏截图（home /
-  videoseq / recipe / package；offscreen，脚本自带打桩演示数据，改的是哪个
+- 工具窗口 UI 有改动 → 用 Houdini 自带 python 重生成六张离屏截图（home /
+  videoseq / recipe / package / rules / batch；offscreen，脚本自带打桩演示
+  数据，改的是哪个
   窗口就全量重跑）；`docs/about_shots/hdr.png` 与 `automation.png` 是用户提供
-  的固定资产，只校验在位、不重生成：
+  的固定资产，只校验在位、不重生成——**对应窗口 UI 有改动时不得照旧发版**：
+  curated 图不会自动重生成，照字面流程会带旧图上线（实例：2026-12-13
+  Automation 加无头模式下拉后 automation.png 即过时）。届时提醒用户在真机
+  截新图替换同名文件（尺寸可非标准，轮播 contain 兜底）：
   `"$(bash .agents/skills/houtools-release/scripts/find_houdini_python.sh)" tests/gen_about_shots.py`
 - **AGENTS.md 只在项目目录结构、核心源码入口、专项笔记入口或重要测试入口发生结构性变化时更新**；普通功能迭代不改。
 - 文档/页面改动后跑 `python tests/test_about_sync.py`；改主题 token 时再跑 `python tests/test_theme_tokens.py`。

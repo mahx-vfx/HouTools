@@ -63,6 +63,11 @@ _qt_bin = HOUDINI_ROOT / "bin"
 if _qt_bin.exists():
     os.add_dll_directory(str(_qt_bin))
 
+# BatchWindow 构造即校验 hython 存在性：隔离环境读不到 Automation 配置、
+# $HFS 未设置时首项 data 为空 → 下拉挂 htInvalid 红色警示框，截图不该
+# 带警示态——进程内补上 HFS 让首项解析到真实安装路径
+os.environ.setdefault("HFS", str(HOUDINI_ROOT))
+
 OUT_DIR = ROOT / "docs" / "about_shots"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 SHOT_W, SHOT_H = 1080, 620
@@ -286,7 +291,9 @@ def shot_package(tmp: Path):
     win._targets = targets
     win._checked = set(range(len(refs) - 1))   # 缺失行不勾选
     win._fill_table()
-    win._set_status("扫描完成", ok=True)
+    # 2026-12-12 dade3fb 起状态合并为单一徽章（STATE_BADGES），_set_status
+    # 已删除——此前沿用旧 API 会在这里 AttributeError 截断整套截图
+    win._set_state_badge("scanned")
     win._set_hint("共 6 个引用 · 选中 5 · 待复制 31 个文件（128.4 MB）")
     win._apply_btn.setEnabled(True)
     win._log("[信息] 扫描完成：6 个引用，1 个缺失（打包时跳过）")
@@ -295,6 +302,74 @@ def shot_package(tmp: Path):
     win.show()
     _settle(win, 500)
     ok = _grab(win, "package.png")
+    win.deleteLater()
+    return ok
+
+
+# -------------------------------------------------------------------
+# 5) Pack Rules — 演示方案：纳入贴图/缓存/几何，排除超大文件，
+#    缓存只带首帧、渲染输出只带指定帧（真实窗口 UI）
+# -------------------------------------------------------------------
+def shot_rules(tmp: Path):
+    from houtools.package import profile as pkg_profile
+    from houtools.package.rules_ui import RulesEditorWindow
+
+    demo = pkg_profile.new_profile("农场提交瘦身")
+    demo["default_unmatched_action"] = "exclude"
+    include = pkg_profile.new_group("OR")
+    include["conditions"] = [
+        pkg_profile.new_condition("category", "eq", "tex"),
+        pkg_profile.new_condition("category", "eq", "cache"),
+        pkg_profile.new_condition("category", "eq", "geo"),
+    ]
+    demo["include_rules"] = [include]
+    exclude = pkg_profile.new_group("AND")
+    exclude["conditions"] = [
+        pkg_profile.new_condition("size_bytes", "gt", 524288000)]
+    demo["exclude_rules"] = [exclude]
+    who_cache = pkg_profile.new_group("AND")
+    who_cache["conditions"] = [
+        pkg_profile.new_condition("category", "eq", "cache")]
+    who_render = pkg_profile.new_group("AND")
+    who_render["conditions"] = [
+        pkg_profile.new_condition("category", "eq", "render")]
+    demo["behavior_rules"] = [
+        pkg_profile.new_behavior("缓存序列只带首帧",
+                                 action_type="first_frame", who=who_cache),
+        pkg_profile.new_behavior("渲染输出只带指定帧", action_type="frames",
+                                 frames=[1001, 1041], who=who_render),
+    ]
+
+    win = RulesEditorWindow(profile=demo)
+    # 默认 800 高会把行为规则卡截到折叠线下；940 让首条行为全貌入镜
+    # （再高窗口比例就和其它 slide 拉开太多）
+    win.resize(1280, 940)
+    win.show()
+    _settle(win, 500)
+    ok = _grab(win, "rules.png")
+    win.deleteLater()
+    return ok
+
+
+# -------------------------------------------------------------------
+# 6) Pack Batch — 演示队列 3 个工程 + 输出目录（真实窗口 UI）
+# -------------------------------------------------------------------
+def shot_batch(tmp: Path):
+    from houtools.package.batch_ui import BatchWindow
+
+    win = BatchWindow(None)
+    win.add_hips([
+        "D:/proj/kitchen_shot_v012.hip",
+        "D:/proj/forest_env_v003.hip",
+        "D:/proj/hero_char_v007.hip",
+    ])
+    win._output_edit.blockSignals(True)
+    win._output_edit.setText("D:/proj/pack_out")
+    win._output_edit.blockSignals(False)
+    win.resize(1280, 780)
+    win.show()
+    _settle(win, 500)
+    ok = _grab(win, "batch.png")
     win.deleteLater()
     return ok
 
@@ -338,6 +413,8 @@ def main():
             shot_videoseq(tmp),
             shot_recipe(tmp),
             shot_package(tmp),
+            shot_rules(tmp),
+            shot_batch(tmp),
         ]
     # 精修图只读校验：缺失即失败，绝不用合成图兜底覆盖。
     for name in CURATED_SHOTS:

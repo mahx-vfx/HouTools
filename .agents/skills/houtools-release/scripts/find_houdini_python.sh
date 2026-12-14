@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Print the path of Houdini 22's bundled python313 interpreter (any drive).
+# Print the path of Houdini 22.0's bundled python313 interpreter (any drive).
 # Resolution order: $HFS (the running Houdini itself) -> installed
-# "Houdini 22.*" dirs on every drive, highest version first (sort -V).
+# "Houdini 22.0*" dirs on every drive, highest version first (sort -V).
+# Glob locked to 22.0* on purpose -- same convention as the in-script
+# _find_houdini_root() in tests/smoke_test.py / tests/gen_about_shots.py:
+# PySide6/Qt DLLs must come from the SAME 22.0 install as the interpreter,
+# a newer 22.x python paired with 22.0 site-packages is a mixed-runtime risk.
 # Used by the houtools-release skill so no absolute install path is hardcoded;
 # run from Git Bash (ZCode's shell). Exit 1 with a hint when not found.
 
