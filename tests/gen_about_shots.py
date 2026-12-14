@@ -346,6 +346,10 @@ def shot_rules(tmp: Path):
     win.resize(1280, 940)
     win.show()
     _settle(win, 500)
+    # 跑一遍模拟验证：右栏数字卡片（纳入/排除/总数）与结果表格才有数据，
+    # 徽章转「已验证」——空「未验证」态不像真实使用中的样子（用户反馈）
+    win._on_simulate()
+    _settle(win, 400)
     ok = _grab(win, "rules.png")
     win.deleteLater()
     return ok
