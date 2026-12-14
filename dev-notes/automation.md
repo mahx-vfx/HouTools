@@ -604,6 +604,27 @@ H21.0.440 / Python 3.11 结果一致）：
 - **面板**：第二行的执行模式下拉（见「参数栏」）；选无头后版本下拉改查
   hython.exe，缺则在**版本下拉**上标红。
 
+### 离屏/无头测试的配置隔离（2026-12-14 教训）
+
+`AutomationDataManager` 的配置根 = `$HIP`，**无 hou 时 fallback 到真实
+`%TEMP%`**（`HOUTOOLS_SETTINGS_DIR` 管不到它——那是 settings 层的目录，
+Automation 配置随工程走是另一套）。后果链：`gen_about_shots.py` 首版没
+接管配置根 → 截图期自动保存（600ms 防抖）把含 `mode: headless` 的演示
+任务写进 `%TEMP%\HouTools_cfg\Automation_json\<主机名>.json` → 下一次
+smoke 的 AutomationWindow 启动自动加载「上次使用配置」→ 槽位被还原成
+无头模式，「默认必须是界面模式」断言假失败。**已清理泄露文件**。
+
+规则：
+1. 任何离屏实例化 `AutomationWindow` 并触发编辑的脚本（截图 / 一次性
+   演示）必须 `patch.object(AutomationDataManager, "_hip_base")` 到临时
+   目录，并把 `config_hostname` 换成中性名（主机名/用户目录进公开文档
+   是隐私红线）——gen_about_shots.shot_automation 已内置；
+2. smoke 若再现「默认模式/配置下拉」类假失败，先查
+   `%TEMP%\HouTools_cfg\` 有无工具残留（内容含 `about_shots` / 演示
+   路径即工具产物，可删）；
+3. 演示 hip 文件放 `%PUBLIC%`（真实存在 → 路径存在性检测不挂红框，
+   路径文本不含用户名），用完即删。
+
 ### 无头控制台进度（external_progress.py，2026-12-13 用户拍板）
 
 用户反馈：无头模式「连黑框都不弹，跑解算缓存时看不到任何进度」。三个

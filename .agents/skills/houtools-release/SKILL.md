@@ -45,12 +45,16 @@ description: HouTools 发版流程（版本号更新、README/About 手册同步
 按以下步骤顺序执行；用户只要了其中一部分时只做对应步骤，但保持顺序语义
 （如打包前版本号必须已更新——打包脚本会断言）。
 
-## 1. 更新版本号（全仓库仅两处，改完 grep 验证）
+## 1. 更新版本号（改完 grep 验证）
 
 | 位置 | 写法 |
 |------|------|
 | `python3.13libs/houtools/__init__.py` | `__version__ = "X.Y.Z"`（无 v） |
-| `docs/index.html` 头部横幅 | `<h1>HouTools<span class="v">vX.Y.Z</span></h1>`（带 v） |
+| `docs/index.html` 头部横幅 | `<h1>…<span class="v">vX.Y.Z</span></h1>`（带 v） |
+| `docs/index.html` 页脚 GPL 行 | `…wordmark-sm… vX.Y.Z · <a href=…>GPL-3.0</a>`（带 v） |
+
+（「仅两处」系旧版描述——页脚第三处由 `test_about_sync.check_version` 兜底
+拦截，漏改必挂。）
 
 改完用旧版本号 grep 确认无残留。**只查两个目标文件**——全仓库 grep 会
 命中 skill 自带文件的示例版本（create_release.py docstring 的 v1.6.0、
