@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="422" height="50" viewBox="0 0 422 50" fill="none" role="img" aria-label="HouTools">
+  <title>HouTools</title>
+  <desc>HouTools wordmark (for dark backgrounds) — vector outlines only, transparent background. HOU: #F6F3ED; TOOLS: orange gradient.</desc>
+  <defs>
+    <linearGradient id="wmTools" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFB14A"/><stop offset=".4" stop-color="#FF8A1C"/>
+      <stop offset=".75" stop-color="#F26E0B"/><stop offset="1" stop-color="#DD5904"/>
+    </linearGradient>
+  </defs>
+  <g id="wordmark-houtools" role="img" aria-label="HouTools">
+    <g fill="#F6F3ED">
+      <path d="M0 0H10V20H34V0H44V50H34V30H10V50H0Z"/>
+      <path transform="translate(54 0)" fill-rule="evenodd" d="M10 0H34L44 10V40L34 50H10L0 40V10ZM14 10H30L34 14V36L30 40H14L10 36V14Z"/>
+      <path transform="translate(108 0)" d="M0 0H10V37L13 40H33L36 37V0H46V41L37 50H9L0 41Z"/>
+    </g>
+    <g fill="url(#wmTools)">
+      <path transform="translate(174 0)" d="M0 0H44L34 10H27V50H17V10H0Z"/>
+      <path transform="translate(225 0)" fill-rule="evenodd" d="M10 0H34L44 10V40L34 50H10L0 40V10ZM14 10H30L34 14V36L30 40H14L10 36V14Z"/>
+      <path transform="translate(278 0)" fill-rule="evenodd" d="M10 0H34L44 10V40L34 50H10L0 40V10ZM14 10H30L34 14V36L30 40H14L10 36V14Z"/>
+      <path transform="translate(332 0)" d="M0 0H10V40H36L26 50H0Z"/>
+    </g>
+    <!-- S: constant 10px stroke, symmetric 45-degree skeleton, flat terminals -->
+    <path transform="translate(378 0)" d="M39 5H12L5 12V18L12 25H32L39 32V38L32 45H5" fill="none" stroke="url(#wmTools)" stroke-width="10" stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="4"/>
+  </g>
+</svg>

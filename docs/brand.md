@@ -95,8 +95,8 @@
   行高 `16/18/20/24/28/32`。
 - 字重只用 400/500/600；正文不用 700。
 - 中文不加字距；英文产品名/工具名可加 `0.04–0.08em`。
-- 产品字标固定 **`Hou` 白（TEXT）+ `Tools` 品牌橙（ACCENT）**，两段同字号、同基线、无额外间隙。
-- **About 页字标使用固定尺寸 `docs/brand/houtools-wordmark.png`，不依赖运行时字体加载**：否则 woff2 加载前后字宽变化会带动版本胶囊左右跳，`font-display:block` 还会先黑一下；图片有明确宽高，布局零位移。
+- 产品字标以定稿矢量 `icons/houtools-wordmark.svg`（422×50 透明底；HOU 象牙白 `#F6F3ED`、TOOLS 橙色渐变，几何切角骨架）为准，不再用字体排字；Home 顶栏经 `ui.icons.svg_pixmap` 等比渲染（高 13px），渲染失败才回退旧两色文本。
+- **About 页字标使用固定尺寸 `docs/brand/houtools-wordmark.png`（由 `icons/houtools-wordmark.svg` 3× 渲染为 1266×150），不依赖运行时字体加载**：避免布局等待字体加载造成版本胶囊位移/黑闪；图片有明确宽高（`1266×150`），布局零位移。
 - 品牌字缺失时回退阿里妈妈数黑体 Bold（文件保留），再回退系统 UI 字。
 - **逐控件 `setFont` + QApplication ChildAdded 兜底不可退化为父子继承**：
   Houdini 在应用层给控件类设了 SideFX 字体，压过继承。
@@ -132,4 +132,4 @@ fonts.apply_role(widget, fonts.ROLE_MONO)    # 仅代码编辑器/代码块
 - 侧栏图标默认 `TEXT_2`/`TEXT_3`；选中 `ACCENT`。
 - 收藏星用 `ACCENT` 橙系；高版本警告角标用 `WARNING`。
 - 官方 Houdini 图标只作为 Recipe 卡片水印（0.18–0.22 透明度），不进 chrome。
-- 产品图标 = `icons/brand_product.svg`（**产品标源稿** `docs/brand/houtools-logo.svg`——橙色轨道丝带环绕三个半透明线稿立方，1024×1024。图标文件只把 viewBox 裁到内容区（`231 235 630 630`），图形零改动；改标先改源稿。UI 线稿图标仍是 1.5px 单色规则，brand_product 是唯一的多彩品牌标例外。
+- 产品图标 = `icons/brand_product.svg`（**产品标源稿** `docs/brand/houtools-logo.svg`——天圆地方：立体橙色六边形方框内嵌白球与橙色圆环，1024×1024。图标文件只把 viewBox 裁到内容区（`104 104 816 816`），图形零改动；改标先改源稿。UI 线稿图标仍是 1.5px 单色规则，brand_product 是唯一的多彩品牌标例外。

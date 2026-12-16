@@ -39,6 +39,43 @@ _SVG_ICON_CACHE: dict = {}
 _MISS = object()
 
 
+def svg_pixmap(rel_name, width=None, height=None, dpr=2.0):
+    """渲染 ``houtools/icons/<rel_name>`` 为指定逻辑尺寸的透明 QPixmap。
+
+    与 :func:`svg_icon` 同源渲染器，但保留原始宽高比（字标等非方形素材
+    不能套方形位图）。可只给 ``width`` 或 ``height``，另一边按 SVG 固有
+    比例推出；结果带 devicePixelRatio 供高分屏直接贴 QLabel。失败返回
+    None，调用方按约定回退文字。
+    """
+    if QtSvg is None:
+        return None
+    if width is None and height is None:
+        raise ValueError("svg_pixmap requires width or height")
+    svg_path = _ICONS_DIR / rel_name
+    renderer = QtSvg.QSvgRenderer(str(svg_path))
+    if not renderer.isValid():
+        logger.warning("%s 无法渲染: %s", rel_name, svg_path)
+        return None
+    natural = renderer.defaultSize()
+    if natural.width() <= 0 or natural.height() <= 0:
+        return None
+    if width is None:
+        width = float(height) * natural.width() / natural.height()
+    elif height is None:
+        height = float(width) * natural.height() / natural.width()
+    pw = max(1, int(round(float(width) * dpr)))
+    ph = max(1, int(round(float(height) * dpr)))
+    pm = QPixmap(pw, ph)
+    pm.fill(Qt.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    renderer.render(painter, QRectF(0, 0, pw, ph))
+    painter.end()
+    pm.setDevicePixelRatio(dpr)
+    return pm
+
+
 def svg_icon(rel_name, sizes=(16, 32)):
     """渲染 ``houtools/icons/<rel_name>`` 为多档位 QIcon（缓存；失败返回 None）。"""
     icon = _SVG_ICON_CACHE.get(rel_name)

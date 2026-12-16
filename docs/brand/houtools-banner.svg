@@ -1,168 +1,763 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="600" viewBox="0 0 1600 600" fill="none">
-<title>HouTools 品牌主视觉</title>
-<desc>以精密程序化曲面、几何阵列和节点轨迹为灵感的深色电影级品牌主视觉，不呈现虚构软件界面。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="600" viewBox="0 0 1600 600" fill="none">
+<title>HouTools 品牌主视觉 · 天圆地方</title>
+<desc>HouTools 品牌主视觉 Edition 12：以定稿应用标识“天圆地方”立体方框与圆球为核心重新构建，包含玻璃质感立方内面、立体挤出边框、轨道光环、切面水晶与精密制图背景；左侧主标题为按最终像素整数网格直接绘制的 HOUTOOLS 硬朗机械几何字标（横向长度 422px、字高 50px；统一 10px 字重、全部 45° 切角、八角形 O 内留空、等宽骨架 S，线条干净锐利；球体内部保持纯净留白，仅保留白球、暖橙月牙与高光，不再绘制任何轨道线或节点），并加入“天圆地方”蓝图投影、品牌眉标与纵向版次刻度轨，使左右视觉密度更均衡。</desc>
 <defs>
-  <linearGradient id="bg" x1="0" y1="0" x2="1600" y2="600" gradientUnits="userSpaceOnUse"><stop stop-color="#05050A"/><stop offset=".55" stop-color="#090A10"/><stop offset="1" stop-color="#100D12"/></linearGradient>
-  <linearGradient id="textFade" x1="0" y1="0" x2="900" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#05050A" stop-opacity=".68"/><stop offset=".58" stop-color="#05050A" stop-opacity=".34"/><stop offset="1" stop-color="#05050A" stop-opacity="0"/></linearGradient>
-  <radialGradient id="amb"><stop stop-color="#FF5C38" stop-opacity=".22"/><stop offset=".55" stop-color="#A52B20" stop-opacity=".08"/><stop offset="1" stop-color="#05050A" stop-opacity="0"/></radialGradient>
-  <linearGradient id="ribbon" x1="890" y1="120" x2="1500" y2="580" gradientUnits="userSpaceOnUse"><stop stop-color="#FFCA9B"/><stop offset=".14" stop-color="#FF8A42"/><stop offset=".31" stop-color="#D94A24"/><stop offset=".49" stop-color="#35140F"/><stop offset=".68" stop-color="#FF6A32"/><stop offset=".83" stop-color="#FF3F1F"/><stop offset="1" stop-color="#24100F"/></linearGradient>
-  <linearGradient id="ribbonHi" x1="980" y1="130" x2="1440" y2="590" gradientUnits="userSpaceOnUse"><stop stop-color="#FFF0D8" stop-opacity=".95"/><stop offset=".25" stop-color="#FFB16D" stop-opacity=".18"/><stop offset=".58" stop-color="#FF7A3D" stop-opacity=".28"/><stop offset=".8" stop-color="#FF5C38" stop-opacity=".92"/><stop offset="1" stop-color="#FF5C38" stop-opacity=".12"/></linearGradient>
-  <linearGradient id="edge" x1="1000" y1="180" x2="1470" y2="520" gradientUnits="userSpaceOnUse"><stop stop-color="#FFD1A5" stop-opacity=".88"/><stop offset=".5" stop-color="#FF8A42" stop-opacity=".30"/><stop offset=".8" stop-color="#FF8A45" stop-opacity=".95"/><stop offset="1" stop-color="#FF5C38" stop-opacity=".25"/></linearGradient>
-  <linearGradient id="glass" x1="1100" y1="250" x2="1420" y2="530" gradientUnits="userSpaceOnUse"><stop stop-color="#FFC18D" stop-opacity=".32"/><stop offset=".4" stop-color="#FF7A38" stop-opacity=".12"/><stop offset=".72" stop-color="#FF5C38" stop-opacity=".30"/><stop offset="1" stop-color="#24100F" stop-opacity=".72"/></linearGradient>
-  <linearGradient id="cubeTop" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFD2A8" stop-opacity=".82"/><stop offset="1" stop-color="#FF6A32" stop-opacity=".20"/></linearGradient>
-  <linearGradient id="cubeSide" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FF9A53" stop-opacity=".68"/><stop offset="1" stop-color="#40160F" stop-opacity=".62"/></linearGradient>
-  <radialGradient id="core"><stop stop-color="#FFF0C9" stop-opacity="1"/><stop offset=".22" stop-color="#FF7A32" stop-opacity=".58"/><stop offset="1" stop-color="#FF5C38" stop-opacity="0"/></radialGradient>
-  <pattern id="microgrid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" stroke="#D8DCE5" stroke-opacity=".055" stroke-width=".8"/></pattern>
-  <filter id="blur"><feGaussianBlur stdDeviation="34"/></filter>
-  <filter id="soft"><feGaussianBlur stdDeviation="12"/></filter>
-  <filter id="shadow"><feGaussianBlur stdDeviation="22"/></filter>
-  <linearGradient id="silkA" x1="930" y1="120" x2="1510" y2="570" gradientUnits="userSpaceOnUse"><stop stop-color="#FFE0B8"/><stop offset=".16" stop-color="#FF9B50"/><stop offset=".34" stop-color="#B93C1D"/><stop offset=".52" stop-color="#29100D"/><stop offset=".72" stop-color="#FF8A43"/><stop offset=".88" stop-color="#F24B24"/><stop offset="1" stop-color="#32120F"/></linearGradient>
-  <linearGradient id="silkB" x1="1000" y1="550" x2="1510" y2="100" gradientUnits="userSpaceOnUse"><stop stop-color="#32130F"/><stop offset=".22" stop-color="#B94320"/><stop offset=".43" stop-color="#FFB36C"/><stop offset=".58" stop-color="#E65A2C"/><stop offset=".78" stop-color="#42170F"/><stop offset="1" stop-color="#FF7540"/></linearGradient>
-  <linearGradient id="silkC" x1="1080" y1="120" x2="1460" y2="600" gradientUnits="userSpaceOnUse"><stop stop-color="#FFD0A0" stop-opacity=".88"/><stop offset=".28" stop-color="#FF8A42" stop-opacity=".24"/><stop offset=".55" stop-color="#35120D" stop-opacity=".24"/><stop offset=".82" stop-color="#FF5C38" stop-opacity=".82"/><stop offset="1" stop-color="#FF5C38" stop-opacity=".16"/></linearGradient>
-  <filter id="glowSmall"><feGaussianBlur stdDeviation="4"/></filter>
-  <linearGradient id="blade" x1="920" y1="130" x2="1510" y2="540" gradientUnits="userSpaceOnUse"><stop stop-color="#FFE1B9"/><stop offset=".18" stop-color="#FF9A4D"/><stop offset=".34" stop-color="#C94A22"/><stop offset=".52" stop-color="#35130E"/><stop offset=".7" stop-color="#FFB06B"/><stop offset=".86" stop-color="#FF6030"/><stop offset="1" stop-color="#5C1E12"/></linearGradient>
-  <linearGradient id="blade2" x1="1030" y1="560" x2="1490" y2="130" gradientUnits="userSpaceOnUse"><stop stop-color="#35140F"/><stop offset=".24" stop-color="#A83A1D"/><stop offset=".43" stop-color="#FFB66F"/><stop offset=".62" stop-color="#E85B2D"/><stop offset=".82" stop-color="#FF8050"/><stop offset="1" stop-color="#40150F"/></linearGradient>
-  <linearGradient id="silverSheen" x1="960" y1="120" x2="1450" y2="470" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF" stop-opacity=".92"/><stop offset=".18" stop-color="#DDE3ED" stop-opacity=".72"/><stop offset=".42" stop-color="#AEB8C8" stop-opacity=".18"/><stop offset=".68" stop-color="#F4F6FA" stop-opacity=".58"/><stop offset="1" stop-color="#FFFFFF" stop-opacity=".04"/></linearGradient>
-  <linearGradient id="silverGlass" x1="-55" y1="-120" x2="75" y2="110" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF" stop-opacity=".88"/><stop offset=".38" stop-color="#E6EBF3" stop-opacity=".38"/><stop offset="1" stop-color="#AAB5C5" stop-opacity=".14"/></linearGradient>
-  <clipPath id="art"><path d="M650 0H1600V600H650z"/></clipPath>
+  <!-- ============ 背景与光效 ============ -->
+  <linearGradient id="bg" x1="0" y1="0" x2="1600" y2="600" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#040406"/><stop offset=".44" stop-color="#07070A"/>
+    <stop offset=".76" stop-color="#0C0908"/><stop offset="1" stop-color="#130C08"/>
+  </linearGradient>
+  <radialGradient id="heroAura" cx=".5" cy=".5" r=".5">
+    <stop stop-color="#FF9A2E" stop-opacity=".34"/><stop offset=".46" stop-color="#EC6C00" stop-opacity=".15"/>
+    <stop offset=".8" stop-color="#8A3600" stop-opacity=".045"/><stop offset="1" stop-color="#8A3600" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="coreAura" cx=".5" cy=".5" r=".5">
+    <stop stop-color="#FFC46B" stop-opacity=".42"/><stop offset=".45" stop-color="#FF8A1E" stop-opacity=".20"/>
+    <stop offset="1" stop-color="#FF7A12" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="floorGlow" cx=".5" cy=".5" r=".5">
+    <stop stop-color="#FF9A2E" stop-opacity=".38"/><stop offset=".55" stop-color="#FF7A12" stop-opacity=".12"/>
+    <stop offset="1" stop-color="#FF7A12" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="coolWhisp" cx=".5" cy=".5" r=".5">
+    <stop stop-color="#7E9BC4" stop-opacity=".15"/><stop offset=".6" stop-color="#6F86A8" stop-opacity=".05"/>
+    <stop offset="1" stop-color="#6F86A8" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="vignette" cx=".5" cy=".5" r=".74">
+    <stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".58" stop-color="#000" stop-opacity="0"/>
+    <stop offset=".82" stop-color="#000" stop-opacity=".16"/><stop offset="1" stop-color="#000" stop-opacity=".52"/>
+  </radialGradient>
+  <linearGradient id="beam" x1="980" y1="0" x2="1540" y2="560" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FFD7A2" stop-opacity=".11"/><stop offset=".55" stop-color="#FFB56B" stop-opacity=".035"/>
+    <stop offset="1" stop-color="#FFB56B" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="leftSafe" x1="0" y1="0" x2="760" y2="0" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#040406" stop-opacity=".62"/><stop offset=".68" stop-color="#040406" stop-opacity=".24"/>
+    <stop offset="1" stop-color="#040406" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="leftAura" cx=".5" cy=".5" r=".5">
+    <stop stop-color="#FF9426" stop-opacity=".13"/><stop offset=".48" stop-color="#C75A0A" stop-opacity=".055"/>
+    <stop offset=".82" stop-color="#7A3600" stop-opacity=".015"/><stop offset="1" stop-color="#7A3600" stop-opacity="0"/>
+  </radialGradient>
+
+  <pattern id="microgrid" width="36" height="36" patternUnits="userSpaceOnUse">
+    <path d="M36 0H0V36" stroke="#EAD8C2" stroke-opacity=".055" stroke-width=".8"/>
+  </pattern>
+  <radialGradient id="gridMaskGrad" cx=".72" cy=".46" r=".64">
+    <stop stop-color="#fff"/><stop offset=".55" stop-color="#fff" stop-opacity=".6"/>
+    <stop offset="1" stop-color="#fff" stop-opacity=".26"/>
+  </radialGradient>
+  <mask id="gridMask" maskUnits="userSpaceOnUse" x="0" y="0" width="1600" height="600">
+    <rect width="1600" height="600" fill="url(#gridMaskGrad)"/>
+  </mask>
+
+  <filter id="b2" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="2"/></filter>
+  <filter id="b4" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4"/></filter>
+  <filter id="b8" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="8"/></filter>
+  <filter id="b12" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="12"/></filter>
+  <filter id="b18" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="18"/></filter>
+  <filter id="b24" x="-90%" y="-90%" width="280%" height="280%"><feGaussianBlur stdDeviation="24"/></filter>
+  <filter id="b40" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="40"/></filter>
+  <filter id="grain" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency=".82" numOctaves="2" seed="11" result="n"/>
+    <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 .9  0 0 0 0 .78  .34 .34 .34 0 -.42"/>
+  </filter>
+
+  <!-- ============ 轨道 / 连接线 / 地面 ============ -->
+  <linearGradient id="orbit1" x1="860" y1="462" x2="1566" y2="140" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FF8A1A" stop-opacity=".12"/><stop offset=".28" stop-color="#FFA12A" stop-opacity=".65"/>
+    <stop offset=".7" stop-color="#FFE3BE" stop-opacity=".92"/><stop offset="1" stop-color="#FF9A2E" stop-opacity=".55"/>
+  </linearGradient>
+  <linearGradient id="orbit2" x1="828" y1="110" x2="1600" y2="492" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FF9A2E" stop-opacity=".15"/><stop offset=".42" stop-color="#FFD39E" stop-opacity=".7"/>
+    <stop offset=".72" stop-color="#FF8A1A" stop-opacity=".35"/><stop offset="1" stop-color="#FFC98A" stop-opacity=".75"/>
+  </linearGradient>
+  <linearGradient id="orbitFaint" x1="850" y1="480" x2="1580" y2="120" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FF9A2E" stop-opacity=".08"/><stop offset=".45" stop-color="#FFC27A" stop-opacity=".34"/>
+    <stop offset="1" stop-color="#FF9A2E" stop-opacity=".1"/>
+  </linearGradient>
+  <linearGradient id="floorLine" x1="770" y1="566" x2="1660" y2="566" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FF9A2E" stop-opacity="0"/><stop offset=".22" stop-color="#FF9A2E" stop-opacity=".42"/>
+    <stop offset=".52" stop-color="#FFDDAD" stop-opacity=".8"/><stop offset=".82" stop-color="#FF9A2E" stop-opacity=".42"/>
+    <stop offset="1" stop-color="#FF9A2E" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="reflectGrad" x1="0" y1="562" x2="0" y2="600" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FF9A2E" stop-opacity=".32"/><stop offset="1" stop-color="#FF9A2E" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="trace1" x1="756" y1="322" x2="1008" y2="236" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FF8A1A" stop-opacity=".2"/><stop offset=".35" stop-color="#FF9E2A" stop-opacity=".85"/>
+    <stop offset=".78" stop-color="#FFD39E" stop-opacity=".95"/><stop offset="1" stop-color="#FFE9D0" stop-opacity=".8"/>
+  </linearGradient>
+  <linearGradient id="trace2" x1="792" y1="470" x2="1018" y2="496" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FF8A1A" stop-opacity=".15"/><stop offset=".55" stop-color="#FFA63A" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#FFD8A8" stop-opacity=".72"/>
+  </linearGradient>
+  <linearGradient id="trace3" x1="866" y1="88" x2="1006" y2="70" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FFB35E" stop-opacity=".15"/><stop offset=".6" stop-color="#FFCE96" stop-opacity=".5"/>
+    <stop offset="1" stop-color="#FFE6CA" stop-opacity=".6"/>
+  </linearGradient>
+
+  <!-- ============ 定稿标识局部渐变（1024 坐标系） ============ -->
+  <radialGradient id="fgLight" gradientUnits="userSpaceOnUse" cx="62" cy="62" r="1050">
+    <stop offset="0" stop-color="#FFB22E"/><stop offset=".26" stop-color="#FFB22E"/>
+    <stop offset=".45" stop-color="#F8A128"/><stop offset=".65" stop-color="#EE871E"/>
+    <stop offset=".85" stop-color="#E36D14"/><stop offset="1" stop-color="#DE6010"/>
+  </radialGradient>
+  <radialGradient id="fgDark" gradientUnits="userSpaceOnUse" cx="62" cy="62" r="1050">
+    <stop offset="0" stop-color="#E8891E"/><stop offset=".26" stop-color="#E8891E"/>
+    <stop offset=".45" stop-color="#DD7819"/><stop offset=".65" stop-color="#CE5F11"/>
+    <stop offset=".85" stop-color="#BE4609"/><stop offset="1" stop-color="#B83C06"/>
+  </radialGradient>
+  <radialGradient id="fgHL" gradientUnits="userSpaceOnUse" cx="62" cy="62" r="1050">
+    <stop offset="0" stop-color="#FFE9C4"/><stop offset=".26" stop-color="#FFE9C4"/>
+    <stop offset=".45" stop-color="#FFDFB4"/><stop offset=".65" stop-color="#FFD09D"/>
+    <stop offset=".85" stop-color="#FFC086"/><stop offset="1" stop-color="#FFB97A"/>
+  </radialGradient>
+  <radialGradient id="fgRim" gradientUnits="userSpaceOnUse" cx="62" cy="62" r="1050">
+    <stop offset="0" stop-color="#FFD696"/><stop offset=".26" stop-color="#FFD696"/>
+    <stop offset=".45" stop-color="#FCC785"/><stop offset=".65" stop-color="#F8B16B"/>
+    <stop offset=".85" stop-color="#F39B51"/><stop offset="1" stop-color="#F19044"/>
+  </radialGradient>
+  <radialGradient id="fgBackLight" gradientUnits="userSpaceOnUse" cx="62" cy="62" r="1050">
+    <stop offset="0" stop-color="#FFDC96"/><stop offset=".26" stop-color="#FFDC96"/>
+    <stop offset=".45" stop-color="#FFD08A"/><stop offset=".65" stop-color="#FFBF78"/>
+    <stop offset=".85" stop-color="#FFAE66"/><stop offset="1" stop-color="#FFA55D"/>
+  </radialGradient>
+  <radialGradient id="fgBackDark" gradientUnits="userSpaceOnUse" cx="62" cy="62" r="1050">
+    <stop offset="0" stop-color="#F4B46C"/><stop offset=".26" stop-color="#F4B46C"/>
+    <stop offset=".45" stop-color="#EFAA62"/><stop offset=".65" stop-color="#E89B52"/>
+    <stop offset=".85" stop-color="#E18C42"/><stop offset="1" stop-color="#DD843B"/>
+  </radialGradient>
+  <radialGradient id="fgBackHL" gradientUnits="userSpaceOnUse" cx="62" cy="62" r="1050">
+    <stop offset="0" stop-color="#FFF2DC"/><stop offset=".26" stop-color="#FFF2DC"/>
+    <stop offset=".45" stop-color="#FFECD2"/><stop offset=".65" stop-color="#FFE4C4"/>
+    <stop offset=".85" stop-color="#FFDCB6"/><stop offset="1" stop-color="#FFD7AE"/>
+  </radialGradient>
+  <radialGradient id="fgBackRim" gradientUnits="userSpaceOnUse" cx="62" cy="62" r="1050">
+    <stop offset="0" stop-color="#FFE2AC"/><stop offset=".26" stop-color="#FFE2AC"/>
+    <stop offset=".45" stop-color="#FFD9A1"/><stop offset=".65" stop-color="#FFCC90"/>
+    <stop offset=".85" stop-color="#FFBF7F"/><stop offset="1" stop-color="#FFB877"/>
+  </radialGradient>
+
+  <!-- 立方内面：保留定稿的暖白瓷面，叠加方向光与玻璃反射 -->
+  <linearGradient id="faceL" x1="180" y1="190" x2="516" y2="560" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FFFEFB"/><stop offset=".42" stop-color="#FFF8EF"/>
+    <stop offset=".8" stop-color="#FFEDDA"/><stop offset="1" stop-color="#FFE2C6"/>
+  </linearGradient>
+  <linearGradient id="faceR" x1="540" y1="130" x2="870" y2="690" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FFFCF7"/><stop offset=".4" stop-color="#FFF4E6"/>
+    <stop offset=".78" stop-color="#FFE2C2"/><stop offset="1" stop-color="#FFCF9E"/>
+  </linearGradient>
+  <linearGradient id="faceB" x1="420" y1="530" x2="640" y2="940" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FFECD4"/><stop offset=".5" stop-color="#FFDBB4"/>
+    <stop offset=".85" stop-color="#FFC78E"/><stop offset="1" stop-color="#FFB873"/>
+  </linearGradient>
+  <linearGradient id="sheenL" x1="190" y1="140" x2="470" y2="650" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#fff" stop-opacity=".55"/><stop offset=".2" stop-color="#fff" stop-opacity=".05"/>
+    <stop offset=".34" stop-color="#fff" stop-opacity=".42"/><stop offset=".48" stop-color="#fff" stop-opacity=".02"/>
+    <stop offset=".78" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="sheenR" x1="520" y1="150" x2="840" y2="680" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#fff" stop-opacity=".42"/><stop offset=".18" stop-color="#fff" stop-opacity=".04"/>
+    <stop offset=".36" stop-color="#fff" stop-opacity=".3"/><stop offset=".52" stop-color="#fff" stop-opacity="0"/>
+    <stop offset=".8" stop-color="#FFF4E2" stop-opacity=".12"/><stop offset="1" stop-color="#FFF4E2" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="sheenB" x1="220" y1="690" x2="830" y2="830" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#fff" stop-opacity=".32"/><stop offset=".28" stop-color="#fff" stop-opacity=".04"/>
+    <stop offset=".52" stop-color="#fff" stop-opacity=".2"/><stop offset=".74" stop-color="#fff" stop-opacity="0"/>
+    <stop offset="1" stop-color="#FFE8C8" stop-opacity=".12"/>
+  </linearGradient>
+  <linearGradient id="extrudeGrad" x1="156" y1="108" x2="868" y2="916" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#C36619"/><stop offset=".35" stop-color="#8F3C0B"/>
+    <stop offset=".72" stop-color="#632405"/><stop offset="1" stop-color="#401503"/>
+  </linearGradient>
+  <linearGradient id="toolsGrad" x1="0" y1="0" x2="0" y2="1">
+    <stop stop-color="#FFC35C"/><stop offset=".5" stop-color="#FF9A1E"/><stop offset="1" stop-color="#FF7E10"/>
+  </linearGradient>
+  <!-- custom wordmark gradient: sampled from the MAHX.VFX business-card logo -->
+  <linearGradient id="wmTools" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFB14A"/><stop offset=".4" stop-color="#FF8A1C"/>
+    <stop offset=".75" stop-color="#F26E0B"/><stop offset="1" stop-color="#DD5904"/>
+  </linearGradient>
+  <linearGradient id="bezelGrad" x1="156" y1="108" x2="868" y2="916" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FFE2B4" stop-opacity=".9"/><stop offset=".35" stop-color="#FFAA3A" stop-opacity=".62"/>
+    <stop offset=".7" stop-color="#FF8A1A" stop-opacity=".3"/><stop offset="1" stop-color="#FF7A12" stop-opacity=".1"/>
+  </linearGradient>
+
+  <!-- 圆球与圆环 -->
+  <radialGradient id="orbCrescent" cx="420" cy="410" r="360" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FFDDB8"/><stop offset=".58" stop-color="#FFC585"/><stop offset="1" stop-color="#F09E48"/>
+  </radialGradient>
+  <radialGradient id="orbWhite" cx="446" cy="438" r="288" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FFFFFF"/><stop offset=".46" stop-color="#FFFFFF"/>
+    <stop offset=".72" stop-color="#FFFDF9"/><stop offset=".9" stop-color="#FFF6E9"/>
+    <stop offset="1" stop-color="#FFEBD4"/>
+  </radialGradient>
+  <radialGradient id="orbShade" cx="430" cy="420" r="360" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#7A2C00" stop-opacity="0"/><stop offset=".7" stop-color="#7A2C00" stop-opacity="0"/>
+    <stop offset=".9" stop-color="#8A3300" stop-opacity=".11"/><stop offset="1" stop-color="#6B2200" stop-opacity=".26"/>
+  </radialGradient>
+  <radialGradient id="orbBounce" cx="670" cy="710" r="235" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FF9E2C" stop-opacity=".22"/><stop offset=".55" stop-color="#FF9E2C" stop-opacity=".05"/>
+    <stop offset="1" stop-color="#FF9E2C" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="orbLimb" cx="512" cy="512" r="240" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#8A3300" stop-opacity="0"/><stop offset=".76" stop-color="#8A3300" stop-opacity="0"/>
+    <stop offset=".92" stop-color="#8A3300" stop-opacity=".08"/><stop offset="1" stop-color="#6B2200" stop-opacity=".24"/>
+  </radialGradient>
+  <radialGradient id="ballAura" cx=".5" cy=".5" r=".5">
+    <stop stop-color="#FFCC7A" stop-opacity=".3"/><stop offset=".44" stop-color="#FF8A1E" stop-opacity=".12"/>
+    <stop offset=".74" stop-color="#FF8A1E" stop-opacity=".03"/><stop offset="1" stop-color="#FF8A1E" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="ringGrad" x1="330" y1="270" x2="730" y2="760" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FFC65A"/><stop offset=".28" stop-color="#FFA322"/>
+    <stop offset=".6" stop-color="#FF8208"/><stop offset="1" stop-color="#EE6600"/>
+  </linearGradient>
+  <linearGradient id="ringRim" x1="300" y1="280" x2="720" y2="740" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#FFF6E4" stop-opacity=".95"/><stop offset=".35" stop-color="#FFDCA8" stop-opacity=".55"/>
+    <stop offset=".75" stop-color="#FF9A2E" stop-opacity=".1"/><stop offset="1" stop-color="#8A3600" stop-opacity=".35"/>
+  </linearGradient>
+  <radialGradient id="miniFill" cx=".35" cy=".25" r=".9">
+    <stop stop-color="#FFC46B" stop-opacity=".11"/><stop offset=".55" stop-color="#FF8A1E" stop-opacity=".04"/>
+    <stop offset="1" stop-color="#FF8A1E" stop-opacity=".01"/>
+  </radialGradient>
+  <linearGradient id="miniStroke" x1="0" y1="0" x2="1" y2="1">
+    <stop stop-color="#FFE0B0"/><stop offset=".45" stop-color="#FFA63A"/><stop offset="1" stop-color="#D86208"/>
+  </linearGradient>
+  <!-- floating crystal facets -->
+  <linearGradient id="crTL" x1="0" y1="0" x2="1" y2="1">
+    <stop stop-color="#FFF8EC" stop-opacity=".95"/><stop offset=".55" stop-color="#FFD9A2" stop-opacity=".72"/>
+    <stop offset="1" stop-color="#FFB45A" stop-opacity=".45"/>
+  </linearGradient>
+  <linearGradient id="crTR" x1="1" y1="0" x2="0" y2="1">
+    <stop stop-color="#FFE2B6" stop-opacity=".8"/><stop offset=".6" stop-color="#FFAE48" stop-opacity=".5"/>
+    <stop offset="1" stop-color="#E87A18" stop-opacity=".32"/>
+  </linearGradient>
+  <linearGradient id="crLL" x1="0" y1="0" x2="0" y2="1">
+    <stop stop-color="#FFB24E" stop-opacity=".62"/><stop offset=".55" stop-color="#F58E24" stop-opacity=".4"/>
+    <stop offset="1" stop-color="#D9650C" stop-opacity=".26"/>
+  </linearGradient>
+  <linearGradient id="crLR" x1="1" y1="0" x2="0" y2="1">
+    <stop stop-color="#FFE7C2" stop-opacity=".82"/><stop offset=".45" stop-color="#FFB45C" stop-opacity=".5"/>
+    <stop offset="1" stop-color="#F0831A" stop-opacity=".3"/>
+  </linearGradient>
+
+  <!-- 裁剪区域 -->
+  <clipPath id="frontClip"><path d="M514.12 125.25L846.12 316.78A4.25 4.25 0 0 1 848.25 320.47L848.25 703.53A4.25 4.25 0 0 1 846.12 707.22L514.12 898.75A4.25 4.25 0 0 1 509.88 898.75L177.88 707.22A4.25 4.25 0 0 1 175.75 703.53L175.75 320.47A4.25 4.25 0 0 1 177.88 316.78L509.88 125.25A4.25 4.25 0 0 1 514.12 125.25Z"/></clipPath>
+  <clipPath id="ballClip"><circle cx="512" cy="512" r="240"/></clipPath>
+  <clipPath id="faceLClip"><path d="M512 512L512 122L174 317L174 707Z"/></clipPath>
+  <clipPath id="faceRClip"><path d="M512 512L512 122L850 317L850 707Z"/></clipPath>
+  <clipPath id="faceBClip"><path d="M512 512L174 707L512 902L850 707Z"/></clipPath>
+
+  <!-- 复用图形 -->
+  <g id="glyphCube">
+    <path d="M0 -24L20.78 -12L20.78 12L0 24L-20.78 12L-20.78 -12Z"/>
+    <path d="M0 0V-24M0 0L-20.78 12M0 0L20.78 12" fill="none"/>
+  </g>
+  <path id="spark" d="M0 -9L1.6 -1.6L9 0L1.6 1.6L0 9L-1.6 1.6L-9 0L-1.6 -1.6Z"/>
 </defs>
+
+<!-- ============================== 背景 ============================== -->
 <rect width="1600" height="600" fill="url(#bg)"/>
-<rect width="1600" height="600" fill="url(#microgrid)" opacity=".45"/>
-<!-- subtle editorial divider and text-safe vignette -->
-<rect x="0" y="0" width="920" height="600" fill="url(#textFade)"/>
-<g clip-path="url(#art)">
-  <g transform="translate(0 -48)">
-  <ellipse cx="1260" cy="350" rx="440" ry="360" fill="url(#amb)" filter="url(#blur)"/>
-  <!-- distant technical construction -->
-  <g stroke="#FF9A63" stroke-opacity=".11" fill="none">
-    <path d="M800 112H1550M760 580H1600M910 42V630M1080 20V650M1250 10V660M1420 15V650" stroke-dasharray="1 11"/>
-    <path d="M790 450C930 340 970 180 1120 165S1370 280 1540 115" stroke-dasharray="2 8"/>
-    <path d="M820 190C1000 90 1100 120 1240 220S1430 410 1580 365" stroke="#FF5C38" stroke-opacity=".25"/>
-    <circle cx="1270" cy="340" r="270" stroke-dasharray="1 10"/>
-    <circle cx="1270" cy="340" r="220" stroke-dasharray="2 12"/>
+<ellipse cx="1224" cy="304" rx="520" ry="390" fill="url(#heroAura)"/>
+<ellipse cx="1220" cy="584" rx="460" ry="105" fill="url(#floorGlow)" opacity=".85" filter="url(#b24)"/>
+<ellipse cx="1538" cy="46" rx="330" ry="190" fill="url(#coolWhisp)"/>
+<rect width="800" height="600" fill="url(#leftSafe)"/>
+<ellipse cx="326" cy="308" rx="420" ry="330" fill="url(#leftAura)"/>
+<rect width="1600" height="600" fill="url(#microgrid)" mask="url(#gridMask)"/>
+
+<!-- ============================== 左侧蓝图：天圆地方的制图投影 ============================== -->
+<g id="left-blueprint">
+  <g transform="translate(334 302) scale(.695) translate(-512 -512)" fill="none">
+    <path d="M523.99 108.14L855.99 299.68A24 24 0 0 1 868 320.47L868 703.53A24 24 0 0 1 855.99 724.32L523.99 915.86A24 24 0 0 1 500.01 915.86L168.01 724.32A24 24 0 0 1 156 703.53L156 320.47A24 24 0 0 1 168.01 299.68L500.01 108.14A24 24 0 0 1 523.99 108.14Z" stroke="#FFB56B" stroke-opacity=".17" stroke-width="2.6"/>
+    <path d="M523.99 108.14L855.99 299.68A24 24 0 0 1 868 320.47L868 703.53A24 24 0 0 1 855.99 724.32L523.99 915.86A24 24 0 0 1 500.01 915.86L168.01 724.32A24 24 0 0 1 156 703.53L156 320.47A24 24 0 0 1 168.01 299.68L500.01 108.14A24 24 0 0 1 523.99 108.14Z" stroke="#FFE0B4" stroke-opacity=".2" stroke-width="1.2" stroke-dasharray="2 11"/>
+    <path d="M515 123.73L847 315.27A6 6 0 0 1 850 320.47L850 703.53A6 6 0 0 1 847 708.73L515 900.27A6 6 0 0 1 509 900.27L177 708.73A6 6 0 0 1 174 703.53L174 320.47A6 6 0 0 1 177 315.27L509 123.73A6 6 0 0 1 515 123.73Z" stroke="#FFB56B" stroke-opacity=".1" stroke-width="1.5"/>
+    <circle cx="512" cy="512" r="240" stroke="#FFC27A" stroke-opacity=".17" stroke-width="2.6"/>
+    <circle cx="512" cy="512" r="254" stroke="#FFC27A" stroke-opacity=".16" stroke-width="1.6" stroke-dasharray="2 10"/>
+    <circle cx="512" cy="512" r="300" stroke="#FFB56B" stroke-opacity=".11" stroke-width="1.5" stroke-dasharray="1 11"/>
+    <path d="M512 512L160 317M512 512L864 317M512 512L512 922" stroke="#FFB56B" stroke-opacity=".1" stroke-width="1.8" stroke-dasharray="3 8"/>
+    <ellipse cx="512" cy="512" rx="372" ry="122" transform="rotate(-22 512 512)" stroke="#FFB56B" stroke-opacity=".13" stroke-width="1.8" stroke-dasharray="22 8 3 8"/>
+    <ellipse cx="512" cy="512" rx="392" ry="142" transform="rotate(24 512 512)" stroke="#FFC27A" stroke-opacity=".09" stroke-width="1.5"/>
   </g>
-  <!-- volumetric glow behind the sculpture -->
-  <ellipse cx="1280" cy="350" rx="260" ry="230" fill="#FF5C38" fill-opacity=".10" filter="url(#soft)"/>
-  <circle cx="1270" cy="345" r="180" fill="url(#core)"/>
-  <!-- central procedural crystalline assembly -->
-  <g transform="translate(1275 345)">
-    <circle r="145" fill="url(#core)" opacity=".8"/>
-    <circle r="132" stroke="#FFB16B" stroke-opacity=".22" stroke-width="1" stroke-dasharray="2 8"/>
-    <circle r="105" stroke="#FF8A6D" stroke-opacity=".45" stroke-width="1.2"/>
-    <circle r="78" stroke="#FFB16B" stroke-opacity=".18" stroke-width="1" stroke-dasharray="2 7"/>
-    <g stroke="#E8EDF5" stroke-opacity=".72" stroke-width="1.1">
-      <path d="M-48 -42L0 -70L48 -42V18L0 46L-48 18Z" fill="url(#silverGlass)"/>
-      <path d="M0 -70V-12L48 18M-48 -42L0 -12L48 -42M0 -12V46"/>
-      <path d="M-100 8L-56 -18L-12 8V60L-56 86L-100 60Z" fill="url(#silverGlass)"/>
-      <path d="M-56 -18V34L-12 60M-100 8L-56 34L-12 8"/>
-      <path d="M16 30L60 4L104 30V82L60 108L16 82Z" fill="url(#silverGlass)"/>
-      <path d="M60 4V56L104 82M16 30L60 56L104 30"/>
-      <path d="M-18 -108L12 -126L42 -108V-72L12 -54L-18 -72Z" fill="url(#cubeSide)"/>
-      <path d="M12 -126V-90L42 -72M-18 -108L12 -90L42 -108"/>
-    </g>
-    <path d="M-135 0H135M0 -135V135" stroke="#FF8A6D" stroke-opacity=".2" stroke-width=".8" stroke-dasharray="2 8"/>
+  <!-- concentric tick dial around the blueprint center -->
+  <g transform="translate(334 302)" fill="none">
+    <circle r="226" stroke="#FFB56B" stroke-opacity=".2" stroke-width="5" stroke-dasharray=".7 15.6" stroke-linecap="butt"/>
+    <circle r="246" stroke="#FFC27A" stroke-opacity=".09" stroke-width="1"/>
   </g>
-  <!-- floating instanced geometry, deliberately sparse -->
-  <g stroke="#FFB06B" stroke-opacity=".62" stroke-width="1.1">
-    <path d="M1000 175L1027 160L1054 175V206L1027 221L1000 206Z" fill="url(#glass)"/><path d="M1027 190V221M1000 175L1027 190L1054 175"/>
-    <path d="M1460 500L1480 489L1500 500V523L1480 534L1460 523Z" fill="url(#glass)"/><path d="M1480 511V534M1460 500L1480 511L1500 500"/>
-    <path d="M1510 170L1527 160L1544 170V190L1527 200L1510 190Z" fill="url(#glass)"/><path d="M1527 180V200M1510 170L1527 180L1544 170"/>
+  <!-- blueprint anchor points on the contour -->
+  <g fill="#0B0806" stroke="#FFB56B" stroke-width="1.4">
+    <circle cx="576.5" cy="157.2" r="3.4" fill-opacity=".5"/><circle cx="576.5" cy="446.8" r="3.4" fill-opacity=".5"/>
+    <circle cx="91.5" cy="157.2" r="3.4" fill-opacity=".5"/><circle cx="91.5" cy="446.8" r="3.4" fill-opacity=".5"/>
+    <circle cx="334" cy="302" r="4" fill-opacity=".6"/>
   </g>
-  <!-- subtle node-like points and trajectories, not UI widgets -->
+  <g fill="none" stroke="#FFB56B">
+    <circle cx="576.5" cy="157.2" r="8" stroke-opacity=".2"/><circle cx="576.5" cy="446.8" r="8" stroke-opacity=".2"/>
+    <circle cx="91.5" cy="157.2" r="8" stroke-opacity=".2"/><circle cx="91.5" cy="446.8" r="8" stroke-opacity=".2"/>
+  </g>
+  <!-- dotted signal lines from blueprint to the hero trajectories -->
   <g fill="none" stroke-linecap="round">
-    <path d="M780 300C910 300 930 220 1030 220S1135 145 1220 145" stroke="#FF5C38" stroke-opacity=".62" stroke-width="1.4"/>
-    <path d="M820 470C940 470 965 520 1080 500S1190 455 1260 455" stroke="#FF9A63" stroke-opacity=".28" stroke-width="1.2"/>
-    <path d="M1430 80C1430 155 1490 185 1490 260" stroke="#FFB16B" stroke-opacity=".24" stroke-width="1.1"/>
-  </g>
-  <g fill="#0A0B11" stroke="#FF805F" stroke-width="1.4"><circle cx="780" cy="300" r="4"/><circle cx="1030" cy="220" r="4"/><circle cx="1220" cy="145" r="4"/><circle cx="1080" cy="500" r="4"/></g>
-  <g fill="#FF987C"><circle cx="920" cy="250" r="1.8"/><circle cx="960" cy="205" r="1.3"/><circle cx="1110" cy="120" r="1.6"/><circle cx="1460" cy="220" r="1.5"/><circle cx="1510" cy="360" r="1.8"/><circle cx="1380" cy="555" r="1.5"/><circle cx="1170" cy="570" r="1.4"/></g>
-  <!-- premium folded parametric blades -->
-  <g opacity=".98">
-    <path d="M1000 520C940 465 920 365 963 266C1008 162 1125 95 1248 100C1378 104 1482 184 1505 290C1524 379 1478 457 1400 493C1324 528 1232 505 1172 450C1110 393 1104 316 1155 253C1202 196 1284 176 1365 203L1395 248C1308 220 1227 239 1184 292C1138 348 1160 410 1215 451C1280 500 1370 493 1420 445C1470 398 1475 326 1440 260C1400 183 1325 139 1245 138C1135 136 1040 198 1005 280C970 363 985 447 1045 500Z" fill="url(#blade)" stroke="#FFB16B" stroke-opacity=".35" stroke-width="1.3"/>
-    <path d="M1000 520C940 465 920 365 963 266C1008 162 1125 95 1248 100C1378 104 1482 184 1505 290" fill="none" stroke="#FFFFFF" stroke-opacity=".7" stroke-width="1.4"/>
-    <path d="M950 385C1035 280 1135 228 1248 236C1370 245 1460 333 1465 424C1470 482 1434 526 1376 545L1340 510C1390 472 1395 420 1360 378C1315 324 1234 302 1162 327C1084 354 1048 422 1080 490C1010 468 965 431 950 385Z" fill="url(#blade2)" stroke="#FFB16B" stroke-opacity=".32" stroke-width="1.2"/>
-    <path d="M950 385C1035 280 1135 228 1248 236C1370 245 1460 333 1465 424" fill="none" stroke="#FFFFFF" stroke-opacity=".58" stroke-width="1.4"/>
-    <g fill="none" stroke-linecap="round" stroke-width=".9">
-      <path d="M970 250C1065 135 1210 95 1340 139M960 273C1050 157 1200 116 1360 160M950 298C1040 182 1190 140 1380 184M948 324C1030 208 1180 166 1400 210M952 350C1030 235 1170 194 1420 238" stroke="#FFB16B" stroke-opacity=".34"/>
-      <path d="M1035 180C1000 270 1010 390 1070 475M1060 160C1028 260 1040 385 1100 490M1088 145C1060 260 1075 390 1132 500M1118 132C1090 260 1105 400 1165 510M1150 122C1125 260 1140 410 1200 520" stroke="#FFB6A2" stroke-opacity=".38"/>
-      <path d="M1110 270C1200 220 1320 230 1400 300M1095 292C1190 245 1310 255 1390 325M1080 315C1180 270 1300 282 1378 350M1070 340C1170 300 1280 310 1360 375" stroke="#FFB16B" stroke-opacity=".3"/>
-    </g>
-    <path d="M1000 520C940 465 920 365 963 266C1008 162 1125 95 1248 100" fill="none" stroke="#FFF9F5" stroke-opacity=".8" stroke-width="2" filter="url(#glowSmall)"/>
-  </g>
-  <!-- restrained silver-white specular accents over the orange metal -->
-  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M1010 214C1060 150 1148 112 1238 112C1322 112 1398 145 1448 205" stroke="url(#silverSheen)" stroke-width="7" opacity=".68"/>
-    <path d="M1028 231C1082 174 1155 143 1236 142" stroke="#F7F8FC" stroke-width="1.5" opacity=".72"/>
-    <path d="M1090 455C1130 500 1184 520 1236 520" stroke="url(#silverSheen)" stroke-width="5" opacity=".52"/>
-    <path d="M1372 473C1414 448 1440 411 1447 371" stroke="#E9EDF5" stroke-width="1.7" opacity=".55"/>
-    <path d="M1160 250C1220 218 1300 220 1355 250" stroke="#F4F6FA" stroke-width="1.2" opacity=".48"/>
-  </g>
-  <!-- additional cool-silver reflections: visible but secondary to the orange sculpture -->
-  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M1042 190C1102 132 1180 105 1260 108C1300 110 1338 120 1370 139" stroke="#F7F9FC" stroke-width="3.2" opacity=".56"/>
-    <path d="M1068 174C1130 125 1195 111 1258 116" stroke="#C9D2E0" stroke-width="1.2" opacity=".72"/>
-    <path d="M1190 226C1250 205 1320 216 1372 252" stroke="#F4F6FA" stroke-width="2.4" opacity=".42"/>
-    <path d="M1112 480C1160 515 1215 531 1274 523" stroke="#E8EDF5" stroke-width="2.8" opacity=".46"/>
-    <path d="M1385 488C1430 459 1460 417 1468 372" stroke="#F8FAFF" stroke-width="2.2" opacity=".48"/>
-    <path d="M1460 286C1480 330 1480 370 1465 405" stroke="#DCE3ED" stroke-width="1.4" opacity=".42"/>
-  </g>
-  <!-- foreground crystal cubes: redraw complete geometry above the orange ribbons
-       so every visible edge belongs to the same front-facing object -->
-  <g transform="translate(1275 345)" stroke="#F3F6FB" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round">
-    <g opacity=".94">
-      <path d="M-48 -42L0 -70L48 -42L0 -12Z" fill="#F4F6FA" fill-opacity=".22"/>
-      <path d="M-48 -42L0 -12V46L-48 18Z" fill="#DDE4EF" fill-opacity=".18"/>
-      <path d="M0 -12L48 -42V18L0 46Z" fill="#FFFFFF" fill-opacity=".12"/>
-      <path d="M-48 -42L0 -70L48 -42V18L0 46L-48 18Z" fill="none"/>
-      <path d="M0 -70V-12L48 18M-48 -42L0 -12L48 -42M0 -12V46" fill="none"/>
-    </g>
-    <g opacity=".88">
-      <path d="M-100 8L-56 -18L-12 8L-56 34Z" fill="#E5EAF2" fill-opacity=".19"/>
-      <path d="M-100 8L-56 34V86L-100 60Z" fill="#DDE4EF" fill-opacity=".13"/>
-      <path d="M-56 34L-12 8V60L-56 86Z" fill="#FFFFFF" fill-opacity=".10"/>
-      <path d="M-100 8L-56 -18L-12 8V60L-56 86L-100 60Z" fill="none"/>
-      <path d="M-56 -18V34L-12 60M-100 8L-56 34L-12 8" fill="none"/>
-    </g>
-    <g opacity=".88">
-      <path d="M16 30L60 4L104 30L60 56Z" fill="#FFFFFF" fill-opacity=".20"/>
-      <path d="M16 30L60 56V108L16 82Z" fill="#DDE4EF" fill-opacity=".14"/>
-      <path d="M60 56L104 30V82L60 108Z" fill="#FFFFFF" fill-opacity=".11"/>
-      <path d="M16 30L60 4L104 30V82L60 108L16 82Z" fill="none"/>
-      <path d="M60 4V56L104 82M16 30L60 56L104 30" fill="none"/>
-    </g>
-  </g>
-  <g fill="#F3F5FA" opacity=".88">
-    <circle cx="1120" cy="139" r="2.2"/><circle cx="1395" cy="177" r="1.7"/><circle cx="1450" cy="371" r="1.8"/>
-    <circle cx="1088" cy="455" r="1.6"/><circle cx="1248" cy="236" r="1.5"/>
-    <circle cx="1260" cy="108" r="1.8"/><circle cx="1370" cy="139" r="1.5"/><circle cx="1468" cy="372" r="1.5"/>
-  </g>
-  <!-- understated ground reflection -->
-  <ellipse cx="1280" cy="610" rx="350" ry="35" fill="#FF5C38" fill-opacity=".10" filter="url(#shadow)"/>
-  <path d="M850 620C1050 600 1320 600 1600 620" stroke="#FF8A6D" stroke-opacity=".25"/>
-  <path d="M900 636C1100 620 1370 620 1600 636" stroke="#FF9A63" stroke-opacity=".10"/>
+    <path d="M584 304C640 306 690 314 756 322" stroke="#FF9A2E" stroke-opacity=".32" stroke-width="1.1" stroke-dasharray="1 7"/>
+    <path d="M581 448C650 464 720 474 792 470" stroke="#FF9A2E" stroke-opacity=".27" stroke-width="1.1" stroke-dasharray="1 7"/>
+    <path d="M583 152C660 110 770 92 866 88" stroke="#FFB56B" stroke-opacity=".2" stroke-width="1" stroke-dasharray="1 7"/>
   </g>
 </g>
-<!-- Chinese product copy -->
-<g font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif">
-  <rect x="104" y="116" width="42" height="3" rx="1.5" fill="#FF5C38"/>
-  <text x="104" y="158" fill="#C6C8D2" font-size="18" font-weight="500" letter-spacing="2">面向 Houdini 创作者的效率工具集</text>
-  <text x="97" y="266" fill="#F0F0F3" font-family="Arial, Helvetica, sans-serif" font-size="92" font-weight="700" letter-spacing="-3">Hou<tspan fill="#FF5C38">Tools</tspan></text>
-  <rect x="104" y="304" width="48" height="3" rx="1.5" fill="#FF5C38"/>
-  <text x="104" y="356" fill="#F0F0F3" font-size="24" font-weight="600" letter-spacing="1">让工作流更顺畅，让创作更专注</text>
-  <text x="104" y="400" fill="#A3A6B0" font-size="15.5" letter-spacing=".5">整合常用操作、自动化处理与制作管线工具，</text>
-  <text x="104" y="428" fill="#A3A6B0" font-size="15.5" letter-spacing=".5">减少重复劳动，提升日常制作效率。</text>
-  <g font-size="14" font-weight="500" fill="#FFB29C" letter-spacing="1">
-    <rect x="104" y="464" width="116" height="34" rx="17" fill="#FF5C38" fill-opacity=".10" stroke="#FF5C38" stroke-opacity=".38"/>
-    <circle cx="120" cy="481" r="2.5" fill="#FF5C38"/>
+
+<!-- 远景制图线 / 幽灵立方 / 刻度环 -->
+<g stroke-linecap="round">
+  <path d="M690 560C838 474 850 128 1052 50C1224 -16 1432 80 1620 30" stroke="#FFB16B" stroke-opacity=".13" stroke-width="1" stroke-dasharray="1 9"/>
+  <path d="M760 92C900 172 1016 58 1186 52" stroke="#FF9A63" stroke-opacity=".08" stroke-width="1"/>
+  <path d="M820 590C940 512 1000 548 1120 586" stroke="#FFB16B" stroke-opacity=".14" stroke-width="1" stroke-dasharray="2 8"/>
+  <!-- ghost flat-top isometric cube: the emblem rotated 30° and enlarged -->
+  <g fill="none" stroke="#FFB16B" stroke-opacity=".19" stroke-width="1.1" stroke-dasharray="2 10">
+    <path d="M1518 296L1368 36L1068 36L918 296L1068 556L1368 556Z"/>
+    <path d="M1218 296L918 296M1218 296L1368 36M1218 296L1368 556" stroke-opacity=".12"/>
+  </g>
+  <!-- drafting circles & radial tick ring -->
+  <path d="M1556 30A430 430 0 0 1 1597.8 94" fill="none" stroke="#C9DCF8" stroke-opacity=".28" stroke-width="1.3"/>
+  <g fill="none" transform="translate(1218 296)">
+    <circle r="342" stroke="#FFC080" stroke-opacity=".15" stroke-width="1"/>
+    <circle r="342" stroke="#FFB56B" stroke-opacity=".33" stroke-width="5" stroke-dasharray=".7 15.2" stroke-linecap="butt"/>
+    <circle r="404" stroke="#FFB16B" stroke-opacity=".24" stroke-width="1" stroke-dasharray="2 11"/>
+    <path d="M-450 20A450 450 0 0 1 120 -434" stroke="#FFD0A0" stroke-opacity=".2" stroke-width="1.2"/>
+    <path d="M330 306A450 450 0 0 1 268 360" stroke="#FFB16B" stroke-opacity=".22" stroke-width="1.4"/>
+  </g>
+  <!-- engineering dotted axes -->
+  <g stroke="#FFB16B" stroke-opacity=".095" stroke-width="1" stroke-dasharray="1 12">
+    <path d="M870 0V600M1030 0V600M1218 0V600M1408 0V600M1552 0V600"/>
+    <path d="M650 62H1600M650 296H1600M650 490H1600"/>
+  </g>
+  <!-- soft diagonal light shaft from upper-left -->
+  <path d="M1010 -24L1130 -24L1600 492L1600 592L946 -24Z" fill="url(#beam)" filter="url(#b18)"/>
+  <path d="M1016 -20L1600 548" stroke="#FFE0B8" stroke-opacity=".14" stroke-width="1"/>
+  <path d="M1086 -20L1600 476" stroke="#FFD6A6" stroke-opacity=".09" stroke-width="1"/>
+</g>
+
+<!-- 地面承托光 -->
+<g>
+  <ellipse cx="1218" cy="566" rx="312" ry="30" fill="url(#floorGlow)" filter="url(#b12)"/>
+  <path d="M1178 561H1258L1276 600H1160Z" fill="url(#reflectGrad)" filter="url(#b4)" opacity=".7"/>
+  <ellipse cx="1218" cy="563" rx="338" ry="25" fill="none" stroke="url(#floorLine)" stroke-width="1.3"/>
+  <ellipse cx="1218" cy="566" rx="432" ry="41" fill="none" stroke="url(#floorLine)" stroke-width="1" stroke-dasharray="34 10 4 10" opacity=".62"/>
+  <path d="M1122 565Q1218 588 1314 565" fill="none" stroke="#FFD9A6" stroke-opacity=".3" stroke-width="1"/>
+</g>
+
+<!-- ============================== 连接轨迹（位于标识后方） ============================== -->
+<g fill="none" stroke-linecap="round">
+  <path d="M756 322C820 322 838 262 904 254C946 248.8 968 240 1008 236" stroke="url(#trace1)" stroke-width="1.4"/>
+  <path d="M792 470C858 470 876 510 940 508C972 507 992 500 1018 496" stroke="url(#trace2)" stroke-width="1.15"/>
+  <path d="M866 88C908 62 954 62 1006 86" stroke="url(#trace3)" stroke-width=".95"/>
+</g>
+<g fill="#FFAE42">
+  <circle cx="970" cy="239.5" r="1.8" fill-opacity=".8"/>
+  <circle cx="881" cy="512" r="1.4" fill-opacity=".5"/>
+  <circle cx="884" cy="71" r="1.6" fill-opacity=".6"/>
+</g>
+<g fill="#0B0806" stroke="#FFB045" stroke-width="1.4">
+  <circle cx="756" cy="322" r="4.6"/><circle cx="904" cy="254" r="3.6"/>
+  <circle cx="792" cy="470" r="3.8"/><circle cx="940" cy="508" r="3.2"/>
+  <circle cx="866" cy="88" r="2.8"/>
+</g>
+<g fill="none" stroke="#FF9A2E">
+  <circle cx="756" cy="322" r="9.2" stroke-opacity=".3"/><circle cx="904" cy="254" r="7.4" stroke-opacity=".2"/>
+  <circle cx="792" cy="470" r="7.4" stroke-opacity=".2"/><circle cx="940" cy="508" r="6.4" stroke-opacity=".16"/>
+</g>
+<g fill="#FFE7C8">
+  <circle cx="756" cy="322" r="1.5"/><circle cx="904" cy="254" r="1.2"/><circle cx="792" cy="470" r="1.2"/>
+</g>
+
+<!-- ============================== 后方轨道 ============================== -->
+<g fill="none">
+  <ellipse cx="1218" cy="296" rx="330" ry="98" transform="rotate(-48 1218 296)" stroke="#FFB56B" stroke-opacity=".2" stroke-width="1" stroke-dasharray="18 10 3 10"/>
+  <ellipse cx="1216" cy="300" rx="405" ry="142" transform="rotate(20 1216 300)" stroke="url(#orbitFaint)" stroke-width="1.15" stroke-dasharray="2 8"/>
+  <ellipse cx="1218" cy="296" rx="372" ry="122" transform="rotate(-22 1218 296)" stroke="url(#orbitFaint)" stroke-width="1.25"/>
+  <ellipse cx="1218" cy="296" rx="372" ry="122" transform="rotate(-22 1218 296)" stroke="#FFB56B" stroke-opacity=".24" stroke-width="1.2" stroke-dasharray="1.2 11"/>
+  <!-- focus ticks on inner halo -->
+  <circle cx="1218" cy="296" r="286" stroke="#FFD0A0" stroke-opacity=".14" stroke-width="1"/>
+</g>
+
+<!-- ============================== 主体：天圆地方 3D 标识雕塑 ============================== -->
+<!-- ambient bloom behind sculpture -->
+<ellipse cx="1218" cy="306" rx="330" ry="310" fill="url(#coreAura)" filter="url(#b24)" opacity=".95"/>
+<g id="emblem" transform="translate(1218 296) scale(.66) translate(-512 -512)">
+  <!-- outer bloom following the hex frame -->
+  <path d="M523.99 108.14L855.99 299.68A24 24 0 0 1 868 320.47L868 703.53A24 24 0 0 1 855.99 724.32L523.99 915.86A24 24 0 0 1 500.01 915.86L168.01 724.32A24 24 0 0 1 156 703.53L156 320.47A24 24 0 0 1 168.01 299.68L500.01 108.14A24 24 0 0 1 523.99 108.14Z" fill="none" stroke="#FF8A1A" stroke-opacity=".42" stroke-width="24" filter="url(#b18)"/>
+
+  <!-- concentric mechanical bezel derived from the outer contour -->
+  <g transform="translate(512 512) scale(1.058) translate(-512 -512)" fill="none">
+    <path d="M523.99 108.14L855.99 299.68A24 24 0 0 1 868 320.47L868 703.53A24 24 0 0 1 855.99 724.32L523.99 915.86A24 24 0 0 1 500.01 915.86L168.01 724.32A24 24 0 0 1 156 703.53L156 320.47A24 24 0 0 1 168.01 299.68L500.01 108.14A24 24 0 0 1 523.99 108.14Z" stroke="url(#bezelGrad)" stroke-width="2.2"/>
+    <path d="M523.99 108.14L855.99 299.68A24 24 0 0 1 868 320.47L868 703.53A24 24 0 0 1 855.99 724.32L523.99 915.86A24 24 0 0 1 500.01 915.86L168.01 724.32A24 24 0 0 1 156 703.53L156 320.47A24 24 0 0 1 168.01 299.68L500.01 108.14A24 24 0 0 1 523.99 108.14Z" stroke="#FFE3BC" stroke-opacity=".25" stroke-width="1" stroke-dasharray="44 8 3 8"/>
+    <!-- six vertex gems: precision joints on the bezel -->
+    <g fill="#FFE8C8" fill-opacity=".92" stroke="#FFAE45" stroke-opacity=".55" stroke-width="1">
+      <path d="M512 99.6L519 108.14L512 116.7L505 108.14Z"/>
+      <path d="M860.97 295L868 303.5L860.97 312L853.97 303.5Z"/>
+      <path d="M860.97 712L868 720.5L860.97 729L853.97 720.5Z"/>
+      <path d="M512 907.3L519 915.86L512 924.4L505 915.86Z"/>
+      <path d="M163.03 712L170.03 720.5L163.03 729L156.03 720.5Z"/>
+      <path d="M163.03 295L170.03 303.5L163.03 312L156.03 303.5Z"/>
+    </g>
+  </g>
+
+  <!-- ····· 立方内面：瓷白玻璃 + 等距网格 + 反光 ····· -->
+  <g clip-path="url(#faceLClip)">
+    <path d="M512 512L512 122L174 317L174 707Z" fill="url(#faceL)"/>
+    <circle cx="512" cy="512" r="336" fill="none" stroke="#C46716" stroke-opacity=".34" stroke-width="2" stroke-dasharray="2.5 9"/>
+    <circle cx="512" cy="512" r="308" fill="none" stroke="#C46716" stroke-opacity=".2" stroke-width="1.4"/>
+    <path d="M224 90L224 740M280 90L280 740M336 90L336 740M392 90L392 740M448 90L448 740M504 90L504 740M174 385L512 190M174 453L512 258M174 521L512 326M174 589L512 394M174 657L512 462M174 725L512 530" stroke="#AE5510" stroke-opacity=".18" stroke-width="1.1" fill="none"/>
+    <path d="M176 704L514 509V515L176 710Z" fill="#FFB26A" fill-opacity=".18"/>
+    <path d="M512 512L512 122L174 317L174 707Z" fill="url(#sheenL)"/>
+    <path d="M512 512L512 122L174 317L174 707Z" fill="none" stroke="#9A4308" stroke-opacity=".26" stroke-width="30" filter="url(#b8)"/>
+  </g>
+  <g clip-path="url(#faceRClip)">
+    <path d="M512 512L512 122L850 317L850 707Z" fill="url(#faceR)"/>
+    <circle cx="512" cy="512" r="336" fill="none" stroke="#C46716" stroke-opacity=".34" stroke-width="2" stroke-dasharray="2.5 9"/>
+    <circle cx="512" cy="512" r="308" fill="none" stroke="#C46716" stroke-opacity=".2" stroke-width="1.4"/>
+    <path d="M536 90L536 740M592 90L592 740M648 90L648 740M704 90L704 740M760 90L760 740M816 90L816 740M512 190.024L850 385.05M512 258.024L850 453.05M512 326.024L850 521.05M512 394.024L850 589.05M512 462.024L850 657.05M512 530.024L850 725.05" stroke="#AE5510" stroke-opacity=".18" stroke-width="1.1" fill="none"/>
+    <path d="M512 512L512 122L850 317L850 707Z" fill="url(#sheenR)"/>
+    <!-- diagonal glass gleam -->
+    <path d="M606 158L648 158L572 610L530 610Z" fill="#fff" fill-opacity=".2"/>
+    <path d="M668 158L684 158L608 610L592 610Z" fill="#fff" fill-opacity=".14"/>
+    <path d="M512 512L512 122L850 317L850 707Z" fill="none" stroke="#9A4308" stroke-opacity=".26" stroke-width="30" filter="url(#b8)"/>
+  </g>
+  <g clip-path="url(#faceBClip)">
+    <path d="M512 512L174 707L512 902L850 707Z" fill="url(#faceB)"/>
+    <circle cx="512" cy="512" r="336" fill="none" stroke="#B85A10" stroke-opacity=".36" stroke-width="2" stroke-dasharray="2.5 9"/>
+    <circle cx="512" cy="512" r="308" fill="none" stroke="#B85A10" stroke-opacity=".22" stroke-width="1.4"/>
+    <path d="M174 642.998L850 1033.05M174 578.998L850 969.05M174 514.998L850 905.05M174 450.998L850 841.05M174 386.998L850 777.05M174 1161L850 770.95M174 1225L850 834.95M174 1289L850 898.95M174 1353L850 962.95M174 1417L850 1026.95" stroke="#AE5510" stroke-opacity=".18" stroke-width="1.1" fill="none"/>
+    <path d="M512 512L174 707L512 902L850 707Z" fill="url(#sheenB)"/>
+    <path d="M512 512L174 707L512 902L850 707Z" fill="none" stroke="#9A4308" stroke-opacity=".26" stroke-width="30" filter="url(#b8)"/>
+  </g>
+  <!-- soft warm light pooling on the lower face + cast shadow of the orb -->
+  <ellipse cx="512" cy="712" rx="250" ry="82" fill="#FFB05C" fill-opacity=".13" filter="url(#b24)"/>
+  <ellipse cx="540" cy="780" rx="184" ry="44" fill="#7E3102" fill-opacity=".44" filter="url(#b12)"/>
+
+  <!-- ····· 背面三条棱（沿用定稿层次关系） ····· -->
+  <g id="back-edges">
+    <g fill="url(#fgBackDark)" stroke="url(#fgBackDark)" stroke-width=".6" stroke-linejoin="round">
+      <path d="M525 512L525 122L512 122L512 512Z"/>
+      <path d="M518.5 523.26L180.5 718.26L174 707L512 512Z"/>
+      <path d="M505.5 523.26L843.5 718.26L850 707L512 512Z"/>
+    </g>
+    <g fill="url(#fgBackLight)" stroke="url(#fgBackLight)" stroke-width=".6" stroke-linejoin="round">
+      <path d="M512 512L512 122L499 122L499 512Z"/>
+      <path d="M512 512L174 707L167.5 695.74L505.5 500.74Z"/>
+      <path d="M512 512L850 707L856.5 695.74L518.5 500.74Z"/>
+    </g>
+    <g fill="none" stroke="url(#fgBackRim)" stroke-width="1.8">
+      <path d="M499.9 512L499.9 122"/><path d="M505.95 501.52L167.95 696.52"/><path d="M518.05 501.52L856.05 696.52"/>
+    </g>
+    <g fill="none" stroke="url(#fgBackHL)" stroke-width="2.4" stroke-linecap="round">
+      <path d="M512 512L512 122"/><path d="M512 512L174 707"/><path d="M512 512L850 707"/>
+    </g>
+  </g>
+
+  <!-- soft directional shadows cast by the raised front beams onto the glass faces -->
+  <g clip-path="url(#frontClip)" transform="translate(13 15)" fill="none" stroke="#7A3608" stroke-opacity=".2" stroke-width="38" stroke-linecap="butt" filter="url(#b8)">
+    <path d="M512 512L160 317M512 512L864 317M512 512L512 922"/>
+  </g>
+
+  <!-- ····· 立体挤出：向左下偏移的暗铜色侧壁 ····· -->
+  <g transform="translate(-26 16)">
+    <path d="M523.99 108.14L855.99 299.68A24 24 0 0 1 868 320.47L868 703.53A24 24 0 0 1 855.99 724.32L523.99 915.86A24 24 0 0 1 500.01 915.86L168.01 724.32A24 24 0 0 1 156 703.53L156 320.47A24 24 0 0 1 168.01 299.68L500.01 108.14A24 24 0 0 1 523.99 108.14Z M515 123.73L847 315.27A6 6 0 0 1 850 320.47L850 703.53A6 6 0 0 1 847 708.73L515 900.27A6 6 0 0 1 509 900.27L177 708.73A6 6 0 0 1 174 703.53L174 320.47A6 6 0 0 1 177 315.27L509 123.73A6 6 0 0 1 515 123.73Z" fill="url(#extrudeGrad)" fill-rule="evenodd" stroke="url(#extrudeGrad)" stroke-width=".6"/>
+    <path d="M523.99 108.14L855.99 299.68A24 24 0 0 1 868 320.47L868 703.53A24 24 0 0 1 855.99 724.32L523.99 915.86A24 24 0 0 1 500.01 915.86L168.01 724.32A24 24 0 0 1 156 703.53L156 320.47A24 24 0 0 1 168.01 299.68L500.01 108.14A24 24 0 0 1 523.99 108.14Z" fill="none" stroke="#FFB25A" stroke-opacity=".32" stroke-width="1.8" stroke-linejoin="round"/>
+    <g clip-path="url(#frontClip)" fill="none" stroke="url(#extrudeGrad)" stroke-width="34" stroke-linecap="butt">
+      <path d="M512 512L160 317M512 512L864 317M512 512L512 922"/>
+    </g>
+  </g>
+
+  <!-- ····· 金属边框：暗面 / 亮面 / 凹槽 / 高光 ····· -->
+  <g id="frame-shadow" fill="url(#fgDark)" stroke="url(#fgDark)" stroke-width=".6" stroke-linejoin="round">
+    <path d="M515 123.73L847 315.27A6 6 0 0 1 850 320.47L850 703.53A6 6 0 0 1 847 708.73L515 900.27A6 6 0 0 1 509 900.27L177 708.73A6 6 0 0 1 174 703.53L174 320.47A6 6 0 0 1 177 315.27L509 123.73A6 6 0 0 1 515 123.73Z M515 144.52L829 325.66A6 6 0 0 1 832 330.86L832 693.14A6 6 0 0 1 829 698.34L515 879.48A6 6 0 0 1 509 879.48L195 698.34A6 6 0 0 1 192 693.14L192 330.86A6 6 0 0 1 195 325.66L509 144.52A6 6 0 0 1 515 144.52Z" fill-rule="evenodd"/>
+  </g>
+  <g id="frame-light" fill="url(#fgLight)" stroke="url(#fgLight)" stroke-width="1.2" stroke-linejoin="round">
+    <path d="M523.99 108.14L855.99 299.68A24 24 0 0 1 868 320.47L868 703.53A24 24 0 0 1 855.99 724.32L523.99 915.86A24 24 0 0 1 500.01 915.86L168.01 724.32A24 24 0 0 1 156 703.53L156 320.47A24 24 0 0 1 168.01 299.68L500.01 108.14A24 24 0 0 1 523.99 108.14Z M515 123.73L847 315.27A6 6 0 0 1 850 320.47L850 703.53A6 6 0 0 1 847 708.73L515 900.27A6 6 0 0 1 509 900.27L177 708.73A6 6 0 0 1 174 703.53L174 320.47A6 6 0 0 1 177 315.27L509 123.73A6 6 0 0 1 515 123.73Z" fill-rule="evenodd"/>
+  </g>
+  <!-- machined groove along the ridge -->
+  <path d="M515 123.73L847 315.27A6 6 0 0 1 850 320.47L850 703.53A6 6 0 0 1 847 708.73L515 900.27A6 6 0 0 1 509 900.27L177 708.73A6 6 0 0 1 174 703.53L174 320.47A6 6 0 0 1 177 315.27L509 123.73A6 6 0 0 1 515 123.73Z" fill="none" stroke="#5F2303" stroke-opacity=".42" stroke-width="8" stroke-linejoin="round"/>
+  <g id="frame-rim" fill="none" stroke="url(#fgRim)" stroke-width="2.2" stroke-linejoin="round">
+    <path d="M523.44 109.09L855.44 300.63A22.9 22.9 0 0 1 866.9 320.47L866.9 703.53A22.9 22.9 0 0 1 855.44 723.37L523.44 914.91A22.9 22.9 0 0 1 500.56 914.91L168.56 723.37A22.9 22.9 0 0 1 157.1 703.53L157.1 320.47A22.9 22.9 0 0 1 168.56 300.63L500.56 109.09A22.9 22.9 0 0 1 523.44 109.09Z"/>
+  </g>
+  <g id="frame-highlight" fill="none" stroke="url(#fgHL)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M515 123.73L847 315.27A6 6 0 0 1 850 320.47L850 703.53A6 6 0 0 1 847 708.73L515 900.27A6 6 0 0 1 509 900.27L177 708.73A6 6 0 0 1 174 703.53L174 320.47A6 6 0 0 1 177 315.27L509 123.73A6 6 0 0 1 515 123.73Z"/>
+  </g>
+  <!-- extra specular edges on the light-facing contour -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M168.56 300.63L500.56 109.09A22.9 22.9 0 0 1 523.44 109.09" stroke="#FFFBF2" stroke-opacity=".88" stroke-width="2.6"/>
+    <path d="M157.1 320.47L157.1 466" stroke="#FFE9C9" stroke-opacity=".6" stroke-width="2.2"/>
+    <path d="M846.2 316.1L858.2 323.2" stroke="#FFF2DC" stroke-opacity=".5" stroke-width="1.8"/>
+  </g>
+  <!-- six flush fasteners on the shaded bevel -->
+  <g>
+    <g fill="#7A2E06" fill-opacity=".62">
+      <circle cx="183" cy="512" r="5"/><circle cx="841" cy="512" r="5"/>
+      <circle cx="347.5" cy="227.5" r="5"/><circle cx="676.5" cy="227.5" r="5"/>
+      <circle cx="347.5" cy="796.5" r="5"/><circle cx="676.5" cy="796.5" r="5"/>
+    </g>
+    <g fill="#FFE2B8" fill-opacity=".8">
+      <circle cx="183" cy="512" r="2.3"/><circle cx="841" cy="512" r="2.3"/>
+      <circle cx="347.5" cy="227.5" r="2.3"/><circle cx="676.5" cy="227.5" r="2.3"/>
+      <circle cx="347.5" cy="796.5" r="2.3"/><circle cx="676.5" cy="796.5" r="2.3"/>
+    </g>
+  </g>
+
+  <!-- ····· 正面三条棱 ····· -->
+  <g id="front-edges">
+    <g clip-path="url(#frontClip)">
+      <g fill="url(#fgDark)" stroke="url(#fgDark)" stroke-width=".6" stroke-linejoin="round">
+        <path d="M503 527.59L154.61 326.59L163.61 311L512 512Z"/>
+        <path d="M521 527.59L869.39 326.59L860.39 311L512 512Z"/>
+        <path d="M530 512L530 914L512 914L512 512Z"/>
+      </g>
+      <g fill="url(#fgLight)" stroke="url(#fgLight)" stroke-width=".6" stroke-linejoin="round">
+        <path d="M512 512L163.61 311L172.6 295.41L521 496.41Z"/>
+        <path d="M512 512L860.39 311L851.4 295.41L503 496.41Z"/>
+        <path d="M512 512L512 914L494 914L494 512Z"/>
+      </g>
+      <g fill="none" stroke="url(#fgRim)" stroke-width="2.2">
+        <path d="M520.45 497.36L172.05 296.36"/><path d="M503.55 497.36L851.95 296.36"/><path d="M495.1 512L495.1 914"/>
+      </g>
+    </g>
+    <g fill="none" stroke="url(#fgHL)" stroke-width="3.5" stroke-linecap="round">
+      <path d="M512 512L174.8 317.46"/><path d="M512 512L849.2 317.46"/><path d="M512 512L512 901.07"/>
+    </g>
+    <!-- crisp specular breaks on the beams -->
+    <g fill="none" stroke-linecap="round">
+      <path d="M497 505L372 433" stroke="#FFFAF0" stroke-opacity=".72" stroke-width="2.2"/>
+      <path d="M527 505L594 466" stroke="#FFFAF0" stroke-opacity=".36" stroke-width="1.8"/>
+      <path d="M509 560V628" stroke="#FFFAF0" stroke-opacity=".3" stroke-width="1.6"/>
+    </g>
+  </g>
+
+  <!-- ····· 圆：发光圆球 + 36 厚度圆环 ····· -->
+  <circle cx="512" cy="512" r="300" fill="url(#ballAura)" filter="url(#b18)" opacity=".62"/>
+  <circle cx="512" cy="512" r="290" fill="none" stroke="#FFD29A" stroke-opacity=".42" stroke-width="1.6" stroke-dasharray="2 9"/>
+  <path d="M258 394A292 292 0 0 1 458 222" fill="none" stroke="#FFE6C4" stroke-opacity=".66" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="512" cy="512" r="256" fill="none" stroke="#8C3A04" stroke-opacity=".28" stroke-width="16" filter="url(#b4)"/>
+
+  <g id="ball">
+    <g clip-path="url(#ballClip)">
+      <circle cx="512" cy="512" r="240" fill="url(#orbCrescent)"/>
+      <circle cx="483" cy="481" r="231" fill="url(#orbWhite)"/>
+      <circle cx="512" cy="512" r="240" fill="url(#orbShade)"/>
+      <circle cx="512" cy="512" r="240" fill="url(#orbLimb)"/>
+      <circle cx="512" cy="512" r="240" fill="url(#orbBounce)"/>
+      <!-- soft crescent falloff + specular -->
+      <ellipse cx="418" cy="402" rx="56" ry="24" transform="rotate(-38 418 402)" fill="#fff" fill-opacity=".85" filter="url(#b12)"/>
+      <path d="M304 448A210 210 0 0 1 448 300" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="6" stroke-linecap="round" filter="url(#b2)"/>
+      <path d="M293.7 570.5A226 226 0 0 0 352.2 671.8" fill="none" stroke="#FFE0BC" stroke-opacity=".5" stroke-width="11" stroke-linecap="round" filter="url(#b8)"/>
+      <path d="M566 700A206 206 0 0 1 700 592" fill="none" stroke="#FFF1DC" stroke-opacity=".34" stroke-width="2.6" stroke-linecap="round"/>
+    </g>
+    <circle cx="512" cy="512" r="240" fill="none" stroke="url(#ringGrad)" stroke-width="28"/>
+    <circle cx="512" cy="512" r="253.2" fill="none" stroke="url(#ringRim)" stroke-width="2.6"/>
+    <circle cx="512" cy="512" r="226.8" fill="none" stroke="#A64200" stroke-opacity=".4" stroke-width="2.2"/>
+    <path d="M286.5 429.9A240 240 0 0 1 470.3 275.6" fill="none" stroke="#FFF3DC" stroke-opacity=".8" stroke-width="3.6" stroke-linecap="round"/>
+    <path d="M531 272.3A240 240 0 0 1 605.5 285.9" fill="none" stroke="#FFFCEC" stroke-opacity=".8" stroke-width="3.2" stroke-linecap="round"/>
+  </g>
+
+  <!-- orbit satellites around the sphere (local coords) -->
+  <g>
+    <circle cx="487" cy="222" r="4.2" fill="#FFF6E8" stroke="#FF8A1A" stroke-width="1.6"/>
+    <circle cx="791" cy="586" r="3.6" fill="#FFF0D8" stroke="#FF8A1A" stroke-width="1.4"/>
+    <circle cx="267" cy="642" r="2.8" fill="#FFD49E"/>
+    <circle cx="757" cy="303" r="2.4" fill="#FFD49E"/>
+  </g>
+</g>
+
+<!-- ============================== 前方轨道弧线（压在标识之上，仅露出外段） ============================== -->
+<g fill="none" stroke-linecap="round">
+  <!-- wide orbit, left sweep -->
+  <path d="M992.3 475.2A372 122 -22 0 1 888 371.7" stroke="#FF9A2E" stroke-opacity=".26" stroke-width="7" filter="url(#b4)"/>
+  <path d="M992.3 475.2A372 122 -22 0 1 888 371.7" stroke="url(#orbit1)" stroke-width="2.2"/>
+  <path d="M950 478.5A372 122 -22 0 1 886.3 452.9" stroke="#FFF4E2" stroke-opacity=".8" stroke-width="1.2"/>
+  <!-- wide orbit, right sweep -->
+  <path d="M1478.4 117.2A372 122 -22 0 1 1562.1 193.2" stroke="#FF9A2E" stroke-opacity=".3" stroke-width="7" filter="url(#b4)"/>
+  <path d="M1478.4 117.2A372 122 -22 0 1 1562.1 193.2" stroke="url(#orbit1)" stroke-width="2.2"/>
+  <path d="M1512 121A372 122 -22 0 1 1553.2 142.3" stroke="#FFF8EE" stroke-opacity=".9" stroke-width="1.3"/>
+  <!-- counter orbit, left sweep -->
+  <path d="M844.9 221.6A405 142 20 0 1 955.7 108.1" stroke="#FF9A2E" stroke-opacity=".18" stroke-width="5" filter="url(#b4)"/>
+  <path d="M844.9 221.6A405 142 20 0 1 955.7 108.1" stroke="url(#orbit2)" stroke-width="1.7"/>
+  <path d="M849.6 140.4A405 142 20 0 1 892 114.5" stroke="#FFEBD2" stroke-opacity=".72" stroke-width="1"/>
+  <!-- counter orbit, right sweep -->
+  <path d="M1592.3 447.5A405 142 20 0 1 1521.3 486.7" stroke="#FF9A2E" stroke-opacity=".2" stroke-width="5" filter="url(#b4)"/>
+  <path d="M1592.3 447.5A405 142 20 0 1 1521.3 486.7" stroke="url(#orbit2)" stroke-width="1.7"/>
+</g>
+<!-- orbit nodes -->
+<g>
+  <g fill="#0B0806" stroke="#FFC063" stroke-width="1.6">
+    <circle cx="896.7" cy="459.9" r="4.4"/><circle cx="1541.6" cy="133.4" r="5"/>
+    <circle cx="834" cy="166.2" r="3.6"/><circle cx="1550.7" cy="478.4" r="4"/>
+  </g>
+  <g fill="none" stroke="#FFB45A">
+    <circle cx="896.7" cy="459.9" r="9.5" stroke-opacity=".28"/><circle cx="1541.6" cy="133.4" r="10.5" stroke-opacity=".32"/>
+    <circle cx="834" cy="166.2" r="7.8" stroke-opacity=".2"/><circle cx="1550.7" cy="478.4" r="8.5" stroke-opacity=".22"/>
+  </g>
+  <g fill="#FFE9CC">
+    <circle cx="896.7" cy="459.9" r="1.5"/><circle cx="1541.6" cy="133.4" r="1.8"/>
+    <circle cx="834" cy="166.2" r="1.2"/><circle cx="1550.7" cy="478.4" r="1.3"/>
+  </g>
+</g>
+
+<!-- ============================== 悬浮的微型标识与光尘 ============================== -->
+<g>
+  <!-- satellite brand glyph, upper-left -->
+  <g transform="translate(895 118)">
+    <circle r="33" fill="none" stroke="#FFB56B" stroke-opacity=".26" stroke-width="1" stroke-dasharray="1.5 6"/>
+    <circle cx="23.3" cy="-23.3" r="2" fill="#FFD9A8"/>
+    <use xlink:href="#glyphCube" transform="scale(.88)" fill="url(#miniFill)" stroke="url(#miniStroke)" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle r="3.4" fill="#FFC36A"/>
+  </g>
+  <!-- satellite brand glyph, lower-right -->
+  <g transform="translate(1524 500)">
+    <circle r="37" fill="none" stroke="#FFB56B" stroke-opacity=".22" stroke-width="1" stroke-dasharray="1.5 6"/>
+    <use xlink:href="#glyphCube" fill="url(#miniFill)" stroke="url(#miniStroke)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" opacity=".92"/>
+    <circle r="3.8" fill="#FFC36A"/>
+  </g>
+  <!-- satellite brand glyph, upper-right -->
+  <g transform="translate(1508 88)" opacity=".85">
+    <use xlink:href="#glyphCube" transform="scale(.68)" fill="url(#miniFill)" stroke="url(#miniStroke)" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle r="2.4" fill="#FFC36A" fill-opacity=".9"/>
+  </g>
+  <!-- wire diamond accents -->
+  <g fill="none" stroke="#FFC27A" stroke-opacity=".6" stroke-width="1.2">
+    <path d="M962 522L971 534L962 546L953 534Z" fill="#FF9A1E" fill-opacity=".08"/>
+    <path d="M1486 70L1492 79L1486 88L1480 79Z"/>
+    <path d="M782 208L786.5 214L782 220L777.5 214Z" stroke-opacity=".35"/>
+  </g>
+  <!-- faceted glass crystal resting on the right orbit -->
+  <g transform="translate(1544 340)">
+    <circle r="46" fill="url(#coreAura)" opacity=".5" filter="url(#b12)"/>
+    <circle r="42" fill="none" stroke="#FFB56B" stroke-opacity=".28" stroke-width="1" stroke-dasharray="1.6 6.4"/>
+    <circle cx="-29.7" cy="29.7" r="1.8" fill="#FFE2B8" fill-opacity=".9"/>
+    <g transform="rotate(17) scale(.92)">
+      <path d="M0 -30L-20 -8L0 -8Z" fill="url(#crTL)"/>
+      <path d="M0 -30L20 -8L0 -8Z" fill="url(#crTR)"/>
+      <path d="M-20 -8L0 32L0 -8Z" fill="url(#crLL)"/>
+      <path d="M20 -8L0 32L0 -8Z" fill="url(#crLR)"/>
+      <path d="M0 -30L-20 -8L0 32L20 -8Z" fill="none" stroke="#FFE9C8" stroke-opacity=".92" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M0 -30L0 -8L0 32" fill="none" stroke="#FFF9EF" stroke-opacity=".85" stroke-width="1.15"/>
+      <path d="M0 -30L-20 -8" fill="none" stroke="#FFFFFF" stroke-opacity=".85" stroke-width="1.7" stroke-linecap="round"/>
+      <path d="M-15 -7L-6 -23" stroke="#FFFFFF" stroke-opacity=".72" stroke-width="1.4" stroke-linecap="round"/>
+    </g>
+  </g>
+  <!-- left-field motes & accents -->
+  <g>
+    <path d="M610 246L616.5 255L610 264L603.5 255Z" fill="#FF9A1E" fill-opacity=".07" stroke="#FFC27A" stroke-opacity=".5" stroke-width="1.1"/>
+    <circle cx="670" cy="311" r="2.2" fill="#0B0806" stroke="#FFB045" stroke-width="1.2"/>
+    <circle cx="684" cy="467" r="2" fill="#0B0806" stroke="#FFB045" stroke-width="1.1"/>
+    <use xlink:href="#spark" transform="translate(558 104) scale(.55)" opacity=".7"/>
+    <use xlink:href="#spark" transform="translate(600 458) scale(.48)" opacity=".5"/>
+    <g fill="#FFD6A0">
+      <circle cx="74" cy="196" r="1.4" opacity=".5"/><circle cx="70" cy="368" r="1.25" opacity=".42"/>
+      <circle cx="618" cy="398" r="1.6" opacity=".55"/><circle cx="694" cy="168" r="1.4" opacity=".5"/>
+      <circle cx="522" cy="566" r="1.3" opacity=".45"/><circle cx="486" cy="42" r="1.1" opacity=".45"/>
+      <circle cx="706" cy="524" r="1.2" opacity=".4"/><circle cx="602" cy="58" r="1.2" opacity=".4"/>
+      <circle cx="78" cy="540" r="1.3" opacity=".4"/>
+    </g>
+  </g>
+  <!-- sparks -->
+  <g fill="#FFE3BA">
+    <use xlink:href="#spark" transform="translate(1476 96) scale(1.25)" opacity=".9"/>
+    <use xlink:href="#spark" transform="translate(1098 178) scale(.62)" opacity=".85"/>
+    <use xlink:href="#spark" transform="translate(886 305) scale(.72)" opacity=".75"/>
+    <use xlink:href="#spark" transform="translate(1536 292) scale(.58)" opacity=".6"/>
+    <use xlink:href="#spark" transform="translate(1044 42) scale(.55)" opacity=".6"/>
+    <use xlink:href="#spark" transform="translate(968 540) scale(.5)" opacity=".55"/>
+    <use xlink:href="#spark" transform="translate(1572 562) scale(.5)" opacity=".5"/>
+  </g>
+  <!-- drifting particles -->
+  <g fill="#FFD6A0">
+    <circle cx="842" cy="232" r="1.8" opacity=".7"/><circle cx="920" cy="44" r="1.4" opacity=".6"/>
+    <circle cx="962" cy="340" r="1.3" opacity=".5"/><circle cx="1010" cy="566" r="1.6" opacity=".6"/>
+    <circle cx="1488" cy="392" r="2" opacity=".8"/><circle cx="1538" cy="248" r="1.4" opacity=".7"/>
+    <circle cx="1568" cy="396" r="1.2" opacity=".5"/><circle cx="1408" cy="24" r="1.5" opacity=".6"/>
+    <circle cx="790" cy="560" r="1.4" opacity=".45"/><circle cx="840" cy="92" r="1.2" opacity=".55"/>
+    <circle cx="1570" cy="560" r="1.6" opacity=".5"/><circle cx="1452" cy="572" r="1.5" opacity=".5"/>
+    <circle cx="1016" cy="26" r="1.2" opacity=".5"/><circle cx="1164" cy="584" r="1.4" opacity=".5"/>
+    <circle cx="1278" cy="586" r="1.2" opacity=".45"/><circle cx="1312" cy="18" r="1.2" opacity=".45"/>
+    <circle cx="752" cy="384" r="1.2" opacity=".4"/><circle cx="1602" cy="118" r="1.5" opacity=".5"/>
+  </g>
+</g>
+
+<!-- ============================== 暗角与胶片颗粒 ============================== -->
+<rect width="1600" height="600" fill="url(#vignette)"/>
+<rect width="1600" height="600" filter="url(#grain)" opacity=".14"/>
+
+<!-- ============================== 品牌文案（沿用图一版式） ============================== -->
+<!-- left vertical spine: technical rail + edition label -->
+<g id="left-spine">
+  <path d="M56 132V486" stroke="#FFB56B" stroke-opacity=".3" stroke-width="1"/>
+  <path d="M56 154L61 154M56 176L61 176M56 198L65 198M56 220L61 220M56 242L61 242M56 264L61 264M56 286L65 286M56 308L61 308M56 330L61 330M56 352L61 352M56 374L65 374M56 396L61 396M56 418L61 418M56 440L61 440M56 462L65 462" stroke="#FFB56B" stroke-opacity=".34" stroke-width="1" fill="none"/>
+  <path d="M56 214V262" stroke="#FF9A1E" stroke-opacity=".85" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M56 126L61 134L56 142L51 134Z" fill="#FFB56B" fill-opacity=".72"/>
+  <path d="M56 476L61 484L56 492L51 484Z" fill="#FFB56B" fill-opacity=".52"/>
+  <text transform="rotate(-90 41 309)" x="41" y="309" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9" letter-spacing="2.3" fill="#FFCF9A" fill-opacity=".62">HOUDINI CREATIVE PIPELINE  ·  EDITION 12</text>
+</g>
+
+<g font-family="'Microsoft YaHei', 'Noto Sans CJK SC', 'PingFang SC', sans-serif">
+  <!-- eyebrow lockup: mini app mark + brand line -->
+  <g id="eyebrow-lockup">
+    <g transform="translate(119 95)">
+      <circle r="25" fill="none" stroke="#FFB56B" stroke-opacity=".24" stroke-width="1" stroke-dasharray="1.5 5.5"/>
+      <path d="M0 -16.5L14.29 -8.25L14.29 8.25L0 16.5L-14.29 8.25L-14.29 -8.25Z" fill="url(#miniFill)" stroke="url(#miniStroke)" stroke-width="2" stroke-linejoin="round"/>
+      <circle r="6.7" fill="#FFF8EF" stroke="#FF8A1A" stroke-width="2.5"/>
+      <path d="M2.3 5.7A6.2 6.2 0 0 0 6 1.2" fill="none" stroke="#FFB25A" stroke-width="1.7" stroke-linecap="round"/>
+    </g>
+    <text x="150" y="99.5" fill="#FFD3A4" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" letter-spacing="2.4">HOU TOOLS</text>
+    <path d="M247 95H260" stroke="#FFB56B" stroke-opacity=".45" stroke-width="1"/>
+    <text x="270" y="99.5" fill="#BDB5AA" font-family="Arial, Helvetica, sans-serif" font-size="10" letter-spacing="1.7">HOUDINI EFFICIENCY TOOLKIT</text>
+  </g>
+  <text x="104" y="158" fill="#D2CDC4" font-size="18" font-weight="500" letter-spacing="2">面向 Houdini 创作者的效率工具集</text>
+  <!-- HOUTOOLS wordmark: redrawn natively on the final integer-pixel grid (no scale transforms, no fractional vertices).
+       Horizontal length is unchanged at 422px (ink 104 -> 526); height is 50px (top y=216, baseline y=266).
+       Every stroke is a uniform 10px; every bevel / terminal cut is an exact 45 degrees; all corners land on whole pixels,
+       so edges stay crisp and even at 1x. Octagonal O has an empty counter; S is a constant-width 10px skeleton. -->
+  <g id="wordmark-houtools" role="img" aria-label="HouTools" transform="translate(104 216)">
+    <g fill="#F6F3ED">
+      <path d="M0 0H10V20H34V0H44V50H34V30H10V50H0Z"/>
+      <path transform="translate(54 0)" fill-rule="evenodd" d="M10 0H34L44 10V40L34 50H10L0 40V10ZM14 10H30L34 14V36L30 40H14L10 36V14Z"/>
+      <path transform="translate(108 0)" d="M0 0H10V37L13 40H33L36 37V0H46V41L37 50H9L0 41Z"/>
+    </g>
+    <g fill="url(#wmTools)">
+      <path transform="translate(174 0)" d="M0 0H44L34 10H27V50H17V10H0Z"/>
+      <path transform="translate(225 0)" fill-rule="evenodd" d="M10 0H34L44 10V40L34 50H10L0 40V10ZM14 10H30L34 14V36L30 40H14L10 36V14Z"/>
+      <path transform="translate(278 0)" fill-rule="evenodd" d="M10 0H34L44 10V40L34 50H10L0 40V10ZM14 10H30L34 14V36L30 40H14L10 36V14Z"/>
+      <path transform="translate(332 0)" d="M0 0H10V40H36L26 50H0Z"/>
+    </g>
+    <!-- S: constant 10px stroke, symmetric 45-degree skeleton, integer coordinates, flat terminals -->
+    <path transform="translate(378 0)" d="M39 5H12L5 12V18L12 25H32L39 32V38L32 45H5" fill="none" stroke="url(#wmTools)" stroke-width="10" stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="4"/>
+  </g>
+  <rect x="104" y="303" width="48" height="3" rx="1.5" fill="#FF9A1E"/>
+  <text x="104" y="356" fill="#F4F0E8" font-size="24" font-weight="600" letter-spacing="1">让工作流更顺畅，让创作更专注</text>
+  <text x="104" y="400" fill="#A9A39B" font-size="15.5" letter-spacing=".5">整合常用操作、自动化处理与制作管线工具，</text>
+  <text x="104" y="428" fill="#A9A39B" font-size="15.5" letter-spacing=".5">减少重复劳动，提升日常制作效率。</text>
+  <g font-size="14" font-weight="500" fill="#FFD3A4" letter-spacing="1">
+    <rect x="104" y="464" width="116" height="34" rx="17" fill="#FF9A1E" fill-opacity=".085" stroke="#FF9A1E" stroke-opacity=".4"/>
+    <circle cx="120" cy="481" r="3.6" fill="#FF9A1E" fill-opacity=".2"/>
+    <circle cx="120" cy="481" r="2.1" fill="#FFB347"/>
     <text x="130" y="486">工作流优化</text>
-    <rect x="234" y="464" width="116" height="34" rx="17" fill="#FF5C38" fill-opacity=".10" stroke="#FF5C38" stroke-opacity=".38"/>
-    <circle cx="250" cy="481" r="2.5" fill="#FF5C38"/>
+    <rect x="234" y="464" width="116" height="34" rx="17" fill="#FF9A1E" fill-opacity=".085" stroke="#FF9A1E" stroke-opacity=".4"/>
+    <circle cx="250" cy="481" r="3.6" fill="#FF9A1E" fill-opacity=".2"/>
+    <circle cx="250" cy="481" r="2.1" fill="#FFB347"/>
     <text x="260" y="486">自动化处理</text>
-    <rect x="364" y="464" width="101" height="34" rx="17" fill="#FF5C38" fill-opacity=".10" stroke="#FF5C38" stroke-opacity=".38"/>
-    <circle cx="380" cy="481" r="2.5" fill="#FF5C38"/>
+    <rect x="364" y="464" width="101" height="34" rx="17" fill="#FF9A1E" fill-opacity=".085" stroke="#FF9A1E" stroke-opacity=".4"/>
+    <circle cx="380" cy="481" r="3.6" fill="#FF9A1E" fill-opacity=".2"/>
+    <circle cx="380" cy="481" r="2.1" fill="#FFB347"/>
     <text x="390" y="486">制作管线</text>
   </g>
+  <!-- left micro footer -->
+  <path d="M104 545H128" stroke="#FF9A1E" stroke-opacity=".55" stroke-width="1"/>
+  <text x="137" y="548.5" fill="#FFCF9A" fill-opacity=".58" font-family="Arial, Helvetica, sans-serif" font-size="10" letter-spacing="2.4">HOU TOOLS  /  HOUDINI CREATIVE PIPELINE</text>
 </g>
-<path d="M0 0H1600V600H0z" stroke="#FFB16B" stroke-opacity=".07"/>
-<path d="M0 0H380M0 0V150" stroke="#FF5C38" stroke-width="2" stroke-opacity=".55"/>
+
+<!-- editorial micro label over the artwork -->
+<g font-family="Arial, Helvetica, sans-serif">
+  <path d="M818 36H872" stroke="#FFB56B" stroke-opacity=".42" stroke-width="1"/>
+  <text x="818" y="54" fill="#FFCF9A" fill-opacity=".66" font-size="10" letter-spacing="1.9">TIANYUAN DIFANG  ·  01</text>
+</g>
+
+<!-- inner border + corner registration marks -->
+<rect x=".5" y="5" width="1599" height="590" stroke="#FFB16B" stroke-opacity=".09"/>
+<path d="M0 0H380M0 0V150" stroke="#FFB16B" stroke-width="2" stroke-opacity=".5"/>
+<path d="M1600 600H1320M1600 600V468" stroke="#FFB16B" stroke-width="1.5" stroke-opacity=".28"/>
+<path d="M548 544H572M560 532V556" stroke="#FFB16B" stroke-opacity=".25" stroke-width="1"/>
+<circle cx="560" cy="544" r="1.6" fill="#FFB16B" fill-opacity=".4"/>
 </svg>

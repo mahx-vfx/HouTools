@@ -34,7 +34,7 @@
 
 - `docs/assets/hero.jpg`：1672×941 / 1.78:1 / JPG q4 ≈247KB，墨黑基底 + 品牌橙点缀、左侧 40% 留暗部压字、图内不烤文字、体积 ≤600KB。
 - 不预裁：`cover` 随窗口自适应取带，`background-position: center 45%`；桌面仅两处结构性渐变（横向左缘护字 .88 → .6@30% → 0@47%，文字列外不碰图；纵向底边 78% 起窄渐隐）。≤900px 单列布局恢复整幅护底。
-- 字标用固定 PNG `docs/brand/houtools-wordmark.png`（不依赖 woff2 加载，版本胶囊零位移、无黑闪）；其余品牌标题 woff2 `font-display:block`（`swap` 会回退字跳换）。
+- 字标用固定 PNG `docs/brand/houtools-wordmark.png`（由定稿矢量 `python3.13libs/houtools/icons/houtools-wordmark.svg` 3× 渲染为 1266×150；不依赖 woff2 加载，版本胶囊零位移、无黑闪）；其余品牌标题 woff2 `font-display:block`（`swap` 会回退字跳换）。
 
 ## 轮播与截图
 

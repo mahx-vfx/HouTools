@@ -1,7 +1,8 @@
 """Generate local brand assets for README / docs (offline, no external URLs).
 
 Outputs to ``docs/brand/``:
-- ``houtools-wordmark.png`` — transparent two-color wordmark (About page)
+- ``houtools-wordmark.png`` — 3x raster (1266×150) of the final vector
+  ``python3.13libs/houtools/icons/houtools-wordmark.svg`` (About page)
 
 ``houtools-banner.png``（README 头图）**不再由本脚本生成**：2026-11 起为用户
 提供的固定资产（1600×700 主视觉位图，字体已烤进图内），重跑本脚本不会覆盖它；
@@ -43,7 +44,7 @@ HFS = _find_houdini_root()
 sys.path.append(str(HFS / "python313" / "lib" / "site-packages-forced"))
 os.add_dll_directory(str(HFS / "bin"))
 
-from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtSvg, QtWidgets  # noqa: E402
 
 OUT = ROOT / "docs" / "brand"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -64,35 +65,26 @@ def _fonts():
 
 
 def wordmark():
-    """Transparent two-color wordmark for the About hero/footer.
+    """Rasterize the final vector wordmark for the About hero/footer.
 
-    Fixed-size image: the About page no longer waits for the woff2 to lay
-    out the wordmark, so the version pill never shifts and there is no
-    invisible/fallback flash on refresh.
+    Source: ``python3.13libs/houtools/icons/houtools-wordmark.svg``
+    (422×50 transparent vector, fixed outlines — no runtime font loading,
+    so the version pill never shifts and there is no fallback flash).
+    Rendered at 3x (1266×150); docs/index.html declares matching w/h.
     """
+    src = (ROOT / "python3.13libs" / "houtools" / "icons"
+           / "houtools-wordmark.svg")
     scale = 3
-    font = QtGui.QFont(brand_family)
-    font.setPixelSize(120)
-    font.setWeight(QtGui.QFont.Weight.DemiBold)
-    font.setLetterSpacing(QtGui.QFont.SpacingType.AbsoluteSpacing, 6.0)
-    fm = QtGui.QFontMetrics(font)
-    hou_w = fm.horizontalAdvance("Hou") + 6.0
-    total_w = hou_w + fm.horizontalAdvance("Tools")
-    pad = 8
-    logical_w = total_w + pad * 2
-    logical_h = fm.height() + pad * 2
-    pm = QtGui.QPixmap(int(logical_w * scale), int(logical_h * scale))
-    pm.setDevicePixelRatio(scale)
+    renderer = QtSvg.QSvgRenderer(str(src))
+    if not renderer.isValid():
+        print("wordmark", src, "FAIL invalid svg")
+        return False
+    natural = renderer.defaultSize()
+    pm = QtGui.QPixmap(natural.width() * scale, natural.height() * scale)
     pm.fill(QtCore.Qt.transparent)
     p = QtGui.QPainter(pm)
     p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
-    p.setRenderHint(QtGui.QPainter.RenderHint.TextAntialiasing, True)
-    p.setFont(font)
-    baseline = pad + fm.ascent()
-    p.setPen(QtGui.QColor(TEXT))
-    p.drawText(QtCore.QPointF(pad, baseline), "Hou")
-    p.setPen(QtGui.QColor(ACCENT))
-    p.drawText(QtCore.QPointF(pad + hou_w, baseline), "Tools")
+    renderer.render(p, QtCore.QRectF(0, 0, pm.width(), pm.height()))
     p.end()
     path = OUT / "houtools-wordmark.png"
     ok = pm.save(str(path), "PNG")

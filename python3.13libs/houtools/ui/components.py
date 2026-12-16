@@ -8,7 +8,7 @@
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from houtools.ui import fonts, theme
-from houtools.ui.icons import svg_icon
+from houtools.ui.icons import svg_icon, svg_pixmap
 
 
 def _pixmap(name, size, dpr=2.0):
@@ -152,18 +152,31 @@ class BrandHeader(QtWidgets.QWidget):
         lay.addWidget(icon_lbl)
         lay.addSpacing(2)
 
-        self.wordmark = QtWidgets.QLabel(
-            '<span style="color:{text}">Hou</span>'
-            '<span style="color:{accent}">Tools</span>'.format(
-                text=theme.color("TEXT"), accent=theme.color("ACCENT")))
-        self.wordmark.setTextFormat(QtCore.Qt.TextFormat.RichText)
+        self.wordmark = QtWidgets.QLabel()
         self.wordmark.setObjectName("htBrandWordmark")
-        f = self.wordmark.font()
-        f.setPixelSize(13)
-        fonts.set_letter_spacing(f, 0.06, 13)
-        self.wordmark.setFont(f)
-        fonts.apply_role(self.wordmark, fonts.ROLE_BRAND)
-        lay.addWidget(self.wordmark)
+        self.wordmark.setAccessibleName("HouTools")
+        # 定稿字标（422×50 透明矢量）按高度等比渲染；QtSvg 缺失/坏文件时
+        # 回退原两色富文本，保证顶栏不空。
+        wm_pm = svg_pixmap("houtools-wordmark.svg", height=13, dpr=2.0)
+        if wm_pm is not None:
+            self.wordmark.setPixmap(wm_pm)
+            self.wordmark.setAlignment(
+                QtCore.Qt.AlignmentFlag.AlignLeft |
+                QtCore.Qt.AlignmentFlag.AlignVCenter)
+            lay.addWidget(self.wordmark)
+        else:
+            self.wordmark.setText(
+                '<span style="color:{text}">Hou</span>'
+                '<span style="color:{accent}">Tools</span>'.format(
+                    text=theme.color("TEXT"),
+                    accent=theme.color("ACCENT")))
+            self.wordmark.setTextFormat(QtCore.Qt.TextFormat.RichText)
+            f = self.wordmark.font()
+            f.setPixelSize(13)
+            fonts.set_letter_spacing(f, 0.06, 13)
+            self.wordmark.setFont(f)
+            fonts.apply_role(self.wordmark, fonts.ROLE_BRAND)
+            lay.addWidget(self.wordmark)
 
         lay.addWidget(self._separator())
 
