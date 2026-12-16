@@ -17,3 +17,6 @@ Thumbs.db
 
 # WorkBuddy （本地沉淀，不进仓库）
 .workbuddy/
+
+# WorkBuddy 自动生成的媒体/画布侧车元数据（随图片预览变化，不入库）
+*.miora
