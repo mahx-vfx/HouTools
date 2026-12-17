@@ -603,16 +603,17 @@ body.ds{ font-size:15px; }
   background:linear-gradient(180deg, rgba(255,255,255,.15), rgba(255,255,255,.04) 44%, rgba(255,255,255,0) 62%);
 }
 /* 底部亮边：亮度跟随背景。mask 的 17 个 stop 按 hero.jpg 顶栏背景条带
-   实测亮度生成；2026-11-20 再换图（1672x941 发光立方体 hero-C，源图 y290-296），
-   以「亮度→alpha」锚点重采样：新图左半（0-50%）纯黑压到 .12，
-   发光 logo 主体偏右，峰值挪到 62.5% / 81.25% / 100%（.4/.44/.69）——换 hero 图必须重采样这些 stop 并同步脚本里的 IW/IH。
+   实测亮度生成；2026-12-17 换图（1344x756 发光球体机械结构，源图 y209-250），
+   以「亮度→alpha」锚点重采样：左半（0-50%）纯黑压到 .12，
+   发光球体与机械结构落在 62.5%-75%（.4/.35/.42），中段反射回落到 .28/.24/.21，
+   右缘亮墙保 .69——换 hero 图必须重采样这些 stop 并同步脚本里的 IW/IH。
    滚过 hero 后（无 .lg-on）背景全是暗色内容，整条等比减暗（物理：无光源则无亮边）。
    亮边独立成 ::after 层 + 水平 mask 调制，而不是把两层渐变塞进一个 background */
 .ds-top::after{
   content:""; position:absolute; left:0; right:0; bottom:0; height:6px; z-index:1; pointer-events:none;
   background:linear-gradient(0deg, rgba(255,255,255,.45) 0 1px, rgba(255,255,255,.18) 3.5px, rgba(255,255,255,0) 7px);
-  -webkit-mask-image:linear-gradient(90deg, rgba(0,0,0,.12) 0%, rgba(0,0,0,.12) 6.25%, rgba(0,0,0,.12) 12.5%, rgba(0,0,0,.12) 18.75%, rgba(0,0,0,.12) 25%, rgba(0,0,0,.12) 31.25%, rgba(0,0,0,.12) 37.5%, rgba(0,0,0,.12) 43.75%, rgba(0,0,0,.12) 50%, rgba(0,0,0,.14) 56.25%, rgba(0,0,0,.4) 62.5%, rgba(0,0,0,.29) 68.75%, rgba(0,0,0,.21) 75%, rgba(0,0,0,.44) 81.25%, rgba(0,0,0,.26) 87.5%, rgba(0,0,0,.21) 93.75%, rgba(0,0,0,.69) 100%);
-  mask-image:linear-gradient(90deg, rgba(0,0,0,.12) 0%, rgba(0,0,0,.12) 6.25%, rgba(0,0,0,.12) 12.5%, rgba(0,0,0,.12) 18.75%, rgba(0,0,0,.12) 25%, rgba(0,0,0,.12) 31.25%, rgba(0,0,0,.12) 37.5%, rgba(0,0,0,.12) 43.75%, rgba(0,0,0,.12) 50%, rgba(0,0,0,.14) 56.25%, rgba(0,0,0,.4) 62.5%, rgba(0,0,0,.29) 68.75%, rgba(0,0,0,.21) 75%, rgba(0,0,0,.44) 81.25%, rgba(0,0,0,.26) 87.5%, rgba(0,0,0,.21) 93.75%, rgba(0,0,0,.69) 100%);
+  -webkit-mask-image:linear-gradient(90deg, rgba(0,0,0,.12) 0%, rgba(0,0,0,.12) 6.25%, rgba(0,0,0,.12) 12.5%, rgba(0,0,0,.12) 18.75%, rgba(0,0,0,.12) 25%, rgba(0,0,0,.12) 31.25%, rgba(0,0,0,.12) 37.5%, rgba(0,0,0,.12) 43.75%, rgba(0,0,0,.12) 50%, rgba(0,0,0,.14) 56.25%, rgba(0,0,0,.4) 62.5%, rgba(0,0,0,.35) 68.75%, rgba(0,0,0,.42) 75%, rgba(0,0,0,.28) 81.25%, rgba(0,0,0,.24) 87.5%, rgba(0,0,0,.21) 93.75%, rgba(0,0,0,.69) 100%);
+  mask-image:linear-gradient(90deg, rgba(0,0,0,.12) 0%, rgba(0,0,0,.12) 6.25%, rgba(0,0,0,.12) 12.5%, rgba(0,0,0,.12) 18.75%, rgba(0,0,0,.12) 25%, rgba(0,0,0,.12) 31.25%, rgba(0,0,0,.12) 37.5%, rgba(0,0,0,.12) 43.75%, rgba(0,0,0,.12) 50%, rgba(0,0,0,.14) 56.25%, rgba(0,0,0,.4) 62.5%, rgba(0,0,0,.35) 68.75%, rgba(0,0,0,.42) 75%, rgba(0,0,0,.28) 81.25%, rgba(0,0,0,.24) 87.5%, rgba(0,0,0,.21) 93.75%, rgba(0,0,0,.69) 100%);
 }
 .ds-top:not(.lg-on)::after{
   -webkit-mask-image:linear-gradient(90deg, rgba(0,0,0,.18), rgba(0,0,0,.18));
@@ -656,7 +657,7 @@ body.ds{ font-size:15px; }
 .ds-btn svg{width:14px;height:14px}
 
 .ds-hero{border-bottom:1px solid var(--line);
-  /* 主视觉背景（assets/hero.jpg，1672x941 / 1.78:1 / q4 ≈247KB）：午夜石墨底 + 品牌橙能量环 + 发光立方体 logo。
+  /* 主视觉背景（assets/hero.jpg，1344x756 / 1.78:1 / q4 ≈135KB）：黑金工业基座 + 发光球体机械结构 + 品牌橙光线。
      图体零雾化叠加——右半（画面主体）保持原图干净；
      仅两处结构性渐变：横向左缘护字（文字列内实暗、47% 归零）、
      纵向底边窄渐隐（78% 起才介入，收掉橙轮廓灯与正文的硬切缝） */
@@ -1965,7 +1966,7 @@ body.ds{ font-size:15px; }
   var box = document.querySelector('.repo-glass');
   var boxImgs = document.querySelectorAll('.lg-replica-box image');
   if (!bar || !rep || !imgs || !imgs.length || !hero) return;
-  var IW = 1672, IH = 941;                     /* hero.jpg 原始像素（换图须同步） */
+  var IW = 1344, IH = 756;                     /* hero.jpg 原始像素（换图须同步） */
   function sync() {
     var vw = window.innerWidth;
     var s = window.scrollY || window.pageYOffset || 0;
